@@ -631,7 +631,9 @@ final class AppModel {
             if try workspaceStore.save() {
                 UserLibrary.defaults.set(currentSessionId, forKey: "currentSessionId")
             }
-            libraryError = workspaceSaveRecovery.succeeded(libraryError: libraryError)
+            if workspaceSaveFailure != nil {
+                libraryError = workspaceSaveRecovery.succeeded(libraryError: libraryError)
+            }
             return true
         } catch {
             let message = "Your workspace couldn’t be saved. \(error.localizedDescription)"
