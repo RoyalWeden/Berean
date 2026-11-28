@@ -1742,11 +1742,13 @@ struct ScriptureView: View {
         // History Back / Forward live in the window toolbar beside the sidebar button (MacRootView), for every tab type.
         // The passage pill: ‹ Book Chapter · Text › — previous / next chapter around the passage navigator.
         #if os(macOS)
-        ToolbarItem(placement: .principal) {
-            ControlGroup { passageControls(st) }
-                .controlGroupStyle(.navigation)
-                .popover(isPresented: $pickerShown, arrowEdge: .bottom) { picker(st, compact: false) }
-                .popover(isPresented: numberingInfoPresented, arrowEdge: .bottom) { numberingInfoPanel }
+        if !st.compareMode {
+            ToolbarItem(placement: .principal) {
+                ControlGroup { passageControls(st) }
+                    .controlGroupStyle(.navigation)
+                    .popover(isPresented: $pickerShown, arrowEdge: .bottom) { picker(st, compact: false) }
+                    .popover(isPresented: numberingInfoPresented, arrowEdge: .bottom) { numberingInfoPanel }
+            }
         }
         #else
         if !st.compareMode {
@@ -2484,28 +2486,31 @@ extension ScriptureView {
     private func iosPassageControls(_ st: BibleState) -> some View {
         HStack(spacing: Self.readerBarSpacing) {
             strongsBarButton(st)
-            HStack(spacing: 2) { passageControls(st) }
-                .frame(maxWidth: 240)
-                .buttonStyle(.interactivePlain)
-                .padding(.horizontal, 8)
-                .glassEffectCompat(interactive: true)
-                // Tucked away while reading downward (fades and lifts; the nav bar keeps its height so text never jumps).
-                .opacity(app.readerChromeHidden ? 0 : 1)
-                .offset(y: app.readerChromeHidden ? -12 : 0)
-                .allowsHitTesting(!app.readerChromeHidden)
-                .accessibilityHidden(app.readerChromeHidden)
-                .popover(isPresented: numberingInfoPresented, arrowEdge: .top) {
-                    numberingInfoPanel.presentationCompactAdaptation(.popover)
-                }
-                .sheet(isPresented: $pickerShown) {
-                    NavigationStack {
-                        picker(st, compact: true)
-                            .navigationTitle("Go to")
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { pickerShown = false } } }
+            // Compare columns each own their passage picker and chapter arrows.
+            if !st.compareMode {
+                HStack(spacing: 2) { passageControls(st) }
+                    .frame(maxWidth: 240)
+                    .buttonStyle(.interactivePlain)
+                    .padding(.horizontal, 8)
+                    .glassEffectCompat(interactive: true)
+                    // Tucked away while reading downward (fades and lifts; the nav bar keeps its height so text never jumps).
+                    .opacity(app.readerChromeHidden ? 0 : 1)
+                    .offset(y: app.readerChromeHidden ? -12 : 0)
+                    .allowsHitTesting(!app.readerChromeHidden)
+                    .accessibilityHidden(app.readerChromeHidden)
+                    .popover(isPresented: numberingInfoPresented, arrowEdge: .top) {
+                        numberingInfoPanel.presentationCompactAdaptation(.popover)
                     }
-                    .presentationDetents([.large])
-                }
+                    .sheet(isPresented: $pickerShown) {
+                        NavigationStack {
+                            picker(st, compact: true)
+                                .navigationTitle("Go to")
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { pickerShown = false } } }
+                        }
+                        .presentationDetents([.large])
+                    }
+            }
         }
     }
 
