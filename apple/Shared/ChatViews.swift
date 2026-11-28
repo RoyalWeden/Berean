@@ -3,6 +3,8 @@ import BereanNotes
 import BereanReference
 #if os(iOS)
 import UIKit
+#else
+import AppKit
 #endif
 
 /// Berean Chat (notes side of the original Messages-style chat): conversations plus the reserved
@@ -145,11 +147,18 @@ struct ChatView: View {
     }
 
     private func row(_ c: ChatsService.Chat, folders: [String]) -> some View {
-        HStack(spacing: 12) {
+        let isSelected = selection == .chat(c.id)
+        #if os(macOS)
+        let selectedBadge = Color(nsColor: .controlBackgroundColor)
+        #else
+        let selectedBadge = Color(uiColor: .secondarySystemGroupedBackground)
+        #endif
+        return HStack(spacing: 12) {
             Image(systemName: c.pinnedAt == nil ? "bubble.left.and.text.bubble.right" : "pin.fill")
-                .font(.body.weight(.medium)).foregroundStyle(.tint)
+                .font(.body.weight(.medium))
+                .foregroundStyle(isSelected ? Color.primary : Color.accentColor)
                 .frame(width: 36, height: 36)
-                .background(Color.accentColor.opacity(0.10), in: .rect(cornerRadius: 11))
+                .background(isSelected ? selectedBadge : Color.accentColor.opacity(0.10), in: .rect(cornerRadius: 11))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(c.title).font(.body.weight(.medium)).lineLimit(1)
@@ -230,6 +239,7 @@ struct ChatThreadView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @State private var composerFocused = false
+    @ScaledMetric(relativeTo: .body) private var scaledComposerRowHeight: CGFloat = 34
     #else
     @FocusState private var composerFocused: Bool
     #endif
@@ -294,7 +304,7 @@ struct ChatThreadView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            composer.padding(.horizontal, 16).padding(.vertical, 8)
+            composer.padding(.horizontal, 16).padding(.vertical, 5)
         }
         .navigationTitle(title)
         #if os(iOS)
@@ -481,26 +491,46 @@ struct ChatThreadView: View {
         return [who, time, m.editedAt != nil ? "edited" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if chatId == nil, replyTo == nil {
-                Menu {
-                    Button("Unfiled") { destinationID = ChatsService.unfiledId }
-                    ForEach(destinations) { chat in
-                        Button(chat.title) { destinationID = chat.id }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("To:").foregroundStyle(.secondary)
-                        Text(destinations.first { $0.id == destinationID }?.title ?? "Unfiled").lineLimit(1)
-                        Image(systemName: "arrow.up.arrow.down").font(.caption2)
-                    }
-                    .font(.subheadline).padding(.horizontal, 10).padding(.vertical, 5)
-                    .contentShape(.rect)
+    private var composerRowHeight: CGFloat {
+        #if os(iOS)
+        max(44, scaledComposerRowHeight)
+        #else
+        36
+        #endif
+    }
+
+    private var destinationMenu: some View {
+        let destination = destinations.first { $0.id == destinationID }
+        let title = destination?.title ?? "Unfiled"
+        return Menu {
+            Picker("Conversation", selection: $destinationID) {
+                Label("Unfiled", systemImage: "tray").tag(ChatsService.unfiledId)
+                ForEach(destinations) { chat in
+                    Text(chat.title).tag(chat.id)
                 }
-                .buttonStyle(.bordered).controlSize(.small).menuIndicator(.hidden)
-                .accessibilityLabel("Choose message conversation")
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: destination == nil ? "tray" : "bubble.left")
+                    .foregroundStyle(.secondary)
+                Text(title).lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .contentShape(.rect)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .accessibilityLabel("Message destination")
+        .accessibilityValue(title)
+        .help("Choose where to send this message")
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 2) {
             if let replyTo {
                 HStack {
                     Label("Replying to: \(String(replyTo.message.displayPreview.prefix(60)))", systemImage: "arrowshape.turn.up.left").font(.caption).lineLimit(1)
@@ -508,31 +538,40 @@ struct ChatThreadView: View {
                     Button("Cancel Reply", systemImage: "xmark.circle.fill") { self.replyTo = nil }.labelStyle(.iconOnly).buttonStyle(.plain)
                 }
                 .foregroundStyle(.secondary)
+                .padding(.horizontal, 9).padding(.vertical, 5)
+            } else if chatId == nil {
+                destinationMenu
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 4) {
                 composerInput
-                    .padding(.horizontal, 12)
-                    .background(.quaternary.opacity(0.45), in: .rect(cornerRadius: 20))
-                Button("Send", systemImage: "arrow.up.circle.fill") { send() }
-                    .labelStyle(.iconOnly).font(.system(size: 30)).buttonStyle(.plain).foregroundStyle(.tint)
-                    .frame(width: 44, height: 44).contentShape(.circle)
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .keyboardShortcut(.return, modifiers: .command)
+                    .frame(maxWidth: .infinity, minHeight: composerRowHeight)
+                Button(action: send) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 27)).foregroundStyle(.tint)
+                        .frame(width: min(composerRowHeight, 44), height: composerRowHeight)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.interactivePlain)
+                .accessibilityLabel("Send")
+                .help("Send")
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .keyboardShortcut(.return, modifiers: .command)
             }
+            .padding(.leading, 11)
+            .background(.quaternary.opacity(0.45), in: .rect(cornerRadius: composerRowHeight / 2))
         }
-        .padding(12)
+        .padding(5)
         .modifier(ChatComposerSurface())
     }
 
     @ViewBuilder private var composerInput: some View {
         #if os(iOS)
-        ChatMessageEditor(text: $draft, focused: $composerFocused)
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .topLeading) {
+        ChatMessageEditor(text: $draft, focused: $composerFocused, minimumHeight: composerRowHeight)
+            .overlay(alignment: .leading) {
                 if draft.isEmpty {
                     Text("Message").foregroundStyle(.tertiary)
-                        .padding(.horizontal, 5).padding(.vertical, 8)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             .font(.body)
@@ -646,6 +685,7 @@ private struct ChatComposerSurface: ViewModifier {
 private struct ChatMessageEditor: UIViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool
+    let minimumHeight: CGFloat
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -653,7 +693,8 @@ private struct ChatMessageEditor: UIViewRepresentable {
         view.backgroundColor = .clear
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
-        view.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        view.textContainer.lineFragmentPadding = 0
+        updateInsets(view)
         view.smartQuotesType = .no
         view.smartDashesType = .no
         view.accessibilityLabel = "Message"
@@ -663,6 +704,7 @@ private struct ChatMessageEditor: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
+        updateInsets(view)
         if view.text != text {
             view.text = text
             view.invalidateIntrinsicContentSize()
@@ -674,8 +716,16 @@ private struct ChatMessageEditor: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
         let line = uiView.font?.lineHeight ?? 20
+        let insets = uiView.textContainerInset.top + uiView.textContainerInset.bottom
         let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: width, height: min(line * 8 + 16, max(line + 16, height)))
+        return CGSize(width: width, height: min(ceil(8 * line + insets), max(minimumHeight, height)))
+    }
+
+    private func updateInsets(_ view: UITextView) {
+        let line = view.font?.lineHeight ?? 20
+        let inset = max(6, (minimumHeight - line) / 2)
+        let insets = UIEdgeInsets(top: inset, left: 0, bottom: inset, right: 0)
+        if view.textContainerInset != insets { view.textContainerInset = insets }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
