@@ -1,5 +1,8 @@
 # Berean Native Migration — Append-only Engineering Log
 
+November28: implemented independent per-tab page history, MRU close, fresh reader destinations, local lexicon Back/Verses and hover/wrapping, compact Messages, unique two-column book sections, Compare column-owned navigation, focused CmdP rich-note printing and live Presenter viewport follow/drag. Sources ef1248e8,5bc56213,245dbf68,cd958f3d,204dcb2e. Full shared443/106 PASS; real new-source UI remains unverified due unavailable native windows. See focused reports and HANDOFF for build/publication boundaries.
+
+
 > **Do not rewrite older entries** to conceal errors. Record supersessions/corrections with new entries. No user note content or secrets.
 
 ## Template entry (copy for each meaningful increment)

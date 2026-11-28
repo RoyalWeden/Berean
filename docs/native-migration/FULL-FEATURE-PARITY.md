@@ -1,5 +1,8 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+November28 partial parity: tab navigation and document destination semantics now follow latest owner rules (tab-local Back, fresh readers, MRU Close). Native Presenter gains live intra-verse position source and reflow/resume; Notes gains scene-focused CmdP and verified reference blocks in print. These are implemented, not yet native UI-accepted. Advanced Search combined scope/chapter filtering, richer reference cards and wider Presenter parity remain OPEN; prepared CC13/14 packets in AI-WORK-QUEUE. Brenton53-book corpus matches legacy; picker duplicate identities fixed. See focused November28 reports.
+
+
 Nov26: Mac verse markers now have rounded hover feedback and correctly anchored rich note/reference previews; reader width changes preserve measured same-verse crop. Scoped UI/build evidence and open hover/accessibility/iPhone cases: [indicator checkpoint](VERSE-STUDY-INDICATORS-2026-11-26.md), [reader reflow](READER-REFLOW-2026-11-24.md). Aligned/stacked Compare source2bb1670d is committed with scoped Mac older-visit/cold precision proof. iPhone precise replay and the wider matrix remain open; do not mark broad parity complete.
 
 Authoritative feature-by-feature record (owner request 2026-11-12). Keyed by the audit's feature IDs (`docs/native-migration-audit/03-FEATURE-INVENTORY.md`).

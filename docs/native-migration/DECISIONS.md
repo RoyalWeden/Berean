@@ -837,3 +837,10 @@ Remove content navigation title and redundant passive status circle; retain name
 
 ## November27 — Workspace persistence and lifecycle
 Use one observable canonical workspace writer, not one hydrated database/model snapshot per window. Preserve legacy serializers/allowlists/IDs. Advance order keys/current selection defaults only after atomic commit; install writer only after hydration succeeds. App lifetime owns Mac Quit flushing because window view lifetime is insufficient as an ownership contract. Cancel actual failed Quit, preserving pending state/error UI. Isolated DEBUG QA slow-save flag makes lifecycle tests deterministic without changing normal preferences. Independent window runtime/service ownership remains a separate required gate. [Evidence](WORKSPACE-WRITER-2026-11-27.md).
+
+
+## November28 — independent tab history and document destinations
+
+Latest direct owner steering supersedes old reuse/cross-tab Back preferences. Back and Forward restore pages and viewports only within the current tab identity; new tabs and explicit tab selection never clear another tab’s Forward stack. Closing the active tab prefers the last used live tab in this workspace, skipping closed/foreign IDs. Document Scripture links (Search, Notes, lexicon occurrences, cross references, tags, history/trail) open a fresh reader even when already open. Explicit Go/Switch Tab may focus an existing destination; CmdL replaces the current identity with its own history. Note-return UI and panel-local lexicon Back are distinct actions.
+
+Presenter follow is ephemeral source-scoped viewport sampling, independent of idle durable saves; never write workspace state at display cadence. Compare columns own their passage navigation, without a confusing duplicate primary picker. Book sections derive from installed corpus membership with stable unique IDs; do not silently expand an edition using another development database. Focused note printing saves the live snapshot and respects the originating key window. Native UI checks remain required before claiming visual acceptance.

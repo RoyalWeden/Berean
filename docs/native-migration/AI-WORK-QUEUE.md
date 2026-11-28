@@ -171,3 +171,19 @@ Codex integrated canonical WorkspaceStore and atomic local-selection commit, boo
 
 ### Next Codex — iPhone save failure visibility/retry (ready, higher priority than DX05 continuation)
 Independent review found IOSRootView has no libraryError alert and iPhone background flush has no foreground retry after failure. Implement pending workspace-save status, visible Library/Retry, foreground retry with correct stale-error clearing, test in a wholly synthetic isolated Simulator. Preserve unrelated bootstrap errors, live edits, IDs/schema, owner data and CC12 note-draft ownership. See WORKSPACE-WRITER-2026-11-27.md. Mac no-study-window error presentation and late teardown failures remain separate acceptance gaps.
+
+## November28 — latest owner steering and division
+
+The previous “Next Codex — iPhone save failure” packet is delivered at ad2f8ea2; its wider acceptance limits remain in IOS-SAVE-RECOVERY-2026-11-27.md. Current work starts with OWNER-QUEUE-2026-11-28.md, not that older ready label. Codex integrated tab-local history/MRU close/fresh Scripture reference destinations, lexicon panel controls, Messages, picker grouping, focused print and live Presenter follow. Full package443/106 PASS; final builds and UI status are in HANDOFF/CURRENT.
+
+### CC13 — combined Advanced Search scope, ready for Claude, not dispatched
+
+Implement the combined text/book/chapter scope brief in PICKER-INVENTORY-2026-11-28.md. Claim ScriptureSearchView, SearchViewport option/fingerprint code and the search backend with Codex before editing AppModel history. Preserve existing multiselect, tags, Strong’s bridge, no-results layout and legacy state. Derive section availability from installed scoped catalog; do not offer empty LXX NT. Chapter scope must constrain every result path before result limits, persist natively, survive Back/Forward/relaunch and have clear reset/stale-selection recovery. Verify both platforms and the query/tag/Strong’s matrix. No schema/corpus/ID changes. This is implementation, not a redesign-only audit.
+
+### CC14 — rich Notes reference blocks, ready for Claude, not dispatched
+
+Compare original decorations/cards and native editor/preview behavior using NOTES-PRINT-BLOCKS-2026-11-28.md and NOTES-REFERENCE-PARITY.md. Claim NotesViews and rich editor source after integration. Preserve plain legacy note storage and automatic Scripture/Strong’s tracking and settings. Resolve concrete missing visual card/block behavior without displaying raw Markdown, false-positive ranges or stale Scripture proof. Print now has focused CmdP and verified blocks; do not regress key-window isolation or silently print unverified passages. Verify tables, highlights, mixed Hebrew/Greek, previews, automatic references and editing/undo, then update parity with actual evidence.
+
+### DX15 — Codex next native interaction acceptance
+
+Current source UI remains unverified because computer-use cannot resolve native windows (`cgWindowNotFound`, including Device Hub). When available, use wholly synthetic QA data and the exact matrix in TAB-NAVIGATION, LEXICON-POLISH, MESSAGES-POLISH, PRESENTER-AUDIT and NOTES-PRINT-BLOCKS dated November28. Test fresh identities on repeated existing Scripture opens, local histories and source Forward, MRU close, reflow/source-specific Presenter/freeze, hovering/narrow panes, LXX corpus coverage, focus-safe CmdP and rich preview. Do not call builds or package tests UI verification. Regular owner process/data remain out of scope. Codex owns root navigation/shared model; helpers have relinquished code.

@@ -98,3 +98,10 @@ Owner reports advanced Scripture Search scrolling choppy; verify actual interact
 November27 follow-up supersedes the intermediate Presenter top-toolbar design: remove visible Presenter window title and put minimal status/zoom/Pause controls in a floating bottom-right group; preserve useful native window controls and keyboard access.
 
 - November27 evening: Presenter should have no visible title and minimal controls, preferably bottom-right. Keep controls easy to discover/use without a defined toolbar band; preserve the named window/menu/accessibility identity.
+
+
+## November28 — independent tab history and document destinations
+
+Latest direct owner steering supersedes old reuse/cross-tab Back preferences. Back and Forward restore pages and viewports only within the current tab identity; new tabs and explicit tab selection never clear another tab’s Forward stack. Closing the active tab prefers the last used live tab in this workspace, skipping closed/foreign IDs. Document Scripture links (Search, Notes, lexicon occurrences, cross references, tags, history/trail) open a fresh reader even when already open. Explicit Go/Switch Tab may focus an existing destination; CmdL replaces the current identity with its own history. Note-return UI and panel-local lexicon Back are distinct actions.
+
+Presenter follow is ephemeral source-scoped viewport sampling, independent of idle durable saves; never write workspace state at display cadence. Compare columns own their passage navigation, without a confusing duplicate primary picker. Book sections derive from installed corpus membership with stable unique IDs; do not silently expand an edition using another development database. Focused note printing saves the live snapshot and respects the originating key window. Native UI checks remain required before claiming visual acceptance.

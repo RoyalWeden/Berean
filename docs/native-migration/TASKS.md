@@ -1,5 +1,8 @@
 # Berean Native Migration — Living Task Backlog
 
+November28 priorities: finish exact-source owner artifacts/publication and native UI matrix (DX15), then CC13 combined Advanced Search scope/chapters and CC14 rich Notes reference block parity. Tab-history/MRU/destination and study-tool changes are implemented, package-tested and pending runtime acceptance. See OWNER-QUEUE-2026-11-28, TAB-NAVIGATION-2026-11-28 and AI-WORK-QUEUE; latest direct owner rules supersede older cross-tab Back/reuse preferences.
+
+
 > Initialized 2026-11-07. `TODO` does not mean the code is absent; it means the agent has not verified its current state. Keep IDs stable. Expand each into PR-sized child tasks with explicit tests.
 >
 > Allowed statuses: TODO, READY, IN_PROGRESS, BLOCKED, PROTOTYPE, IMPLEMENTED_UNVERIFIED, VERIFIED, MERGED, DEFERRED, NOT_APPLICABLE.

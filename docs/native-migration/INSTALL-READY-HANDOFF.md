@@ -88,3 +88,10 @@ Source e23eac7a/aaa6c517 restores original Compact/Full/±1/±2 behavior, reader
 
 ### November27 evening — Complete Psalm opening Search presentation
 Sourcebab93109 composes separately stored LXX headings+openingbody without concatenating Strong’s offsets or changing raw actions/anchors/counts. Validated fallback for incomplete/mismatched data; ordinary rows add no async task. Matched long headings remain visible in Compact.424tests/101suites, all3ownerbuilds/strictsignatures and actualMac+iPhone title/body/Strong/context/navigation checks PASS. FreshSimulator originals and47activeIDs retained; physicalphone untouchedbyCodex. Prior5da8a373 hostednative+legacyPASS; latestsource needs own publication/check. See PSALM-SEARCH-OPENING-2026-11-27 and current checkpoints.
+
+
+## November28 navigation and study-tool receipt
+
+Owner `/Users/roywe/Berean-native` at appsource204dcb2e. Final Mac, Simulator and signed iPhone builds exited0; all3 strict signatures, native Dev IDs and absence of cloud/AppGroup entitlements PASS. Signing.xcconfig SHA256 unchanged a3d547c3821b3d164f2685c45a4e0902189a74f9cff0ff11d92b209d3e40225b. Logs `/private/tmp/berean-nav-final-{mac,simulator,device}-20261128.log`, ignored receipt `build/apple/qa-evidence/20261128/owner-ready-artifacts.json` in Codex clone. Full package443tests/106suites PASS; later Compare UI-only source does not alter packages. Native computer-use cannot resolve windows; new-source app interactions remain unverified. No Simulator/physical install or launch. Regular owner Mac1305 untouched, isolatedQA8163 stopped with0notes.
+
+Quit the old Native Dev Mac first, then `cd /Users/roywe/Berean-native` and `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app`. For the connected/unlocked phone run `npm run native:ios:device` from the same folder; it builds/installs only the separate native Dev identity. Later documentation-only commits do not change these verified artifacts.

@@ -1,5 +1,8 @@
 # Native migration documentation map
 
+November28 entry points: OWNER-QUEUE-2026-11-28 (all latest steering); TAB-NAVIGATION-2026-11-28 (semantics/tests/UI matrix); LEXICON-POLISH-2026-11-28 and MESSAGES-POLISH-2026-11-28; PICKER-INVENTORY-2026-11-28 (corpus evidence/CC13); PRESENTER-AUDIT-2026-11-28 (original features/follow gaps); NOTES-PRINT-BLOCKS-2026-11-28 (focus/format/block gaps). IOS-SAVE-RECOVERY-2026-11-27 is the final recovery report; its WORKLOG preserves chronological evidence. Always reconcile HANDOFF and CURRENT together.
+
+
 [HANDOFF](HANDOFF.md) is the owner-designated entry point. Read the current checkpoint and verify live state; then select relevant documents here. Historical implementation records are evidence, not current runtime instructions. Links below are repository-relative.
 
 Latest focused work: [Verse-copy parity on Mac and iPhone](VERSE-COPY-PARITY-2026-11-21.md) covers the clipboard contract, builds, exact pasteboard evidence and remaining cases. Earlier: [Resumed Presenter and Claude UI refinement](PRESENTER-REFINEMENT-2026-11-21.md); [Presenter/Messages/iPhone polish and remaining gates](PRESENTER-MESSAGES-POLISH-2026-11-20.md); [continuous owner-request investigation](OWNER-UX-2026-11-20.md).
