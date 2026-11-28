@@ -1131,7 +1131,7 @@ struct ScriptureSearchView: View {
         app.rememberSearchViewport(tabId: tabId, context: context, row: row, alignment: .center, persist: true)
     }
 
-    private func openResult(_ hit: ScriptureHit, passage: ResolvedPassage, reuseTab: Bool = true) {
+    private func openResult(_ hit: ScriptureHit, passage: ResolvedPassage, reuseTab: Bool = false) {
         rememberResultReturn(resultID(hit))
         app.visitScripture(passage, reuseTab: reuseTab, returningTo: tabId)
     }

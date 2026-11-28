@@ -171,13 +171,9 @@ extension AppModel {
 
     private func openWorkspaceTab(_ tab: Tab, workspaceID: String) {
         let sourceWorkspace = currentSessionId
-        let sourceTab = activeTab?.id
         let sameWorkspace = workspaceID == sourceWorkspace
         switchSession(workspaceID)
         select(tab.id, in: tab.spaceId, rememberPrevious: sameWorkspace)
-        if !sameWorkspace {
-            recordTabReturn(to: sourceTab, in: sourceWorkspace)
-        }
     }
 
     func insertInDisplayOrder(_ id: String, after anchor: String?) {

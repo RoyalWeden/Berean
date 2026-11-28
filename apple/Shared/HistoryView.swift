@@ -368,9 +368,9 @@ struct HistoryView: View {
             guard let book = e.bookId, let chapter = e.chapter else { return }
             if let destination = scriptureDestination(e) {
                 app.openScripture(bookId: book, chapter: chapter, verse: e.verse, endVerse: destination.endVerse,
-                                  textId: destination.textId, reuseTab: true, verseGroups: destination.verseGroups ?? [])
+                                  textId: destination.textId, reuseTab: false, verseGroups: destination.verseGroups ?? [])
             } else {
-                app.openScripture(bookId: book, chapter: chapter, verse: e.verse, reuseTab: true)
+                app.openScripture(bookId: book, chapter: chapter, verse: e.verse, reuseTab: false)
             }
         case "compare":
             guard let book = e.bookId, let chapter = e.chapter else { return }
@@ -399,6 +399,6 @@ struct HistoryView: View {
     private func rememberReturn(to entry: HistoryEntry) {
         guard let destination = app.activeTab?.id, destination != tabId else { return }
         app.historyReturnRows[tabId] = entry.id
-        app.recordTabReturn(to: tabId)
+
     }
 }

@@ -11,6 +11,7 @@ private final class ChapterPullScrollView: NSScrollView {
     private var keyboardMonitor: Any?
     private var positionCheckpoint: Timer?
     private var checkpointDue: TimeInterval = 0
+    private var presenterViewportTimer: Timer?
     private var pendingViewportAction: (() -> Void)?
     private var viewportSettle: Timer?
     private var applyingViewport = false
@@ -125,11 +126,31 @@ private final class ChapterPullScrollView: NSScrollView {
         }
         if !applyingViewport, let event = NSApp.currentEvent, event.window === window,
            event.type == .leftMouseDragged { cancelViewportAction() }
-        if clipView === contentView { queueHistoryOffsetCorrection() }
+        if clipView === contentView {
+            queueHistoryOffsetCorrection()
+            schedulePresenterViewportSample()
+        }
         checkpointDue = ProcessInfo.processInfo.systemUptime + 0.35
         // Scroll reflection can run at the display refresh rate. Keep one idle
         // timer instead of allocating/cancelling a Swift task for every frame.
         if positionCheckpoint == nil { scheduleCheckpoint(after: 0.35) }
+    }
+
+    // Sample the current viewport while moving. Durable checkpoints still wait
+    // for scroll idle so publishing does not trigger reader layout or saves.
+    func schedulePresenterViewportSample() {
+        guard window != nil, presenterViewportTimer == nil, reader?.parent?.onPresenterViewport != nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.presenterViewportTimer = nil
+                guard let reader = self.reader, let deliver = reader.parent?.onPresenterViewport,
+                      let position = reader.presenterPosition(in: self) else { return }
+                deliver(position)
+            }
+        }
+        presenterViewportTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     // AppKit can still adjust the clip origin after the final resize, with no
@@ -175,6 +196,7 @@ private final class ChapterPullScrollView: NSScrollView {
         guard window != nil else { return }
         reader?.textView?.updateReadingInset()
         applyViewportActionIfReady()
+        schedulePresenterViewportSample()
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
             guard let self, let window, event.window === window, window.isKeyWindow,
                   window.attachedSheet == nil else { return event }
@@ -189,6 +211,8 @@ private final class ChapterPullScrollView: NSScrollView {
     func stopKeyboardMonitor() {
         positionCheckpoint?.invalidate()
         positionCheckpoint = nil
+        presenterViewportTimer?.invalidate()
+        presenterViewportTimer = nil
         if let keyboardMonitor {
             NSEvent.removeMonitor(keyboardMonitor)
             self.keyboardMonitor = nil
@@ -311,6 +335,7 @@ struct ChapterTextView: NSViewRepresentable {
     var isHistoryRestoreCurrent: (UUID?) -> Bool = { _ in true }
     var finishHistoryRestore: (ScriptureHistoryRestore, ScriptureReadingPosition?) -> Void = { _, _ in }
     var savePosition: (ScriptureReadingPosition) -> Void = { _ in }
+    var onPresenterViewport: ((AppModel.PresenterAnchor.Position) -> Void)?
     var selectedVerseCopyText: (Bool) -> String?
     var rangeCopyText: (Set<Int>, Bool) -> String?
     var verseMenu: (Int) -> NSMenu
@@ -398,6 +423,7 @@ struct ChapterTextView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let c = context.coordinator
+        let startedPresenting = onPresenterViewport != nil && c.parent?.onPresenterViewport == nil
         if let previous = c.parent, previous.passageId != passageId,
            let position = c.readingPosition(in: scroll) {
             // Warm chapter changes reuse this view instead of dismantling it.
@@ -405,6 +431,7 @@ struct ChapterTextView: NSViewRepresentable {
             DispatchQueue.main.async { previous.savePosition(position) }
         }
         c.parent = self
+        if startedPresenting { (scroll as? ChapterPullScrollView)?.schedulePresenterViewportSample() }
         guard let tv = c.textView else { return }
         let wasAtOpening = (scroll as? ChapterPullScrollView)?.isAtChapterOpening == true
         tv.titleBarClearance = titleBarClearance
@@ -1067,6 +1094,22 @@ struct ChapterTextView: NSViewRepresentable {
             return ScriptureReadingPosition(offset: offset, verse: verse, selectedVerses: parent.selectedVerses,
                                             returnEdition: editionArrival?.returnEdition(at: offset),
                                             viewportWidth: clip.bounds.width, verseOffsetFromTop: verseOffset)
+        }
+
+        @MainActor fileprivate func presenterPosition(in scroll: ChapterPullScrollView) -> AppModel.PresenterAnchor.Position? {
+            guard let parent, lastPassage == parent.passageId, let view = textView,
+                  view.frame.width > 0, !scroll.contentView.bounds.isEmpty else { return nil }
+            if scroll.isAtChapterOpening { return .opening }
+            let clip = scroll.contentView
+            if ChapterTextView.isAtChapterEnd(clip) { return .end }
+            guard let anchor = readingAnchor(at: clip.bounds.minY, in: view),
+                  let range = verseRanges[anchor.verse] else { return .opening }
+            let readableTop = view.convert(clip.bounds.origin, from: clip).y + view.visibleTitleBarClearance
+            guard let first = view.firstVerseLineTop(in: range),
+                  let last = view.lastVerseLineBottom(in: range), last > first else {
+                return .verse(anchor.verse, fraction: 0)
+            }
+            return .verse(anchor.verse, fraction: min(1, max(0, (readableTop - first) / (last - first))))
         }
 
         func verse(at index: Int) -> Int? {

@@ -423,8 +423,18 @@ final class AppModel {
     /// CC-05: where the main window's note editor is scrolled (0…1), for the Presenter to follow.
     /// Ephemeral — never persisted or synced; keyed by note so a switch never applies an old offset.
     var presenterNoteViewport: PresenterNoteViewport?
-    struct PresenterAnchor: Equatable { var tabId: String; var edition: ChapterEdition; var verse: Int? }
-    /// The main reader's top visible verse, published only while the presenter is open.
+    struct PresenterAnchor: Equatable {
+        enum Position: Equatable {
+            case opening
+            case verse(Int, fraction: CGFloat)
+            case end
+        }
+
+        let tabId: String
+        let edition: ChapterEdition
+        let position: Position
+    }
+    /// Transient reading position, published only while the presenter is open.
     var presenterAnchor: PresenterAnchor?
     struct PresenterSelection: Equatable {
         var tabId: String
@@ -771,8 +781,8 @@ final class AppModel {
     var printSettingsRevision = 0
     var customThemesRevision = 0
     /// Original "Clear all tab nav history".
-    func clearAllTabNavigation() { backStack = [:]; forwardStack = [:] }
-    var tabNavEntryCount: Int { backStack.values.reduce(0) { $0 + $1.count } + forwardStack.values.reduce(0) { $0 + $1.count } }
+    func clearAllTabNavigation() { navigationHistory.removeAll() }
+    var tabNavEntryCount: Int { navigationHistory.count }
 
     @discardableResult
     func recordHistory(type: String, title: String, bookId: String? = nil, chapter: Int? = nil, verse: Int? = nil, noteId: String? = nil, strongsNum: String? = nil, query: String? = nil, deduplicate: Bool = true) -> String? {
@@ -990,6 +1000,7 @@ final class AppModel {
     }
 
     func close(_ tabId: String) {
+        lexiconPanelHistory.removeValue(forKey: tabId)
         searchViewportRecords.removeValue(forKey: tabId)
         currentSearchVisits.removeValue(forKey: tabId)
         searchVisibleRows.removeValue(forKey: tabId)
@@ -1005,13 +1016,14 @@ final class AppModel {
         if compareHistoryRestore?.tabID == tabId { compareHistoryRestore = nil }
         studyVerseFocus.removeValue(forKey: tabId)
         dailyTimelinePositions.removeValue(forKey: tabId)
-        // Closing the tab on screen selects its neighbour in the sidebar list (below, else above).
         let wasActive = activeTab?.id == tabId
         let ordered = orderedTabs
-        let neighbour: BereanWorkspace.Tab? = ordered.firstIndex { $0.id == tabId }.flatMap { i in
-            i + 1 < ordered.count ? ordered[i + 1] : (i > 0 ? ordered[i - 1] : nil)
+        let recent = workspaceRecentTabIDs[currentSessionId, default: []] + recentTabIDs
+        let returnID = TabCloseDestination.resolve(closing: tabId, ordered: ordered.map(\.id), recent: recent)
+        navigationHistory.remove(tabId)
+        defer {
+            if wasActive, let id = returnID, let previous = findTab(id) { select(id, in: previous.spaceId, rememberPrevious: false) }
         }
-        defer { if wasActive, let n = neighbour, findTab(n.id) != nil { select(n.id, in: n.spaceId) } }
         for sp in SpaceId.allCases {
             guard var list = sessions[sessionIndex].tabs[sp], let idx = list.firstIndex(where: { $0.id == tabId }) else { continue }
             if scriptureHistoryRestore?.tabID == tabId { scriptureHistoryRestore = nil }
@@ -1130,9 +1142,7 @@ final class AppModel {
                    Self.selectionLocation(before) != Self.selectionLocation(after) {
                     sessions[sessionIndex].tabs[sp]![idx].state.remove("nativeSelectedVerses")
                 }
-                backStack[tabId, default: []].append(.location(historyLocation(before)))
-                if backStack[tabId]!.count > tabNavMaxStack { backStack[tabId]!.removeFirst() }
-                forwardStack[tabId] = []
+                navigationHistory.record(historyLocation(before), in: tabId, limit: tabNavMaxStack)
             }
             if recordHistory, after.tabType == .bible, BibleState(after.state).compareMode {
                 let destination = CompareHistoryDestination(state: after.state)
@@ -1170,11 +1180,6 @@ final class AppModel {
         var compareSelection: CompareSelectionSnapshot?
         var compareViewport: CompareViewportSnapshot?
         var searchViewport: SearchViewportVisit?
-    }
-
-    private enum TabHistoryEntry: Equatable {
-        case location(TabHistoryLocation)
-        case tab(String)
     }
 
     private func historyLocation(_ tab: BereanWorkspace.Tab) -> TabHistoryLocation {
@@ -1257,9 +1262,7 @@ final class AppModel {
         guard sessions[sessionIndex].replaceTabContent(current.id, with: destination) != nil else { return false }
         if scriptureHistoryRestore?.tabID == current.id { scriptureHistoryRestore = nil }
         if compareHistoryRestore?.tabID == current.id { compareHistoryRestore = nil }
-        backStack[current.id, default: []].append(.location(previous))
-        if backStack[current.id]!.count > tabNavMaxStack { backStack[current.id]!.removeFirst() }
-        forwardStack[current.id] = []
+        navigationHistory.record(previous, in: current.id, limit: tabNavMaxStack)
         noteListReturnTabs.removeValue(forKey: current.id)
         notesBrowseOptions.removeValue(forKey: current.id)
         lexiconSearches.removeValue(forKey: current.id)
@@ -1796,8 +1799,7 @@ final class AppModel {
     @ObservationIgnored var notesBrowseOptions: [String: NotesHomeView.BrowseOptions] = [:]
     @ObservationIgnored var notesFolderPositions: [String: [NotesFolderScrollContext: String]] = [:]
     @ObservationIgnored var searchVisibleRows: [String: [ScriptureSearchScrollContext: String]] = [:]
-    private var backStack: [String: [TabHistoryEntry]] = [:]
-    private var forwardStack: [String: [TabHistoryEntry]] = [:]
+    private var navigationHistory = TabNavigationHistory<TabHistoryLocation>()
 
     private static func selectionLocation(_ tab: BereanWorkspace.Tab) -> [JSValue?] {
         ["bookId", "chapter", "translation", "verse", "endVerse", "endChapter"].map { tab.state[$0] }
@@ -1827,54 +1829,16 @@ final class AppModel {
         return base + "|compare|" + columns.joined(separator: ",")
     }
 
-    private func tabHistoryTarget(_ id: String) -> (workspaceID: String, tab: BereanWorkspace.Tab)? {
-        if let local = findTab(id) { return (currentSessionId, local) }
-        for workspace in sessions where workspace.id != currentSessionId {
-            if let tab = workspace.allTabs.first(where: { $0.id == id }) { return (workspace.id, tab) }
-        }
-        return nil
-    }
-
-    private func isReachable(_ entry: TabHistoryEntry) -> Bool {
-        if case .tab(let id) = entry { return tabHistoryTarget(id) != nil }
-        return true
-    }
-
-    var canGoBack: Bool { activeTab.map { backStack[$0.id]?.contains(where: isReachable) == true } ?? false }
-    var canGoForward: Bool { activeTab.map { forwardStack[$0.id]?.contains(where: isReachable) == true } ?? false }
+    var canGoBack: Bool { activeTab.map { navigationHistory.canGoBack(in: $0.id) } ?? false }
+    var canGoForward: Bool { activeTab.map { navigationHistory.canGoForward(in: $0.id) } ?? false }
 
     func goBack() { traverseHistory(forward: false) }
     func goForward() { traverseHistory(forward: true) }
 
     private func traverseHistory(forward: Bool) {
-        guard let current = activeTab else { return }
-        var entries = (forward ? forwardStack : backStack)[current.id] ?? []
-        while let entry = entries.popLast() {
-            if forward { forwardStack[current.id] = entries } else { backStack[current.id] = entries }
-            let destination: String
-            let reverse: TabHistoryEntry
-            switch entry {
-            case .location(let location):
-                destination = current.id
-                reverse = .location(historyLocation(current))
-                restoreLocation(location, for: current.id)
-            case .tab(let id):
-                guard let target = tabHistoryTarget(id) else { continue }
-                destination = id
-                reverse = .tab(current.id)
-                let sameWorkspace = target.workspaceID == currentSessionId
-                if !sameWorkspace {
-                    switchSession(target.workspaceID, preferredSpace: target.tab.spaceId)
-                }
-                select(id, in: target.tab.spaceId, rememberPrevious: sameWorkspace)
-            }
-            if forward {
-                backStack[destination, default: []].append(reverse)
-            } else {
-                forwardStack[destination, default: []].append(reverse)
-            }
-            return
-        }
+        guard let current = activeTab,
+              let location = navigationHistory.traverse(in: current.id, current: historyLocation(current), forward: forward) else { return }
+        restoreLocation(location, for: current.id)
     }
 
     /// ⌃Tab / ⌃⇧Tab: the next / previous tab in the sidebar list (all tab types, the user's order).
@@ -1964,7 +1928,7 @@ final class AppModel {
         } else {
             _ = openTab(.search, in: .search, title: "Search: \(query)", state: o, origin: activeTab)
         }
-        recordTabReturn(to: sourceTabID)
+
     }
 
     func openSearch(_ rawQuery: String, reuseTab: Bool = false, returningTo sourceTabID: String? = nil,
@@ -1992,7 +1956,7 @@ final class AppModel {
                         preferActiveTab: preferActiveTab, canReplace: isCompatibleSearch,
                         matches: { isCompatibleSearch($0) && $0.state["query"]?.stringValue?.string == query })
         } else { openTab(.search, in: .search, title: "Search: \(query)", state: o) }
-        recordTabReturn(to: sourceTabID)
+
     }
 
     // Navigation history is device-local. Keep native search options with their history IDs
@@ -2066,19 +2030,6 @@ final class AppModel {
         UserLibrary.defaults.removeObject(forKey: Self.searchHistoryOptionsKey)
     }
 
-    func recordTabReturn(to sourceTabID: String?, in workspaceID: String? = nil) {
-        if let sourceTabID, let destination = activeTab?.id, sourceTabID != destination,
-           let source = tabHistoryTarget(sourceTabID), source.workspaceID == (workspaceID ?? currentSessionId) {
-            let returnEntry = TabHistoryEntry.tab(sourceTabID)
-            if backStack[destination]?.last != returnEntry {
-                backStack[destination, default: []].append(returnEntry)
-                if backStack[destination, default: []].count > tabNavMaxStack { backStack[destination]?.removeFirst() }
-            }
-            forwardStack[destination] = []
-            forwardStack[sourceTabID] = []
-        }
-    }
-
     private struct StudyVerseFocus {
         let state: BibleState
         let verse: Int?
@@ -2125,6 +2076,40 @@ final class AppModel {
         return studyVerse(in: tabId, state: state).map { [$0] } ?? []
     }
 
+    // Panel history is local to a reader and its active slot, never tab Back history.
+    private var lexiconPanelHistory: [String: [String: [String]]] = [:]
+
+    func canGoBackInLexicon(tabId: String, key: JSString) -> Bool {
+        !(lexiconPanelHistory[tabId]?[key.string] ?? []).isEmpty
+    }
+
+    func lexiconBackReturnsToVerses(tabId: String, key: JSString) -> Bool {
+        lexiconPanelHistory[tabId]?[key.string]?.last == ""
+    }
+
+    private func rememberLexiconEntry(in tabId: String, key: JSString, next: String) {
+        let previous = findTab(tabId)?.state[key]?.stringValue?.string ?? ""
+        guard previous != next else { return }
+        var entries = lexiconPanelHistory[tabId]?[key.string] ?? []
+        if entries.last != previous { entries.append(previous) }
+        lexiconPanelHistory[tabId, default: [:]][key.string] = Array(entries.suffix(tabNavMaxStack))
+    }
+
+    func clearLexiconEntry(in tabId: String, key: JSString) {
+        lexiconPanelHistory[tabId]?[key.string] = nil
+        update(tabId, recordHistory: false) { $0.state.remove(key) }
+    }
+
+    func goBackInLexicon(tabId: String, key: JSString) {
+        var entries = lexiconPanelHistory[tabId]?[key.string] ?? []
+        let previous = entries.popLast() ?? ""
+        lexiconPanelHistory[tabId, default: [:]][key.string] = entries
+        update(tabId, recordHistory: false) {
+            if previous.isEmpty { $0.state.remove(key) }
+            else { $0.state[key] = .string(JSString(previous)) }
+        }
+    }
+
     func inspectStrongs(_ id: String, in tabId: String, textId: String, bookId: String, chapter: Int, verse: Int? = nil) {
         guard !id.isEmpty else { return }
         let source = RecentPassage(textId: textId, bookId: bookId, chapter: chapter, verse: verse)
@@ -2133,6 +2118,9 @@ final class AppModel {
         let payload = (try? encoder.encode(source)).map { String(decoding: $0, as: UTF8.self) }
         recordHistory(type: "strongs-click", title: id, bookId: bookId, chapter: chapter,
                       verse: verse, strongsNum: id, query: payload)
+        if let tab = findTab(tabId) {
+            rememberLexiconEntry(in: tabId, key: StudyPanelSlots.lexiconKey(in: tab.state), next: id)
+        }
         update(tabId, recordHistory: false) { tab in
             var reader = BibleState(tab.state)
             #if os(macOS)
@@ -2150,6 +2138,7 @@ final class AppModel {
     func navigateLexicon(_ strongs: String, in tabId: String) {
         guard let tab = findTab(tabId) else { return }
         if tab.tabType == .bible {
+            rememberLexiconEntry(in: tabId, key: StudyPanelSlots.lexiconKey(in: tab.state), next: strongs)
             update(tabId, recordHistory: false) {
                 $0.state[StudyPanelSlots.lexiconKey(in: $0.state)] = .string(JSString(strongs))
             }
@@ -2237,12 +2226,7 @@ final class AppModel {
     /// Query/filter options live outside tab JSON, but still belong to in-tab history.
     private func recordAuxiliaryLocationChange(from previous: TabHistoryLocation) {
         guard let tab = activeTab, tab.id == previous.tab.id, previous != historyLocation(tab) else { return }
-        let entry = TabHistoryEntry.location(previous)
-        if backStack[tab.id]?.last != entry {
-            backStack[tab.id, default: []].append(entry)
-            if backStack[tab.id]!.count > tabNavMaxStack { backStack[tab.id]!.removeFirst() }
-        }
-        forwardStack[tab.id] = []
+        navigationHistory.record(previous, in: tab.id, limit: tabNavMaxStack)
     }
 
     func openNotesHome(newTab: Bool = false, preferActiveTab: Bool = false, preserveSearch: Bool = false) {
@@ -2336,7 +2320,7 @@ final class AppModel {
         if !newTab, !writableActive, let id, let exact = tabs(in: .notes).first(where: { $0.tabType == .note && $0.state["noteId"]?.stringValue?.string == id }) {
             noteListReturnTabs[exact.id] = source == exact.id ? nil : source
             select(exact.id, in: .notes)
-            recordTabReturn(to: source)
+
             return
         }
         if !newTab, let cur = activeTabId(in: .notes), let t = tabs(in: .notes).first(where: { $0.id == cur }),
@@ -2353,7 +2337,7 @@ final class AppModel {
             openTab(.note, in: .notes, title: title, state: o)
             if let source, let editor = activeTab, editor.id != source {
                 noteListReturnTabs[editor.id] = source
-                recordTabReturn(to: source)
+
             }
         }
     }
@@ -2457,10 +2441,10 @@ final class AppModel {
             openNote(id, fromList: sourceTabID)
         case .lexicon(let id):
             openLexicon(id, reuseTab: true)
-            recordTabReturn(to: sourceTabID)
+
         case .search(let query):
             openSearch(query, reuseTab: true)
-            recordTabReturn(to: sourceTabID)
+
         case .daily:
             openTodayDailyNote()
         case .workspace(let name):
@@ -2522,7 +2506,7 @@ final class AppModel {
             let matches = tabs(in: .scripture).filter(passage.isShown(in:))
             if let match = matches.first(where: { $0.id == sourceID }) ?? matches.first {
                 select(match.id, in: .scripture)
-                recordTabReturn(to: sourceID)
+
                 recordRecent(textId: passage.textId, bookId: passage.bookId, chapter: passage.chapter,
                              verse: passage.verse, endVerse: passage.endVerse, verseGroups: passage.verseGroups)
                 return
@@ -2532,12 +2516,12 @@ final class AppModel {
                        preferActiveTab: changeCurrent)
     }
 
-    func visitScripture(_ passage: ResolvedPassage, reuseTab: Bool = true, returningTo sourceTabID: String? = nil,
+    func visitScripture(_ passage: ResolvedPassage, reuseTab: Bool = false, returningTo sourceTabID: String? = nil,
                         preferActiveTab: Bool = false) {
         openScripture(bookId: passage.bookId, chapter: passage.chapter, verse: passage.verse,
                       endVerse: passage.endVerse, textId: passage.textId, reuseTab: reuseTab, verseGroups: passage.verseGroups,
                       preferActiveTab: preferActiveTab)
-        recordTabReturn(to: sourceTabID)
+
         recordRecent(textId: passage.textId, bookId: passage.bookId, chapter: passage.chapter,
                      verse: passage.verse, endVerse: passage.endVerse, verseGroups: passage.verseGroups)
     }

@@ -51,14 +51,7 @@ struct MacRootView: View {
                 .toolbar {
                     // With the sidebar hidden the same buttons sit right after the sidebar button.
                     ToolbarItemGroup(placement: .navigation) { if columns == .detailOnly { navGroup } }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { openWindow(id: "presenter") } label: {
-                            Label("Presenter", systemImage: "play.rectangle.on.rectangle")
-                        }
-                        .labelStyle(.iconOnly)
-                        .accessibilityLabel("Presenter")
-                        .help("Open Presenter (⇧⌘B)")
-                    }
+
                 }
         }
         .toolbarBackground(scriptureToolbarBackground, for: .windowToolbar)
@@ -153,6 +146,14 @@ struct MacRootView: View {
         }
         .controlGroupStyle(.navigation)
         .labelStyle(.iconOnly)
+        // Presenter is a window tool, separate from the active tab's actions.
+        Button { openWindow(id: "presenter") } label: {
+            Label("Presenter", systemImage: "play.rectangle.on.rectangle")
+        }
+        .labelStyle(.iconOnly)
+        .clickableCursor()
+        .accessibilityLabel("Presenter")
+        .help("Open Presenter (⇧⌘B)")
     }
 
     @ViewBuilder var historyButtons: some View {

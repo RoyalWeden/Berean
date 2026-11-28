@@ -61,10 +61,12 @@ struct ReferenceLinkText: View {
     var color: NSColor = .labelColor
     var semibold = false
     var scriptureLabel: String? = nil
+    var highlightsLinksOnHover = false
 
     var body: some View {
         ReferenceBaselineLayout {
-            ReferenceLinkTextView(text: text, color: color, semibold: semibold, scriptureLabel: scriptureLabel)
+            ReferenceLinkTextView(text: text, color: color, semibold: semibold, scriptureLabel: scriptureLabel,
+                                  highlightsLinksOnHover: highlightsLinksOnHover)
             Text(text).fontWeight(semibold ? .semibold : nil)
                 .hidden().accessibilityHidden(true).allowsHitTesting(false)
         }
@@ -94,6 +96,7 @@ private struct ReferenceLinkTextView: NSViewRepresentable {
     var color: NSColor = .labelColor
     var semibold = false
     var scriptureLabel: String? = nil
+    var highlightsLinksOnHover = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -109,6 +112,7 @@ private struct ReferenceLinkTextView: NSViewRepresentable {
         view.isHorizontallyResizable = false
         view.isVerticallyResizable = false
         view.linkTextAttributes = [.cursor: NSCursor.pointingHand]
+        view.highlightsLinksOnHover = highlightsLinksOnHover
         view.delegate = context.coordinator
         return view
     }
@@ -162,6 +166,7 @@ private struct ReferenceLinkTextView: NSViewRepresentable {
             formatted.append(NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
         }
         if !view.attributedString().isEqual(to: formatted) {
+            view.setHoveredLink(nil)
             view.textStorage?.setAttributedString(formatted)
             view.window?.invalidateCursorRects(for: view)
         }
@@ -181,7 +186,64 @@ private struct ReferenceLinkTextView: NSViewRepresentable {
     }
 
     final class PreviewTextView: ReferenceCursorTextView {
+        var highlightsLinksOnHover = false
         private var bookAttachment: (pointSize: CGFloat, attachment: NSTextAttachment)?
+        private var linkTrackingArea: NSTrackingArea?
+        private var hoveredLink: NSRange?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            guard highlightsLinksOnHover, linkTrackingArea == nil else { return }
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)
+            addTrackingArea(area)
+            linkTrackingArea = area
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            super.mouseEntered(with: event)
+            updateHoveredLink(with: event)
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            super.mouseMoved(with: event)
+            updateHoveredLink(with: event)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            super.mouseExited(with: event)
+            setHoveredLink(nil)
+        }
+
+        private func updateHoveredLink(with event: NSEvent) {
+            guard highlightsLinksOnHover, let storage = textStorage, storage.length > 0,
+                  let layout = layoutManager, let container = textContainer else { return }
+            let point = convert(event.locationInWindow, from: nil)
+            let origin = textContainerOrigin
+            let local = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
+            let glyph = layout.glyphIndex(for: local, in: container)
+            guard visibleRect.contains(point), glyph < layout.numberOfGlyphs,
+                  layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(local) else {
+                setHoveredLink(nil)
+                return
+            }
+            let index = layout.characterIndexForGlyph(at: glyph)
+            var range = NSRange()
+            let isLink = index < storage.length && storage.attribute(.link, at: index, effectiveRange: &range) != nil
+            setHoveredLink(isLink ? range : nil)
+        }
+
+        func setHoveredLink(_ range: NSRange?) {
+            guard range != hoveredLink, let layout = layoutManager, let storage = textStorage else { return }
+            if let previous = hoveredLink, NSMaxRange(previous) <= storage.length {
+                layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: previous)
+            }
+            if let range {
+                layout.addTemporaryAttribute(.backgroundColor, value: NSColor.controlAccentColor.withAlphaComponent(0.24),
+                                             forCharacterRange: range)
+            }
+            hoveredLink = range
+            needsDisplay = true
+        }
 
         func bookIcon(pointSize: CGFloat) -> NSTextAttachment? {
             if let bookAttachment, bookAttachment.pointSize == pointSize { return bookAttachment.attachment }

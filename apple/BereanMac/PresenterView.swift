@@ -10,17 +10,15 @@ import BereanReference
 /// focus, so subsequent edits/navigation never leak onto a paused display.
 struct PresenterView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("showVerseNumbers") private var showVerseNumbers = true
     @AppStorage("presenter.scale") private var scale = 1.6
     private static let controlSize: CGFloat = 36
     @State private var paused = false
-    @State private var frozenFocus: Int?
     @State private var snapshot: Snapshot = .idle
     @State private var loadedSource: Source = .idle
     @State private var loading = false
-    @State private var followedVerse: Int?
+    @State private var selectionFocus: AppModel.PresenterAnchor?
     @State private var renderedAppearance = Appearance.standard
 
     private struct Appearance: Equatable {
@@ -32,7 +30,7 @@ struct PresenterView: View {
         static let standard = Appearance()
     }
 
-    private enum Source: Equatable {
+    private enum Source: Hashable {
         case scripture(tabID: String, edition: ChapterEdition)
         case comparison(tabID: String, columnID: Int, edition: ChapterEdition)
         case comparisonUnavailable
@@ -100,32 +98,39 @@ struct PresenterView: View {
         if let mirror = app.presenterSelection, mirror.tabId == tabID, mirror.edition == edition { return mirror.verses }
         return Set(app.studySelectedVerses(in: tabID, state: BibleState(tab.state)))
     }
-    private var readerAnchor: Int? {
-        // Viewport caches are observation-ignored; the live mirror invalidates
-        // this calculation even when a viewport publication does not write a tab.
-        _ = app.presenterAnchor
-        guard case .scripture(let tabID, let edition) = source, let tab = app.activeTab else { return nil }
-        // The reader retains a newer viewport while Presenter is closed. A jump
-        // clears these stores; never revive an older mirror after that clearing.
-        if let position = app.scriptureReadingPositions[tabID]?[edition.key] { return position.verse }
-        if let position = ReaderViewports.position(in: tab.state, chapter: edition.key) { return position.verse }
-        return nil
+    private func matchesReader(_ anchor: AppModel.PresenterAnchor) -> Bool {
+        guard case .scripture(let tabID, let edition) = source else { return false }
+        return anchor.tabId == tabID && anchor.edition == edition
     }
-    private var liveFocus: Int? {
-        if let comparison { return comparison.focus }
-        guard case .scripture = source else { return nil }
-        return followedVerse ?? selected.min() ?? readerAnchor ?? app.activeTab.map { BibleState($0.state).verse } ?? nil
+
+    private var liveReaderAnchor: AppModel.PresenterAnchor? {
+        guard let anchor = app.presenterAnchor, matchesReader(anchor) else { return nil }
+        return anchor
+    }
+
+    private var scriptureFollow: AppModel.PresenterAnchor.Position? {
+        guard !paused else { return nil }
+        if let comparison { return comparison.focus.map { .verse($0, fraction: 0) } ?? .opening }
+        guard case .scripture(let tabID, let edition) = source, let tab = app.activeTab else { return nil }
+        if let jump = app.scriptureJumpRequest, jump.tabID == tabID, jump.chapter == edition,
+           let verse = BibleState(tab.state).verse {
+            return .verse(verse, fraction: 0)
+        }
+        if let selectionFocus, matchesReader(selectionFocus) { return selectionFocus.position }
+        if let liveReaderAnchor { return liveReaderAnchor.position }
+        // Until the native viewport reports, use the retained reading position.
+        let saved = app.scriptureReadingPositions[tabID]?[edition.key]?.persisted
+            ?? ReaderViewports.position(in: tab.state, chapter: edition.key)
+        if let saved {
+            if saved.atEnd { return .end }
+            if saved.offset <= 1 { return .opening }
+            if let verse = saved.verse { return .verse(verse, fraction: 0) }
+        }
+        let verse = selected.min() ?? BibleState(tab.state).verse
+        return verse.map { .verse($0, fraction: 0) } ?? .opening
     }
     @State private var frozenSelection: Set<Int> = []
-    @State private var notePosition = ScrollPosition(edge: .top)
-    /// width = visible height, height = content height of the presented note.
-    @State private var noteMetrics = CGSize.zero
 
-    private func followNote(_ id: String) {
-        guard !paused, let viewport = app.presenterNoteViewport, viewport.noteId == id else { return }
-        let range = max(0, noteMetrics.height - noteMetrics.width)
-        notePosition.scrollTo(y: viewport.fraction * range)
-    }
     private var request: Request {
         Request(source: source, notesRevision: { if case .note = source { return app.notesRevision }; return 0 }(),
                 replacer: source.edition != nil && app.wordReplacerEnabled,
@@ -146,9 +151,20 @@ struct PresenterView: View {
                 ProgressView().controlSize(.small)
             } else {
                 audienceContent
-                    .contentMargins(.bottom, 32, for: .scrollContent)
+                    .id(loadedSource)
                     .presenterClearScrollEdge()
             }
+        }
+        .overlay(alignment: .top) {
+            Color.clear
+                .frame(height: 34)
+                .contentShape(.rect)
+                .gesture(WindowDragGesture())
+                .padding(.leading, 80)
+                .padding(.trailing, 8)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea(edges: .top)
+                .accessibilityHidden(true)
         }
         .overlay(alignment: .bottomTrailing) {
             presenterControls.padding(16)
@@ -156,24 +172,28 @@ struct PresenterView: View {
         .environment(\.colorScheme, renderedAppearance.scheme ?? colorScheme)
         .onAppear {
             scale = scale.isFinite ? min(4, max(0.8, scale)) : 1.6
-            followedVerse = readerAnchor ?? selected.min()
+            selectionFocus = nil
             app.presenterOpen = true
         }
         .onDisappear {
             app.presenterOpen = false
+            app.presenterAnchor = nil
             app.presenterNoteViewport = nil
+            app.presenterSelection = nil
         }
         .task(id: request) { await load(request) }
         // Follow the latest interaction: selection focuses its first verse;
         // subsequent reader scrolling must still move the audience view.
-        .onChange(of: source) { _, _ in followedVerse = readerAnchor ?? selected.min() }
+        .onChange(of: source) { _, _ in selectionFocus = nil }
+        .onChange(of: liveReaderAnchor) { _, _ in selectionFocus = nil }
         .onChange(of: app.presenterSelection) { _, selection in
             guard let selection, selection.requestsFocus,
                   case .scripture(let tabID, let edition) = source,
                   selection.tabId == tabID, selection.edition == edition else { return }
-            followedVerse = selection.verses.min() ?? readerAnchor
+            selectionFocus = selection.verses.min().map {
+                AppModel.PresenterAnchor(tabId: tabID, edition: edition, position: .verse($0, fraction: 0))
+            }
         }
-        .onChange(of: readerAnchor) { _, verse in followedVerse = verse }
         // The menu calls this outside the view graph: write through the $scale binding (a
         // captured struct copy didn't update the view, nor did a raw UserDefaults write).
         .focusedSceneValue(\.presenterZoom, PresenterZoom(scale: scale, set: { [binding = $scale] v in
@@ -218,7 +238,7 @@ struct PresenterView: View {
             .accessibilityLabel("Presenter text size")
 
             Button {
-                if !paused { frozenFocus = liveFocus; frozenSelection = selected }
+                if !paused { frozenSelection = selected }
                 paused.toggle()
             } label: {
                 Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
@@ -248,29 +268,18 @@ struct PresenterView: View {
         case .scripture(let edition, let verses):
             scripture(edition, verses: verses)
         case .note(let note):
-            ScrollView {
+            let viewport = app.presenterNoteViewport
+            let fraction = !paused && viewport?.noteId == note.id ? viewport?.fraction : nil
+            PresenterNoteScroll(fraction: fraction) {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(note.title.isEmpty ? "Untitled" : note.title)
                         .font(.system(size: 22 * scale, weight: .semibold))
                     MarkdownText(note.content).font(.system(size: 18 * scale)).lineSpacing(5 * scale)
                         .textSelection(.enabled)
                 }
-                .padding(40).frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
+                .padding(40).padding(.bottom, 16)
+                .frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
             }
-            // CC-05: follow the main window's note scroll proportionally (frozen while paused).
-            .scrollPosition($notePosition)
-            .onScrollGeometryChange(for: CGSize.self) { CGSize(width: $0.containerSize.height, height: $0.contentSize.height) } action: { _, metrics in
-                noteMetrics = metrics
-                followNote(note.id)
-            }
-            .onChange(of: app.presenterNoteViewport) { _, _ in followNote(note.id) }
-            // A different note starts at its top (or its own published position) — never the
-            // previous note's offset.
-            .onChange(of: note.id, initial: true) { _, id in
-                notePosition = ScrollPosition(edge: .top)
-                followNote(id)
-            }
-            .onChange(of: paused) { _, nowPaused in if !nowPaused { followNote(note.id) } }
         case .lexicon(let entry):
             ScrollView {
                 VStack(alignment: .leading, spacing: 18 * scale) {
@@ -283,7 +292,8 @@ struct PresenterView: View {
                     if !entry.definition.isEmpty { Text(entry.definition).font(.system(size: 17 * scale)).lineSpacing(4 * scale) }
                     if !entry.derivation.isEmpty { Text(entry.derivation).font(.system(size: 15 * scale)).foregroundStyle(.secondary) }
                 }
-                .padding(40).frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
+                .padding(40).padding(.bottom, 16)
+                .frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
             }
         case .missing(let message):
             ContentUnavailableView("Nothing to Present", systemImage: "rectangle.on.rectangle", description: Text(message))
@@ -294,60 +304,48 @@ struct PresenterView: View {
     }
 
     private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse]) -> some View {
-        let focused = paused ? frozenFocus : liveFocus
         let highlights = paused ? frozenSelection : selected
-        return ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 7 * scale) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text))
-                            .font(.system(size: 18 * scale, weight: .medium))
-                        if edition.text == "lxx" { Text("LXX").font(.system(size: 12 * scale, weight: .medium)).foregroundStyle(.secondary) }
-                    }
-                    .padding(.leading, renderedAppearance.numbers ? 34 * scale : 10 * scale)
-                    .padding(.bottom, 14 * scale)
-                    .id("presenter-chapter-heading")
-                    ForEach(verses, id: \.id) { verse in
-                        HStack(alignment: .firstTextBaseline, spacing: 12 * scale) {
-                            if renderedAppearance.numbers {
-                                Text(verse.number).font(.system(size: 10 * scale, weight: .medium))
-                                    .foregroundStyle(pageText.opacity(0.45)).frame(minWidth: 22 * scale, alignment: .trailing)
-                            }
-                            VStack(alignment: .leading, spacing: 6 * scale) {
-                                if let title = verse.title, !title.isEmpty {
-                                    Text(title).font(ScriptureFont.font(renderedAppearance.family, size: 15 * scale)).italic().foregroundStyle(.secondary)
-                                }
-                                Text(verse.text).font(ScriptureFont.font(renderedAppearance.family, size: 20 * scale))
-                                    .lineSpacing(CGFloat(renderedAppearance.spacing) * scale).fixedSize(horizontal: false, vertical: true)
-                            }
+        return PresenterScriptureViewport(follow: scriptureFollow) {
+            VStack(alignment: .leading, spacing: 7 * scale) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text))
+                        .font(.system(size: 18 * scale, weight: .medium))
+                    if edition.text == "lxx" { Text("LXX").font(.system(size: 12 * scale, weight: .medium)).foregroundStyle(.secondary) }
+                }
+                .padding(.leading, renderedAppearance.numbers ? 34 * scale : 10 * scale)
+                .padding(.bottom, 14 * scale)
+                ForEach(verses, id: \.id) { verse in
+                    HStack(alignment: .firstTextBaseline, spacing: 12 * scale) {
+                        if renderedAppearance.numbers {
+                            Text(verse.number).font(.system(size: 10 * scale, weight: .medium))
+                                .foregroundStyle(pageText.opacity(0.45)).frame(minWidth: 22 * scale, alignment: .trailing)
                         }
-                        .padding(.vertical, 4 * scale).padding(.horizontal, 10 * scale)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(highlights.contains(verse.id) ? pageAccent.opacity(0.07) : .clear,
-                                    in: .rect(cornerRadius: 12 * scale))
-                        .id(verse.id)
+                        VStack(alignment: .leading, spacing: 6 * scale) {
+                            if let title = verse.title, !title.isEmpty {
+                                Text(title).font(ScriptureFont.font(renderedAppearance.family, size: 15 * scale)).italic().foregroundStyle(.secondary)
+                            }
+                            Text(verse.text).font(ScriptureFont.font(renderedAppearance.family, size: 20 * scale))
+                                .lineSpacing(CGFloat(renderedAppearance.spacing) * scale).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.vertical, 4 * scale).padding(.horizontal, 10 * scale)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(highlights.contains(verse.id) ? pageAccent.opacity(0.07) : .clear,
+                                in: .rect(cornerRadius: 12 * scale))
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.preference(key: PresenterVerseFrames.self, value: [
+                                verse.id: geometry.frame(in: .named(PresenterVerseFrames.coordinateSpace))
+                            ])
+                        }
+                        .allowsHitTesting(false)
                     }
                 }
-                .foregroundStyle(pageText)
-                .padding(.horizontal, 36).padding(.vertical, 28)
-                .frame(maxWidth: 1040, alignment: .leading).frame(maxWidth: .infinity)
             }
-            // A35: keep scroll targets below the transparent title bar (scrollTo honours content margins),
-            // so following verse 1 / the chapter heading never parks them under the bar.
-            .contentMargins(.top, 44, for: .scrollContent)
-            .onAppear {
-                if focused == verses.first?.id { proxy.scrollTo("presenter-chapter-heading", anchor: .top) }
-                else if let focused { proxy.scrollTo(focused, anchor: UnitPoint(x: 0, y: 0.12)) }
-            }
-            .onChange(of: focused) { _, value in
-                guard let value, !paused else { return }
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
-                    if value == verses.first?.id { proxy.scrollTo("presenter-chapter-heading", anchor: .top) }
-                    else { proxy.scrollTo(value, anchor: UnitPoint(x: 0, y: 0.12)) }
-                }
-            }
+            .foregroundStyle(pageText)
+            .padding(.horizontal, 36).padding(.top, 64).padding(.bottom, 64)
+            .frame(maxWidth: 1040, alignment: .leading).frame(maxWidth: .infinity)
         }
-        .id(edition)
     }
 
     @MainActor private func load(_ request: Request) async {
@@ -376,6 +374,79 @@ struct PresenterView: View {
         renderedAppearance = request.appearance
         loadedSource = request.source
         loading = false
+    }
+}
+
+private struct PresenterNoteScroll<Content: View>: View {
+    let fraction: Double?
+    @ViewBuilder let content: Content
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var scrollRange: CGFloat = 0
+
+    var body: some View {
+        ScrollView { content }
+            .scrollPosition($position)
+            .onChange(of: fraction, initial: true) { _, fraction in
+                if let fraction { position.scrollTo(y: fraction * scrollRange) }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) {
+                max(0, $0.contentSize.height - $0.containerSize.height)
+            } action: { _, range in
+                scrollRange = range
+                if let fraction { position.scrollTo(y: fraction * range) }
+            }
+    }
+}
+
+private struct PresenterVerseFrames: PreferenceKey {
+    static let coordinateSpace = "presenter-scripture-content"
+    static let defaultValue: [Int: CGRect] = [:]
+
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, frame in frame })
+    }
+}
+
+private struct PresenterScriptureViewport<Content: View>: View {
+    let follow: AppModel.PresenterAnchor.Position?
+    @ViewBuilder let content: Content
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var frames: [Int: CGRect] = [:]
+
+    var body: some View {
+        ScrollView {
+            content.coordinateSpace(.named(PresenterVerseFrames.coordinateSpace))
+        }
+        .scrollPosition($position)
+        .onChange(of: follow, initial: true) { _, next in
+            apply(next, frames: frames)
+        }
+        .onPreferenceChange(PresenterVerseFrames.self) { next in
+            frames = next
+            apply(follow, frames: next)
+        }
+        .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, _ in
+            apply(follow, frames: frames)
+        }
+    }
+
+    private func apply(_ follow: AppModel.PresenterAnchor.Position?, frames: [Int: CGRect]) {
+        switch follow {
+        case .opening:
+            position.scrollTo(edge: .top)
+        case .end:
+            position.scrollTo(edge: .bottom)
+        case .verse(let verse, let fraction):
+            if let frame = frames[verse] {
+                // The source and audience wrap independently. Map through the
+                // same verse in this layout and keep the readable edge below the drag strip.
+                position.scrollTo(y: max(0, frame.minY + frame.height * fraction - 40))
+            } else if let first = frames.keys.min(), verse < first {
+                position.scrollTo(edge: .top)
+            }
+        case nil:
+            break
+        }
     }
 }
 

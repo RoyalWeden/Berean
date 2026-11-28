@@ -84,7 +84,7 @@ struct StudyInspector: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .onChange(of: app.studyStrongsVerses(in: tabId, state: reader)) { _, verses in
             guard !verses.isEmpty, app.findTab(tabId)?.state[lexiconKey] != nil else { return }
-            app.update(tabId, recordHistory: false) { $0.state.remove(lexiconKey) }
+            app.clearLexiconEntry(in: tabId, key: lexiconKey)
         }
     }
 
@@ -249,21 +249,11 @@ struct StudyLexiconContent: View {
     var body: some View {
         let verses = app.studyStrongsVerses(in: tabId, state: reader)
         if let id = app.findTab(tabId)?.state[lexiconKey]?.stringValue?.string {
-            VStack(spacing: 0) {
-                if !verses.isEmpty {
-                    Button {
-                        app.update(tabId, recordHistory: false) { $0.state.remove(lexiconKey) }
-                    } label: {
-                        Label("Selected Verses", systemImage: "chevron.backward").font(.callout)
-                            .padding(.horizontal, 6).padding(.vertical, 4)
-                            .optionHover()
-                    }
-                    .buttonStyle(.interactivePlain)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12).padding(.top, 8)
-                }
-                LexiconEntryView(strongsId: id, tabId: tabId, compact: true)
-            }
+            let canGoBack = app.canGoBackInLexicon(tabId: tabId, key: lexiconKey)
+            LexiconEntryView(strongsId: id, tabId: tabId, compact: true,
+                             compactBack: canGoBack || !verses.isEmpty ? (!canGoBack || app.lexiconBackReturnsToVerses(tabId: tabId, key: lexiconKey), {
+                                 app.goBackInLexicon(tabId: tabId, key: lexiconKey)
+                             }) : nil)
         } else if !verses.isEmpty {
             SelectedVersesStrongsView(tabId: tabId, bookId: reader.bookId, chapter: reader.chapter,
                                       textId: reader.translation, verses: verses)
@@ -853,11 +843,10 @@ struct CommandPalette: View {
     }
 
     private func performNavigation(_ action: () -> Void) {
-        let sourceTabID = app.activeTab?.id
         let sourceWorkspace = app.currentSessionId
         action()
         if app.currentSessionId == sourceWorkspace {
-            app.recordTabReturn(to: sourceTabID)
+
         }
         close()
     }
@@ -883,8 +872,7 @@ private struct CommandPaletteSurface: ViewModifier {
 
 import BereanReference
 
-/// The selected verses with their Strong's numbers as tappable superscripts — port of SelectedVersesStrongs.tsx, shown in the
-/// Lexicon pane while verses are selected and no entry is open. Tapping a number opens it in the same pane.
+/// Selected verses with inline Strong's links, shown in the Lexicon pane until an entry is open.
 struct SelectedVersesStrongsView: View {
     @Environment(AppModel.self) private var app
     let tabId: String
@@ -897,19 +885,16 @@ struct SelectedVersesStrongsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 Text(verses.count == 1 ? "Selected verse" : "Selected verses · \(verses.count)")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(rows, id: \.verse) { row in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter, verse: row.verse).label + (textId == "lxx" ? " LXX" : ""))
                             .font(.footnote.weight(.semibold))
-                        Text(attributed(row.tokens)).font(.body).lineSpacing(4)
-                            .environment(\.openURL, OpenURLAction { url in
-                                guard url.scheme == "berean-lexicon" else { return .systemAction }
-                                app.navigateLexicon(String(url.absoluteString.dropFirst("berean-lexicon:".count)), in: tabId)
-                                return .handled
-                            })
+                            .accessibilityAddTraits(.isHeader)
+                        verseText(row.tokens)
                         if !row.tokens.contains(where: { !$0.strongs.isEmpty }) {
                             Text("No Strong's tagging for this text.").font(.caption2).foregroundStyle(.secondary)
                         }
@@ -920,7 +905,6 @@ struct SelectedVersesStrongsView: View {
                     Text("+\(verses.count - Self.limit) more selected — narrow the selection to see them here.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("Tap a number to open its lexicon entry.").font(.caption2).foregroundStyle(.tertiary)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -939,6 +923,29 @@ struct SelectedVersesStrongsView: View {
         }
     }
 
+    private func verseText(_ tokens: [StudyToken]) -> some View {
+        let text = attributed(tokens)
+        return Group {
+            #if os(macOS)
+            if text.runs.contains(where: { $0.link != nil }) {
+                ReferenceLinkText(text: text, highlightsLinksOnHover: true)
+            } else {
+                Text(text)
+            }
+            #else
+            Text(text)
+            #endif
+        }
+        .font(.body)
+        .lineSpacing(5)
+        .fixedSize(horizontal: false, vertical: true)
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == "berean-lexicon" else { return .systemAction }
+            app.navigateLexicon(String(url.absoluteString.dropFirst("berean-lexicon:".count)), in: tabId)
+            return .handled
+        })
+    }
+
     private func attributed(_ tokens: [StudyToken]) -> AttributedString {
         var out = AttributedString()
         for t in tokens {
@@ -946,12 +953,14 @@ struct SelectedVersesStrongsView: View {
             if t.isRedLetter { word.foregroundColor = .red }
             if t.isItalic { word.font = .body.italic() }
             out += word
-            for n in t.strongs {
+            for (index, n) in t.strongs.enumerated() {
                 let num = n.replacingOccurrences(of: "(", with: "").replacingOccurrences(of: ")", with: "")
-                var chip = AttributedString("\u{202F}" + num)
-                chip.font = .caption2.monospaced()
-                chip.baselineOffset = 6
+                out += AttributedString(index == 0 ? "\u{202F}" : " ")
+                var chip = AttributedString(num)
+                chip.font = .callout.monospaced().weight(.semibold)
+                chip.baselineOffset = 2
                 chip.foregroundColor = n.hasPrefix("(") ? .secondary : .accentColor
+                chip.underlineStyle = .single
                 chip.link = URL(string: "berean-lexicon:" + num)
                 out += chip
             }

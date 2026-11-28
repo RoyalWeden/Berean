@@ -59,6 +59,7 @@ struct LexiconEntryView: View {
     let strongsId: String
     let tabId: String
     var compact = false
+    var compactBack: (returnsToVerses: Bool, action: () -> Void)?
     @State private var entry: LexiconEntry?
     @State private var related: [LexiconRelated] = []
     @State private var relatedNotes: [Note] = []
@@ -249,6 +250,8 @@ struct LexiconEntryView: View {
             Text(marked).textSelection(.enabled)
             #endif
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Context menu for a Strong's number (original StrongsContextMenu.tsx).
@@ -257,7 +260,7 @@ struct LexiconEntryView: View {
         Button("Open in New Tab", systemImage: "plus.square.on.square") {
             leaveInspector()
             app.openLexicon(id, from: app.findTab(tabId))
-            app.recordTabReturn(to: tabId)
+
         }
         Divider()
         Button("Copy \(id)", systemImage: "doc.on.doc") { copyToPasteboard(id) }
@@ -306,21 +309,10 @@ struct LexiconEntryView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if let e = entry, e.strongsNum == strongsId.uppercased() {
                         VStack(alignment: .leading, spacing: 4) {
-                            if compact {
-                                HStack {
-                                    Text(e.strongsNum).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                    Spacer()
-                                    copyEntryButton(e)
-                                        .labelStyle(.iconOnly)
-                                        .buttonStyle(OptionButtonStyle())
-                                    entryGuideButton
-                                        .buttonStyle(.interactivePlain)
-                                    entryNavigation
-                                }
-                            }
                             Text(markFind(AttributedString(e.lemma))).font(.system(size: compact ? 28 : 36, weight: .regular, design: .serif))
                             Text(markFind(AttributedString([e.transliteration, e.pronunciation].filter { !$0.isEmpty }.joined(separator: " · ")))).foregroundStyle(.secondary)
                         }
+                        .fixedSize(horizontal: false, vertical: true)
                         .id(FindSection.headword)
                         .contextMenu {
                             copyEntryButton(e)
@@ -372,19 +364,9 @@ struct LexiconEntryView: View {
                             section("Derived Terms") {
                                 ForEach(related, id: \.strongsNum) { r in
                                     Button { app.navigateLexicon(r.strongsNum, in: tabId) } label: {
-                                        HStack(spacing: 8) {
-                                            Text(markFind(AttributedString(r.strongsNum))).monospaced().foregroundStyle(Color.accentColor)
-                                            Text(markFind(AttributedString(r.lemma)))
-                                            Text(markFind(AttributedString(r.gloss))).foregroundStyle(.secondary)
-                                                .lineLimit(matchingDestinations.contains(.related(r.strongsNum)) ? nil : 1)
-                                            Spacer(minLength: 0)
-                                            Image(systemName: "chevron.forward")
-                                                .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(.secondary)
-                                                .accessibilityHidden(true)
-                                        }
-                                        .frame(minHeight: entryControlHeight)
-                                        .contentShape(.rect)
+                                        derivedTermLabel(r, expanded: matchingDestinations.contains(.related(r.strongsNum)))
+                                            .frame(minHeight: entryControlHeight)
+                                            .contentShape(.rect)
                                     }.buttonStyle(OptionButtonStyle())
                                     .contextMenu { strongsMenu(r.strongsNum, gloss: r.gloss) }
                                     .id(FindSection.related(r.strongsNum))
@@ -516,7 +498,9 @@ struct LexiconEntryView: View {
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                if findShown, !compact {
+                if compact {
+                    compactEntryHeader
+                } else if findShown {
                     HStack(spacing: 8) {
                         TextField("Find in Entry", text: $findQuery).textFieldStyle(.plain).focused($findFocused)
                             .onSubmit { moveFind(1, in: sections, rows: occurrenceMatches, proxy: proxy) }
@@ -686,6 +670,35 @@ struct LexiconEntryView: View {
         }
     }
 
+    private func derivedTermLabel(_ term: LexiconRelated, expanded: Bool) -> some View {
+        let number = Text(markFind(AttributedString(term.strongsNum))).monospaced().foregroundStyle(Color.accentColor)
+        let lemma = Text(markFind(AttributedString(term.lemma)))
+        let gloss = Text(markFind(AttributedString(term.gloss))).foregroundStyle(.secondary)
+        return HStack(alignment: compact ? .firstTextBaseline : .center, spacing: 8) {
+            if compact {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        number.fixedSize()
+                        lemma.fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !term.gloss.isEmpty {
+                        gloss.font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                number
+                lemma
+                gloss.lineLimit(expanded ? nil : 1)
+                Spacer(minLength: 0)
+            }
+            Image(systemName: "chevron.forward")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+    }
+
     private func occurrenceRow(_ occurrence: LexiconOccurrence, preview: OccurrencePreview,
                                key: OccurrenceKey, expanded: Bool) -> some View {
         let passage = ResolvedPassage(textId: occurrence.textId, bookId: occurrence.bookId,
@@ -696,12 +709,15 @@ struct LexiconEntryView: View {
             openOccurrence(passage, key: key)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(markFind(AttributedString(passage.label))).font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                     Text(markFind(AttributedString(textInfo(passage.textId).short)))
                         .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                     Image(systemName: "chevron.forward")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -736,7 +752,7 @@ struct LexiconEntryView: View {
         .id(key)
     }
 
-    private func openOccurrence(_ passage: ResolvedPassage, key: OccurrenceKey, newTab: Bool = false) {
+    private func openOccurrence(_ passage: ResolvedPassage, key: OccurrenceKey, newTab: Bool = true) {
         if !compact { app.lexiconOccurrenceReturns[tabId, default: [:]][strongsId] = key }
         leaveInspector()
         app.visitScripture(passage, reuseTab: !newTab, returningTo: tabId)
@@ -1044,6 +1060,56 @@ struct LexiconEntryView: View {
 
     private func entryGuide() -> some View {
         LexiconEntryGuide { showsEntryGuide = false }
+    }
+
+    private var compactEntryHeader: some View {
+        VStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    compactEntryHeading
+                    Spacer(minLength: 4)
+                    compactEntryActions
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    compactEntryHeading
+                    compactEntryActions
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            Divider()
+        }
+        .background(.bar)
+    }
+
+    private var compactEntryHeading: some View {
+        HStack(spacing: 8) {
+            if let compactBack {
+                let accessibilityLabel = compactBack.returnsToVerses ? "Back to Selected Verses" : "Back to Previous Entry"
+                Button(compactBack.returnsToVerses ? "Verses" : "Back", systemImage: "chevron.backward", action: compactBack.action)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .buttonStyle(OptionButtonStyle(active: true))
+                    .accessibilityLabel(accessibilityLabel)
+                    .help(accessibilityLabel)
+            }
+            Text(strongsId.uppercased())
+                .font(.subheadline.monospaced().weight(.semibold))
+                .accessibilityLabel("Strong’s \(strongsId.uppercased())")
+        }
+    }
+
+    private var compactEntryActions: some View {
+        HStack(spacing: 2) {
+            if let entry, entry.strongsNum == strongsId.uppercased() {
+                copyEntryButton(entry)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(OptionButtonStyle())
+            }
+            entryGuideButton.buttonStyle(.interactivePlain)
+            entryNavigation
+        }
     }
 
     private var entryNavigation: some View {
@@ -1528,7 +1594,7 @@ struct CrossRefsView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func openReference(_ passage: ResolvedPassage, fromVerse: Int, newTab: Bool = false) {
+    private func openReference(_ passage: ResolvedPassage, fromVerse: Int, newTab: Bool = true) {
         openDestination {
             app.recordStudyCrossReference(passage, sourceBook: bookId, chapter: chapter,
                                           edition: textId, verse: fromVerse > 0 ? fromVerse : nil)
@@ -1740,10 +1806,10 @@ struct TagResultsView: View {
                 ForEach(members) { m in
                     Section(m.label) {
                         ForEach(Array(m.wholeChapters.enumerated()), id: \.offset) { _, c in
-                            Button { app.openScripture(bookId: c.bookId, chapter: c.chapter, textId: edition, reuseTab: true) } label: { Label(Reference.readerChapterLabel(c.bookId, c.chapter, textId: edition), systemImage: "book") }
+                            Button { app.openScripture(bookId: c.bookId, chapter: c.chapter, textId: edition, reuseTab: false) } label: { Label(Reference.readerChapterLabel(c.bookId, c.chapter, textId: edition), systemImage: "book") }
                         }
                         ForEach(Array(m.verses.enumerated()), id: \.offset) { _, v in
-                            Button { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verse, textId: edition, reuseTab: true) } label: {
+                            Button { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verse, textId: edition, reuseTab: false) } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(ResolvedPassage(textId: edition, bookId: v.bookId, chapter: v.chapter, verse: v.verse).label).font(.headline)
                                     Text(texts["\(v.bookId).\(v.chapter).\(v.verse)"] ?? "").foregroundStyle(.secondary).lineLimit(3)

@@ -358,12 +358,7 @@ struct GoSheet: View {
         }
     }
     private func finish(_ action: () -> Void) {
-        let sourceTabID = app.activeTab?.id
-        let sourceWorkspace = app.currentSessionId
         if let close { close() } else { dismiss() }
         action()
-        if app.currentSessionId == sourceWorkspace {
-            app.recordTabReturn(to: sourceTabID)
-        }
     }
 }

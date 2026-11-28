@@ -303,10 +303,6 @@ extension AppModel {
     func saveScripturePosition(tabId: String, edition: ChapterEdition, position: ScriptureReadingPosition) {
         if let restore = scriptureHistoryRestore, restore.tabID == tabId, restore.edition == edition { return }
         scriptureReadingPositions[tabId, default: [:]][edition.key] = position
-        if presenterOpen {
-            let anchor = PresenterAnchor(tabId: tabId, edition: edition, verse: position.verse)
-            if presenterAnchor != anchor { presenterAnchor = anchor }
-        }
         guard let persisted = position.persisted, let tab = findTab(tabId), tab.tabType == .bible else { return }
         guard ReaderViewports.position(in: tab.state, chapter: edition.key) != persisted else { return }
         update(tabId, recordHistory: false) {
@@ -1046,6 +1042,9 @@ struct ScriptureView: View {
         guard let request = app.scriptureJumpRequest, request.tabID == tabId,
               request.chapter == ChapterEdition(state) else { return false }
         scrollRevision = request.revision
+        if app.presenterAnchor?.tabId == tabId, app.presenterAnchor?.edition == request.chapter {
+            app.presenterAnchor = nil
+        }
         app.scriptureJumpRequest = nil
         return true
     }
@@ -2157,7 +2156,7 @@ struct ScriptureView: View {
         app.recordStudyStrongsLookup(id, from: ChapterEdition(reader), verse: verse)
         if newTab {
             app.openLexicon(id, from: app.findTab(tabId))
-            app.recordTabReturn(to: tabId)
+
         } else {
             app.inspectStrongs(id, in: tabId, textId: reader.translation, bookId: reader.bookId, chapter: reader.chapter, verse: verse)
         }
@@ -2839,6 +2838,14 @@ extension ScriptureView {
             isHistoryRestoreCurrent: { isHistoryRestoreCurrent($0, for: st) },
             finishHistoryRestore: finishHistoryRestore,
             savePosition: { app.saveScripturePosition(tabId: tabId, edition: ChapterEdition(st), position: $0) },
+            onPresenterViewport: app.presenterOpen && app.activeTab?.id == tabId ? { position in
+                guard app.presenterOpen, let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible else { return }
+                let current = BibleState(tab.state)
+                let edition = ChapterEdition(st)
+                guard !current.compareMode, ChapterEdition(current) == edition else { return }
+                let next = AppModel.PresenterAnchor(tabId: tabId, edition: edition, position: position)
+                if app.presenterAnchor != next { app.presenterAnchor = next }
+            } : nil,
             selectedVerseCopyText: { plain in selectionText(st, plain: plain) },
             rangeCopyText: { numbers, plain in
                 let rows = verses.filter { numbers.contains($0.verseNum) }
