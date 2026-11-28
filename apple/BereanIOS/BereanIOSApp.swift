@@ -23,6 +23,7 @@ struct BereanIOSApp: App {
                     // Search, Lexicon, Notes and empty workspaces also need a
                     // synchronous flush before iOS suspends the scene.
                     if phase == .background { app.saveNow() }
+                    if phase == .active { app.retryWorkspaceSave() }
                 }
                 .onOpenURL { url in
                     // Close whatever sheet is up first, so the destination isn't left behind it.

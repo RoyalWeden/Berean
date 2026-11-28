@@ -191,7 +191,13 @@ struct IOSRootView: View {
         .sheet(item: $goRequest) { request in
             GoSheet(newTab: request.newTab, close: { goRequest = nil }).presentationDetents([.large])
         }
-        .alert(app.userMessage ?? "", isPresented: Binding(get: { app.userMessage != nil }, set: { if !$0 { app.userMessage = nil } })) { Button("OK") {} }
+        .modifier(IOSAppNoticePresenter(canPresent: canPresentAppNotice))
+    }
+
+    private var canPresentAppNotice: Bool {
+        !showSettings && !showTabs && goRequest == nil && !showArchive && !showScriptureDisplay
+            && chapterTagTarget == nil && !app.chatShown && !app.onboardingShown
+            && !app.gettingStartedShown && !app.askBereanShown && app.idiomDraft == nil && !app.showStudyTrail
     }
 
     private func goBackFromEdge() {
@@ -417,6 +423,13 @@ struct IOSRootView: View {
                             .disabled(!hasText)
                         Divider()
                         ChapterExportActions(state: st, tabId: tab.id, hasText: hasText)
+                    }
+                }
+            }
+            if app.workspaceSaveFailure != nil {
+                Section {
+                    Button("Retry Saving Workspace", systemImage: "arrow.clockwise") {
+                        app.retryWorkspaceSave(presentError: true)
                     }
                 }
             }
@@ -1363,6 +1376,116 @@ private struct TabCardPreview: View {
             leading = caption
             text = preview
             noteSource = noteContent
+        }
+    }
+}
+
+
+/// One app-level alert queue. Keep its displayed value stable while model
+/// failures/retries change; dismissing an old alert must not clear a newer one.
+private struct IOSAppNoticePresenter: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+    let canPresent: Bool
+    @State private var shown: Presentation?
+    @State private var acknowledgedFailure: FailureKey?
+    @State private var dismissedAt: ContinuousClock.Instant?
+    @State private var waitsForModalDismissal = false
+
+    private struct FailureKey: Equatable {
+        let id: UUID
+        let presentation: Int
+        init(_ failure: WorkspaceSaveRecovery.Failure) {
+            id = failure.id; presentation = failure.presentation
+        }
+    }
+    private enum Notice: Equatable {
+        case workspace(WorkspaceSaveRecovery.Failure)
+        case library(String)
+        case message(String)
+
+        var title: String {
+            switch self {
+            case .workspace: return "Workspace Not Saved"
+            case .library: return "Library"
+            case .message: return "Berean"
+            }
+        }
+        var message: String {
+            switch self {
+            case .workspace(let failure):
+                return failure.message + "\n\nYour open tabs and workspace changes are still available in this app."
+            case .library(let text), .message(let text): return text
+            }
+        }
+    }
+    private struct Presentation: Equatable {
+        let id = UUID()
+        let notice: Notice
+    }
+    private struct Routing: Equatable {
+        let canPresent: Bool
+        let next: Notice?
+        let shown: Presentation?
+        let currentFailureID: UUID?
+    }
+    private var next: Notice? {
+        if let error = app.libraryError, !app.libraryErrorIsWorkspaceSaveFailure { return .library(error) }
+        if let failure = app.workspaceSaveFailure, acknowledgedFailure != FailureKey(failure) { return .workspace(failure) }
+        if let message = app.userMessage { return .message(message) }
+        return nil
+    }
+    private var routing: Routing {
+        Routing(canPresent: canPresent && scenePhase == .active, next: next, shown: shown,
+                currentFailureID: app.workspaceSaveFailure?.id)
+    }
+    private var isPresented: Binding<Bool> {
+        let snapshot = shown
+        return Binding(get: { snapshot != nil && shown?.id == snapshot?.id }, set: {
+            if !$0, let snapshot { dismiss(snapshot) }
+        })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(shown?.notice.title ?? "Berean", isPresented: isPresented, presenting: shown) { presentation in
+                if case .workspace = presentation.notice {
+                    Button("Retry") { app.retryWorkspaceSave(presentError: true) }
+                    Button("Later", role: .cancel) {}
+                } else {
+                    Button("OK", role: .cancel) {}
+                }
+            } message: { presentation in Text(presentation.notice.message) }
+            .task(id: routing) { [request = routing] in
+                if case .workspace(let failure)? = shown?.notice, request.currentFailureID != failure.id {
+                    shown = nil
+                    dismissedAt = ContinuousClock.now
+                    return
+                }
+                guard request.canPresent else { waitsForModalDismissal = true; return }
+                guard shown == nil, let notice = request.next else { return }
+                var delay = waitsForModalDismissal ? Duration.milliseconds(350) : .zero
+                if let dismissedAt {
+                    delay = max(delay, .milliseconds(350) - dismissedAt.duration(to: ContinuousClock.now))
+                }
+                if delay > .zero { try? await Task.sleep(for: delay) }
+                guard !Task.isCancelled, shown == nil, routing.canPresent, next == notice else { return }
+                waitsForModalDismissal = false
+                if case .workspace(let failure) = notice { acknowledgedFailure = FailureKey(failure) }
+                shown = Presentation(notice: notice)
+            }
+    }
+
+    private func dismiss(_ presentation: Presentation) {
+        guard shown?.id == presentation.id else { return }
+        shown = nil
+        dismissedAt = ContinuousClock.now
+        switch presentation.notice {
+        case .workspace(let failure): app.dismissWorkspaceSaveNotice(failure)
+        case .library(let text):
+            if app.libraryError == text, !app.libraryErrorIsWorkspaceSaveFailure { app.libraryError = nil }
+        case .message(let text):
+            if app.userMessage == text { app.userMessage = nil }
         }
     }
 }

@@ -142,6 +142,18 @@ final class AppModel {
     }
     var books: [String: [BookRow]] = [:]
     var libraryError: String?
+    private var workspaceSaveRecovery = WorkspaceSaveRecovery()
+    var workspaceSaveFailure: WorkspaceSaveRecovery.Failure? { workspaceSaveRecovery.failure }
+    var libraryErrorIsWorkspaceSaveFailure: Bool { workspaceSaveRecovery.ownsLibraryError(libraryError) }
+
+    func dismissWorkspaceSaveNotice(_ shown: WorkspaceSaveRecovery.Failure) {
+        libraryError = workspaceSaveRecovery.dismissing(shown, libraryError: libraryError)
+    }
+
+    @discardableResult func retryWorkspaceSave(presentError: Bool = false) -> Bool {
+        guard workspaceSaveFailure != nil else { return true }
+        return saveNow(presentError: presentError)
+    }
     var commandPaletteShown = false {
         didSet {
             #if os(macOS)
@@ -586,7 +598,7 @@ final class AppModel {
             // deterministic without changing a user setting or persisted data.
             #if DEBUG && os(macOS)
             let arguments = ProcessInfo.processInfo.arguments
-            let delay: Duration = arguments.contains("--qa-library") && arguments.contains("--qa-slow-workspace-save")
+            let delay: Duration = Bundle.main.bundleIdentifier == "com.berean.native.mac.dev" && arguments.contains("--qa-library") && arguments.contains("--qa-slow-workspace-save")
                 ? .seconds(10) : .milliseconds(400)
             #else
             let delay: Duration = .milliseconds(400)
@@ -599,7 +611,7 @@ final class AppModel {
 
     /// False means live workspace edits still need a successful retry. Mac Quit
     /// must keep the process alive so the existing library alert can be shown.
-    @discardableResult func saveNow() -> Bool {
+    @discardableResult func saveNow(presentError: Bool = false) -> Bool {
         // An explicit lifecycle flush covers the queued debounce as well.
         saveTask?.cancel()
         saveTask = nil
@@ -619,9 +631,12 @@ final class AppModel {
             if try workspaceStore.save() {
                 UserLibrary.defaults.set(currentSessionId, forKey: "currentSessionId")
             }
+            libraryError = workspaceSaveRecovery.succeeded(libraryError: libraryError)
             return true
         } catch {
-            libraryError = "Saving tabs failed: \(error)"
+            let message = "Your workspace couldn’t be saved. \(error.localizedDescription)"
+            libraryError = workspaceSaveRecovery.failed(message: message, libraryError: libraryError,
+                                                         presentAgain: presentError)
             return false
         }
     }
