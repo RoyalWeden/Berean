@@ -264,7 +264,7 @@ struct IOSRootView: View {
             Button { tabSheetDetent = .large; showTabs = true } label: { bottomItem(symbol: "square.on.square", badge: app.tabCount(app.currentSessionId)) }
                 .accessibilityLabel("Tabs and workspaces, \(app.tabCount(app.currentSessionId)) open")
             Button { openGo() } label: { bottomItem(symbol: "magnifyingglass", prominent: true) }
-                .popoverTip(GoTip(), arrowEdge: .bottom)
+                .popoverTip(canPresentAppNotice ? GoTip() : nil, arrowEdge: .bottom)
                 .accessibilityLabel("Go to a passage or search")
             menu
         }
@@ -1391,6 +1391,7 @@ private struct IOSAppNoticePresenter: ViewModifier {
     @State private var acknowledgedFailure: FailureKey?
     @State private var dismissedAt: ContinuousClock.Instant?
     @State private var waitsForModalDismissal = false
+    @State private var presentationContext = AppNoticePresentationContext()
 
     private struct FailureKey: Equatable {
         let id: UUID
@@ -1448,6 +1449,7 @@ private struct IOSAppNoticePresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .background { AppNoticeWindowReader(owner: presentationContext).allowsHitTesting(false) }
             .alert(shown?.notice.title ?? "Berean", isPresented: isPresented, presenting: shown) { presentation in
                 if case .workspace = presentation.notice {
                     Button("Retry") { app.retryWorkspaceSave(presentError: true) }
@@ -1457,7 +1459,9 @@ private struct IOSAppNoticePresenter: ViewModifier {
                 }
             } message: { presentation in Text(presentation.notice.message) }
             .task(id: routing) { [request = routing] in
-                if case .workspace(let failure)? = shown?.notice, request.currentFailureID != failure.id {
+                guard !Task.isCancelled else { return }
+                if case .workspace(let failure)? = shown?.notice,
+                   shown?.id == request.shown?.id, app.workspaceSaveFailure?.id != failure.id {
                     shown = nil
                     dismissedAt = ContinuousClock.now
                     return
@@ -1469,6 +1473,11 @@ private struct IOSAppNoticePresenter: ViewModifier {
                     delay = max(delay, .milliseconds(350) - dismissedAt.duration(to: ContinuousClock.now))
                 }
                 if delay > .zero { try? await Task.sleep(for: delay) }
+                // Child sheets (Search Options, passage picker, note tools…)
+                // need not close or lose their draft to show a root notice.
+                while !Task.isCancelled, routing.canPresent, next == notice, presentationContext.isBlocked {
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
                 guard !Task.isCancelled, shown == nil, routing.canPresent, next == notice else { return }
                 waitsForModalDismissal = false
                 if case .workspace(let failure) = notice { acknowledgedFailure = FailureKey(failure) }
@@ -1487,5 +1496,40 @@ private struct IOSAppNoticePresenter: ViewModifier {
         case .message(let text):
             if app.userMessage == text { app.userMessage = nil }
         }
+    }
+}
+
+
+/// Scope presentation checks to this root's actual window, including sheets
+/// owned by child views. Only public UIKit presentation/containment is inspected.
+@MainActor
+private final class AppNoticePresentationContext {
+    weak var window: UIWindow?
+
+    var isBlocked: Bool {
+        guard let window, !window.isHidden, let root = window.rootViewController else { return true }
+        return hasPresentation(root)
+    }
+    private func hasPresentation(_ controller: UIViewController) -> Bool {
+        controller.presentedViewController != nil || controller.isBeingPresented || controller.isBeingDismissed
+            || controller.children.contains(where: hasPresentation)
+    }
+}
+
+private struct AppNoticeWindowReader: UIViewRepresentable {
+    let owner: AppNoticePresentationContext
+    func makeUIView(context: Context) -> Host { Host(owner: owner) }
+    func updateUIView(_ view: Host, context: Context) { view.owner = owner; owner.window = view.window }
+
+    final class Host: UIView {
+        var owner: AppNoticePresentationContext
+        init(owner: AppNoticePresentationContext) {
+            self.owner = owner
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            accessibilityElementsHidden = true
+        }
+        required init?(coder: NSCoder) { nil }
+        override func didMoveToWindow() { super.didMoveToWindow(); owner.window = window }
     }
 }
