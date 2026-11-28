@@ -582,8 +582,9 @@ func noteBlockReturnEdit(in text: NSString, selection: NSRange)
 }
 
 /// Presents the system print preview for the same Markdown structure used by Notes previews.
-@MainActor func printNote(title: String, body: String) {
-    printMarkup(title: title, markup: NotePrintMarkup.document(title: title, body: body), fallback: body)
+@MainActor func printNote(title: String, body: String, scriptureBlocks: [NoteScriptureBlock] = []) {
+    let markup = NotePrintMarkup.document(title: title, body: body, scriptureBlocks: scriptureBlocks)
+    printMarkup(title: title, markup: markup, fallback: body)
 }
 
 /// Prints a prepared HTML document (notes, idiom reference book) through the platform print panel.
@@ -592,9 +593,13 @@ func noteBlockReturnEdit(in text: NSString, selection: NSRange)
     let prefs = PrintPreferences.current
     let markup = prefs.apply(to: rawMarkup, title: title)
     let margins = prefs.marginPoints
+    #if os(macOS)
+    let originWindow = NSApp.keyWindow
+    #endif
     // Let the originating menu dismiss before the system presents its print panel.
     DispatchQueue.main.async {
         #if os(macOS)
+        guard NSApp.keyWindow === originWindow, originWindow?.attachedSheet == nil else { return }
         let printInfo = NSPrintInfo.shared.copy() as? NSPrintInfo ?? NSPrintInfo.shared
         printInfo.isVerticallyCentered = false
         printInfo.paperSize = prefs.paperPoints
@@ -602,6 +607,8 @@ func noteBlockReturnEdit(in text: NSString, selection: NSRange)
         printInfo.bottomMargin = margins.bottom; printInfo.leftMargin = margins.left
         let width = max(1, printInfo.paperSize.width - printInfo.leftMargin - printInfo.rightMargin)
         let view = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 1))
+        view.drawsBackground = false
+        view.textContainerInset = .zero
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
         view.textContainer?.widthTracksTextView = true
@@ -620,7 +627,8 @@ func noteBlockReturnEdit(in text: NSString, selection: NSRange)
         }
         let op = NSPrintOperation(view: view, printInfo: printInfo)
         op.jobTitle = title.isEmpty ? "Note" : title
-        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+        guard NSApp.keyWindow === originWindow, originWindow?.attachedSheet == nil else { return }
+        if let window = originWindow {
             op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
         } else {
             op.run()
@@ -638,6 +646,17 @@ func noteBlockReturnEdit(in text: NSString, selection: NSRange)
         #endif
     }
 }
+
+#if os(macOS)
+private struct PrintFocusedNoteKey: FocusedValueKey { typealias Value = @MainActor () -> Void }
+
+extension FocusedValues {
+    var printFocusedNote: (@MainActor () -> Void)? {
+        get { self[PrintFocusedNoteKey.self] }
+        set { self[PrintFocusedNoteKey.self] = newValue }
+    }
+}
+#endif
 
 /// One note with a native rich editor and version history.
 struct NoteDetailView: View {
@@ -806,6 +825,9 @@ struct NoteDetailView: View {
                 ContentUnavailableView("Note not found", systemImage: "note.text")
             }
         }
+        #if os(macOS)
+        .focusedSceneValue(\.printFocusedNote, canPrintCurrentNote ? printCurrentNote : nil)
+        #endif
         .navigationTitle(note.flatMap(dailyHeader) ?? (title.isEmpty ? "Untitled" : title))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -1015,7 +1037,7 @@ struct NoteDetailView: View {
                     Menu {
                         Button("Export as Markdown File…") { saveNow(); app.exportNote(noteId) }
                         Button("Copy as Markdown") { copyMarkdown() }
-                        Button("Print…") { saveNow(); printNote(title: dailyHeader(note) ?? title, body: content) }
+                        Button("Print…", action: printCurrentNote)
                         #if os(macOS)
                         Button("Share…") {
                             saveNow()
@@ -1745,6 +1767,17 @@ struct NoteDetailView: View {
         #endif
     }
 
+    private var canPrintCurrentNote: Bool {
+        mountedNoteId == noteId && loadedId == noteId && note?.id == noteId && note?.deletedAt == nil
+    }
+
+    private func printCurrentNote() {
+        guard canPrintCurrentNote, let saved = saveNow() else { return }
+        saveTask?.cancel()
+        let verified = verifiedScriptureInput == scriptureBlockInput ? visibleScriptureBlocks : []
+        printNote(title: dailyHeader(saved) ?? saved.displayTitle, body: saved.content, scriptureBlocks: verified)
+    }
+
     /// Editing paused for two minutes → snapshot a version (SNAPSHOT_IDLE_MS in the desktop editor).
     func scheduleSnapshot() {
         snapshotTask?.cancel()
@@ -2448,22 +2481,54 @@ private enum NotePrintMarkup {
         "sky": "#c5edfc", "cyan": "#bdf1f6", "teal": "#c1f1e9", "lime": "#e0f6b7"
     ]
 
-    static func document(title: String, body: String) -> String {
+    static func document(title: String, body: String, scriptureBlocks: [NoteScriptureBlock]) -> String {
         let heading = title.isEmpty ? "" : "<h1>\(escape(title))</h1>"
-        let contents = NotePreviewBlock.parse(body).map(block).joined(separator: "\n")
+        let renderedBody = contents(body, scriptureBlocks: scriptureBlocks)
         return """
             <!doctype html><html><head><meta charset="utf-8"><style>
             body { font: 12pt -apple-system, Helvetica, sans-serif; color: #111; }
             p { margin: 0 0 6pt; } h1, h2, h3 { margin: 10pt 0 6pt; }
             blockquote { border-left: 2pt solid #999; margin: 4pt 0; padding-left: 9pt; }
             .callout { padding: 7pt 9pt; margin: 8pt 0; border-left: 2pt solid #999; background: #f4f4f4; }
+            .reference-block { padding: 6pt 9pt; margin: 8pt 0; border-left: 2pt solid #788197; background: #f3f5f8; page-break-inside: avoid; }
             pre, code { font-family: monospace; } pre { white-space: pre-wrap; }
             table { border-collapse: collapse; margin: 8pt 0; width: 100%; table-layout: fixed; }
             td, th { border: 1px solid #bbb; padding: 4pt 6pt; overflow-wrap: break-word; text-align: left; }
             th { background: #f4f4f4; }
             .center { text-align: center; } .trailing { text-align: right; }
-            </style></head><body>\(heading)\(contents)</body></html>
+            </style></head><body>\(heading)\(renderedBody)</body></html>
             """
+    }
+
+    private static func contents(_ body: String, scriptureBlocks: [NoteScriptureBlock]) -> String {
+        let source = body as NSString
+        let ranges = (NoteLexiconBlock.detect(in: body).map(\.range)
+            + scriptureBlocks.filter { $0.isCurrent(in: body) }.map(\.range))
+            .sorted { $0.location < $1.location }
+        guard !ranges.isEmpty else { return NotePreviewBlock.parse(body).map(block).joined(separator: "\n") }
+
+        var parts: [String] = []
+        var cursor = 0
+        for range in ranges where range.location >= cursor {
+            if range.location > cursor {
+                let preceding = source.substring(with: NSRange(location: cursor, length: range.location - cursor))
+                // The paragraph break separates the two rendered blocks. Keep any additional blank lines.
+                let markdown = preceding.last?.isNewline == true ? String(preceding.dropLast()) : preceding
+                parts += NotePreviewBlock.parse(markdown).map(block)
+            }
+            let lines = source.substring(with: range).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            let rendered = lines.enumerated().map { index, line in
+                let html = inline(String(line))
+                return index == 0 && lines.count > 1 ? "<strong>\(html)</strong>" : html
+            }.joined(separator: "<br>")
+            parts.append("<p class=\"reference-block\">\(rendered)</p>")
+            source.getLineStart(nil, end: &cursor, contentsEnd: nil,
+                                for: NSRange(location: NSMaxRange(range) - 1, length: 1))
+        }
+        if cursor < source.length {
+            parts += NotePreviewBlock.parse(source.substring(from: cursor)).map(block)
+        }
+        return parts.joined(separator: "\n")
     }
 
     private static func block(_ block: NotePreviewBlock) -> String {
@@ -2531,7 +2596,7 @@ private enum NotePrintMarkup {
             return piece.marks.reduce(rendered) { value, mark in
                 switch mark {
                 case .highlight(let color):
-                    return "<span style=\"background-color: \(backgrounds[color] ?? "#fff0a3")\">\(value)</span>"
+                    return "<mark style=\"background-color: \(backgrounds[color] ?? "#fff0a3")\">\(value)</mark>"
                 case .underline, .wikiLink: return "<u>\(value)</u>"
                 case .image: return value
                 }

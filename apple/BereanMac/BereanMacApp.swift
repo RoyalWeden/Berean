@@ -7,6 +7,7 @@ struct BereanMacApp: App {
     @State private var app = AppModel()
     @NSApplicationDelegateAdaptor(BereanApplicationLifecycle.self) private var lifecycle
     @FocusedValue(\.bereanStudyWindow) private var isStudyWindow
+    @FocusedValue(\.printFocusedNote) private var printFocusedNote
     /// Set while the Presenter window is key: ⌘= / ⌘- / ⌘0 then size the audience text.
     @FocusedValue(\.presenterZoom) private var presenterZoom
 
@@ -90,6 +91,15 @@ struct BereanMacApp: App {
                 }.keyboardShortcut("w")
                 Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
                     .keyboardShortcut("w", modifiers: [.command, .shift])
+            }
+            CommandGroup(replacing: .printItem) {
+                Button("Print…") {
+                    guard isStudyWindow == true, let window = NSApp.keyWindow,
+                          window.sheetParent == nil, window.attachedSheet == nil else { return }
+                    printFocusedNote?()
+                }
+                .keyboardShortcut("p")
+                .disabled(isStudyWindow != true || printFocusedNote == nil)
             }
             CommandGroup(before: .windowList) {
                 PresenterCommand().environment(app)
