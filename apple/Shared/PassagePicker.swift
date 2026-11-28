@@ -29,6 +29,23 @@ struct CatalogBook: Hashable, Identifiable {
     func hash(into h: inout Hasher) { h.combine(id) }
 }
 
+private struct PassageBookSection: Identifiable {
+    let id: String
+    let books: [BookRow]
+
+    static func group(_ books: [BookRow], byTestament: Bool) -> [Self] {
+        guard !books.isEmpty else { return [] }
+        guard byTestament else { return [Self(id: "", books: books)] }
+
+        // Brenton interleaves Old Testament and Apocrypha in its book order.
+        // Keep that order within each section and give each testament one identity.
+        let grouped = Dictionary(grouping: books) { $0.testament.uppercased() }
+        let canonicalOrder = ["OT", "NT", "APOCRYPHA"]
+        let order = canonicalOrder + grouped.keys.filter { !canonicalOrder.contains($0) }.sorted()
+        return order.compactMap { id in grouped[id].map { Self(id: id, books: $0) } }
+    }
+}
+
 extension AppModel {
     static let recentKey = "nativeRecentPassages"
 
@@ -459,6 +476,8 @@ struct PassagePicker: View {
                     }
                 }
             }
+        } else if books.isEmpty {
+            ContentUnavailableView("No Books Available", systemImage: "book.closed")
         } else {
             VStack(spacing: 0) {
                 #if os(macOS)
@@ -478,7 +497,7 @@ struct PassagePicker: View {
                     bookList
                         .id(activeBookSection)
                         .onAppear {
-                            if text == textId, displayedBookSections.contains(where: { $0.1.contains { $0.id == currentBook } }) {
+                            if text == textId, displayedBookSections.contains(where: { $0.books.contains { $0.id == currentBook } }) {
                                 proxy.scrollTo(currentBook, anchor: .center)
                             }
                         }
@@ -489,24 +508,16 @@ struct PassagePicker: View {
 
     private var activeBookSection: String? {
         guard text == "kjva", sections.count > 1 else { return nil }
-        if let chosenBookSection, sections.contains(where: { $0.0 == chosenBookSection }) { return chosenBookSection }
-        if text == textId, let current = sections.first(where: { $0.1.contains { $0.id == currentBook } }) {
-            return current.0
+        if let chosenBookSection, sections.contains(where: { $0.id == chosenBookSection }) { return chosenBookSection }
+        if text == textId, let current = sections.first(where: { $0.books.contains { $0.id == currentBook } }) {
+            return current.id
         }
-        return sections.first?.0
+        return sections.first?.id
     }
 
-    private var displayedBookSections: [(String, [BookRow])] {
+    private var displayedBookSections: [PassageBookSection] {
         guard let activeBookSection else { return sections }
-        return sections.filter { $0.0 == activeBookSection }
-    }
-
-    private var usesDesktopBookGrid: Bool {
-        #if os(macOS)
-        text == "kjva"
-        #else
-        false
-        #endif
+        return sections.filter { $0.id == activeBookSection }
     }
 
     private func bookSectionPicker(selection: String) -> some View {
@@ -514,13 +525,10 @@ struct PassagePicker: View {
             if usesCompactLayout { searchFocused = false }
             chosenBookSection = section
         })) {
-            ForEach(sections, id: \.0) { title, _ in
-                let label = switch title {
-                case "Old Testament": "OT"
-                case "New Testament": "NT"
-                default: title
-                }
-                Text(label).accessibilityLabel(title).tag(title)
+            ForEach(sections) { section in
+                let title = Self.sectionTitle(section.id)
+                let label = ["OT", "NT"].contains(section.id) ? section.id : title
+                Text(label).accessibilityLabel(title).tag(section.id)
             }
         }
         .pickerStyle(.segmented)
@@ -529,73 +537,50 @@ struct PassagePicker: View {
         .padding(.vertical, 8)
     }
 
-    @ViewBuilder private var bookList: some View {
-        if usesCompactLayout {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
-                    ForEach(displayedBookSections, id: \.0) { title, rows in
-                        Section {
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                                ForEach(rows, id: \.id) { book in bookTile(book).id(book.id) }
-                            }
-                            .padding(.horizontal, 12)
-                        } header: {
-                            if activeBookSection == nil, !title.isEmpty {
-                                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 16).padding(.vertical, 6)
-                                    .background(.background)
-                            }
-                        }
-                    }
-                }
-                .padding(.vertical, 8)
-            }
-            #if os(iOS)
-            .scrollDismissesKeyboard(.interactively)
-            #endif
-        } else if usesDesktopBookGrid {
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 4) {
-                    ForEach(displayedBookSections, id: \.0) { title, rows in
-                        Section {
-                            ForEach(rows, id: \.id) { book in bookRow(book, inGrid: true).id(book.id) }
-                        } header: {
-                            if activeBookSection == nil, !title.isEmpty {
-                                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-        } else {
-            List {
-                ForEach(displayedBookSections, id: \.0) { title, rows in
+    private var bookList: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: usesCompactLayout ? 14 : 8,
+                       pinnedViews: usesCompactLayout ? [.sectionHeaders] : []) {
+                ForEach(displayedBookSections) { section in
                     Section {
-                        ForEach(rows, id: \.id) { book in
-                            bookRow(book).id(book.id)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())],
+                                  spacing: usesCompactLayout ? 6 : 4) {
+                            ForEach(section.books, id: \.id) { book in
+                                Group {
+                                    if usesCompactLayout { bookTile(book) }
+                                    else { bookRow(book) }
+                                }
+                                .id(book.id)
+                            }
                         }
+                        .padding(.horizontal, 12)
                     } header: {
-                        if activeBookSection == nil, !title.isEmpty { Text(title) }
+                        if activeBookSection == nil, hasTestamentSections {
+                            Text(Self.sectionTitle(section.id)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, usesCompactLayout ? 16 : 12)
+                                .padding(.vertical, usesCompactLayout ? 6 : 0)
+                                .background(.background)
+                        }
                     }
                 }
             }
-            .listStyle(.sidebar)
+            .padding(.vertical, 8)
         }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
     }
 
-    private func bookRow(_ book: BookRow, inGrid: Bool = false) -> some View {
+    private func bookRow(_ book: BookRow) -> some View {
         let current = book.id == currentBook && text == textId
         return Button { open(book, in: text) } label: {
-            HStack(spacing: inGrid ? 4 : nil) {
+            HStack(spacing: 4) {
                 Text(Self.pickerBookName(book, in: text))
                     .fontWeight(current ? .semibold : .regular)
-                    .lineLimit(inGrid ? 2 : nil)
+                    .lineLimit(2)
                     .accessibilityLabel(book.name)
-                Spacer(minLength: inGrid ? 0 : nil)
+                Spacer(minLength: 0)
                 if book.chaptersCount > 1 {
                     Text("\(book.chaptersCount)")
                         .font(.caption).foregroundStyle(.tertiary).monospacedDigit()
@@ -603,9 +588,9 @@ struct PassagePicker: View {
                         .accessibilityLabel("\(book.chaptersCount) chapters")
                 }
             }
-            .padding(.horizontal, inGrid ? 8 : 0)
+            .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: inGrid ? 32 : nil, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             .background(current ? Color.accentColor.opacity(0.14) : .clear, in: .rect(cornerRadius: 6))
             .contentShape(.rect)
         }
@@ -696,19 +681,10 @@ struct PassagePicker: View {
         .help(label)
     }
 
-    var sections: [(String, [BookRow])] {
-        var out: [(String, [BookRow])] = []
-        for b in books {
-            let title = textInfo(text).section == "Other writings" ? "" : Self.sectionTitle(b.testament)
-            if out.last?.0 == title { out[out.count - 1].1.append(b) } else { out.append((title, [b])) }
-        }
-        if text == "kjva" {
-            let order = ["Old Testament", "New Testament", "Apocrypha"]
-            return out.sorted { lhs, rhs in
-                (order.firstIndex(of: lhs.0) ?? order.count) < (order.firstIndex(of: rhs.0) ?? order.count)
-            }
-        }
-        return out
+    private var hasTestamentSections: Bool { textInfo(text).section == "Bible" }
+
+    private var sections: [PassageBookSection] {
+        PassageBookSection.group(books, byTestament: hasTestamentSections)
     }
 
     static func sectionTitle(_ t: String) -> String {
