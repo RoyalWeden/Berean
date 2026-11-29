@@ -694,33 +694,64 @@ struct PassagePicker: View {
     // MARK: right — texts
 
     var textColumn: some View {
+        #if os(macOS)
+        // Text choices are actions, not outline-row selections. Keeping real
+        // buttons also exposes their activation to keyboard/accessibility clients.
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                ForEach(["Bible", "Other writings"], id: \.self) { section in
+                    let matches = matchingTexts(in: section)
+                    if !matches.isEmpty {
+                        Text(section).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 4)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(matches) { textChoice($0) }
+                    }
+                }
+            }
+            .padding(.horizontal, 8).padding(.bottom, 8)
+        }
+        #else
         List {
             ForEach(["Bible", "Other writings"], id: \.self) { section in
-                let matches = availableTexts.filter { $0.section == section && (textQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(textQuery) || $0.short.localizedCaseInsensitiveContains(textQuery)) }
+                let matches = matchingTexts(in: section)
                 if !matches.isEmpty {
-                    Section(section) {
-                        ForEach(matches) { t in
-                            Button { selectText(t.id) } label: {
-                                HStack {
-                                    Text(t.name).lineLimit(2)
-                                    Spacer()
-                                    if t.id == text { Image(systemName: "checkmark").foregroundStyle(.tint) }
-                                }
-                                .frame(minHeight: usesCompactLayout ? 48 : 32)
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.interactivePlain)
-                            .accessibilityLabel(t.name)
-                            .accessibilityIdentifier("passage-text-" + t.id)
-                            .accessibilityAction { selectText(t.id) }
-                            .accessibilityAddTraits(t.id == text ? .isSelected : [])
-                        }
-                    }
+                    Section(section) { ForEach(matches) { textChoice($0) } }
                 }
             }
         }
         .listStyle(.sidebar)
+        #endif
     }
+
+    private func matchingTexts(in section: String) -> [TextInfo] {
+        availableTexts.filter {
+            $0.section == section && (textQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(textQuery)
+                || $0.short.localizedCaseInsensitiveContains(textQuery))
+        }
+    }
+
+    private func textChoice(_ choice: TextInfo) -> some View {
+        Button { selectText(choice.id) } label: {
+            HStack(spacing: 6) {
+                Text(choice.name).lineLimit(2)
+                Spacer(minLength: 0)
+                if choice.id == text { Image(systemName: "checkmark").foregroundStyle(.tint) }
+            }
+            .frame(maxWidth: .infinity, minHeight: usesCompactLayout ? 48 : 32, alignment: .leading)
+            #if os(macOS)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(choice.id == text ? Color.accentColor.opacity(0.12) : .clear,
+                        in: .rect(cornerRadius: 6))
+            #endif
+            .contentShape(.rect)
+        }
+        .buttonStyle(.interactivePlain)
+        .accessibilityLabel(choice.name)
+        .accessibilityIdentifier("passage-text-" + choice.id)
+        .accessibilityAddTraits(choice.id == text ? .isSelected : [])
+    }
+
 }
 
 extension Reference {
