@@ -1078,33 +1078,42 @@ struct CompareView: View {
             TagPickerView(ranges: [target.range], label: target.label, kind: "verses")
         }
         .task(id: passage) { await load(st, cols, passage: passage) }
-        .task(id: "\(loadedPassage ?? "")|\(app.highlightsRevision)") {
-            let chapters = displayedVersesByChapter(cols).keys
-            chapterHighlights = Dictionary(uniqueKeysWithValues: chapters.map { key in
-                (key, (try? app.highlights?.readerChapter(key.book, key.chapter, textId: key.text)) ?? [:])
-            })
+        .task(id: "\(loadedPassage ?? "")|\(app.highlightsRevision)") { refreshChapterHighlights(cols) }
+        .task(id: "\(loadedPassage ?? "")|\(app.notesRevision)") { refreshChapterNotes(cols) }
+        .task(id: "\(loadedPassage ?? "")|\(app.tagsRevision)") { refreshChapterTags() }
+    }
+
+    private func refreshChapterHighlights(_ columns: [CompareColumn]) {
+        var result: [EditionChapter: [Int: [Highlight]]] = [:]
+        for key in displayedVersesByChapter(columns).keys {
+            result[key] = (try? app.highlights?.readerChapter(key.book, key.chapter, textId: key.text)) ?? [:]
         }
-        .task(id: "\(loadedPassage ?? "")|\(app.notesRevision)") {
-            let displayed = displayedVersesByChapter(cols)
-            chapterNoteCounts = Dictionary(uniqueKeysWithValues: displayed.map { key, verses in
-                let counts = (try? app.notes?.coveringVerseCounts(key.book, key.chapter, verses: verses, textId: key.text)) ?? [:]
-                return (key, counts)
-            })
-            chapterPersonalLinks = Dictionary(uniqueKeysWithValues: displayed.keys.map { key in
-                let references = try? app.notes?.crossReferences(bookId: key.book, chapter: key.chapter, textId: key.text)
-                let linked = references?.byVerse.filter { !$0.value.isEmpty }.keys.map { $0 } ?? []
-                let mentioned = references?.indirectByVerse.keys.map { $0 } ?? []
-                return (key, Set(linked + mentioned))
-            })
+        chapterHighlights = result
+    }
+
+    private func refreshChapterNotes(_ columns: [CompareColumn]) {
+        var counts: [EditionChapter: [Int: Int]] = [:]
+        var links: [EditionChapter: Set<Int>] = [:]
+        for (key, verses) in displayedVersesByChapter(columns) {
+            counts[key] = (try? app.notes?.coveringVerseCounts(key.book, key.chapter, verses: verses, textId: key.text)) ?? [:]
+            let references = try? app.notes?.crossReferences(bookId: key.book, chapter: key.chapter, textId: key.text)
+            let linked: [Int] = references?.byVerse.filter { !$0.value.isEmpty }.keys.map { $0 } ?? []
+            let mentioned: [Int] = references?.indirectByVerse.keys.map { $0 } ?? []
+            links[key] = Set(linked + mentioned)
         }
-        .task(id: "\(loadedPassage ?? "")|\(app.tagsRevision)") {
-            let aligned = rows.values.flatMap { $0.values }
-            let independent = independentRows.values.flatMap { $0 }
-            let chapters = Set((aligned + independent).map(TagChapter.init))
-            chapterTags = Dictionary(uniqueKeysWithValues: chapters.map { key in
-                (key, (try? app.verseTags?.forReaderChapter(key.book, key.chapter).verseTags) ?? [:])
-            })
+        chapterNoteCounts = counts
+        chapterPersonalLinks = links
+    }
+
+    private func refreshChapterTags() {
+        let aligned: [ChapterVerseRow] = rows.values.flatMap { $0.values }
+        let independent: [ChapterVerseRow] = independentRows.values.flatMap { $0 }
+        let chapters: Set<TagChapter> = Set((aligned + independent).map(TagChapter.init))
+        var result: [TagChapter: [Int: [TagLite]]] = [:]
+        for key in chapters {
+            result[key] = (try? app.verseTags?.forReaderChapter(key.book, key.chapter).verseTags) ?? [:]
         }
+        chapterTags = result
     }
 
     private func displayedVersesByChapter(_ columns: [CompareColumn]) -> [EditionChapter: Set<Int>] {
