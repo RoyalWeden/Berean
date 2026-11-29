@@ -1238,19 +1238,13 @@ struct CompareView: View {
             if stacked {
                 VStack(spacing: 6) {
                     ForEach(columns) { column in
-                        HStack(spacing: 4) {
-                            alignedColumnHeading(column, available: available.contains(column.id))
-                            columnActions(column, columns: columns)
-                        }
+                        alignedColumnHeader(column, columns: columns, available: available.contains(column.id))
                     }
                 }
             } else {
                 HStack(alignment: .top, spacing: spacing) {
                     ForEach(columns) { column in
-                        HStack(spacing: 4) {
-                            alignedColumnHeading(column, available: available.contains(column.id))
-                            columnActions(column, columns: columns)
-                        }
+                        alignedColumnHeader(column, columns: columns, available: available.contains(column.id))
                         #if os(macOS)
                         .frame(width: columnWidth(column, columns: columns, space: availableWidth))
                         .modifier(columnDragBehavior(column, dimsSource: false))
@@ -1400,9 +1394,13 @@ struct CompareView: View {
         }
     }
 
-    private func alignedColumnHeading(_ column: CompareColumn, available: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            columnPassageButton(column)
+    private func alignedColumnHeader(_ column: CompareColumn, columns: [CompareColumn], available: Bool) -> some View {
+        let heading = VStack(alignment: .leading, spacing: 2) {
+            #if os(iOS)
+            phoneColumnHeader(column, columns: columns)
+            #else
+            macColumnPassageControls(column)
+            #endif
             let chapterNames = Set(rows.values.compactMap { $0[column.id]?.chapter }).sorted().map {
                 Reference.readerChapterLabel(column.book, $0, textId: column.text)
             }
@@ -1417,6 +1415,14 @@ struct CompareView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        #if os(iOS)
+        return heading
+        #else
+        return HStack(spacing: 4) {
+            heading
+            columnActions(column, columns: columns)
+        }
+        #endif
     }
 
     private func materializeBookmarkColumns() {
@@ -2181,40 +2187,74 @@ struct CompareView: View {
         .padding(16)
     }
 
-    private func independentHeader(_ column: CompareColumn, columns: [CompareColumn], compact: Bool = false) -> some View {
+    @ViewBuilder private func independentHeader(_ column: CompareColumn, columns: [CompareColumn], compact: Bool = false) -> some View {
+        #if os(iOS)
+        phoneColumnHeader(column, columns: columns)
+            .padding(.horizontal, compact ? 2 : 8)
+        #else
         HStack {
-            columnPassageButton(column)
+            macColumnPassageControls(column)
             columnActions(column, columns: columns)
         }
         .padding(.horizontal, compact ? 2 : 8)
+        #endif
     }
 
     private func columnPassageButton(_ column: CompareColumn) -> some View {
+        Button { editingColumn = column } label: {
+            VStack(alignment: .center, spacing: 1) {
+                Text(Reference.readerChapterLabel(column.book, column.chapter, textId: column.text))
+                    .font(.subheadline.weight(.semibold)).lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    #if os(iOS)
+                    .minimumScaleFactor(0.85)
+                    #endif
+                Text(textInfo(column.text).short).font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: controlSize)
+            #if os(iOS)
+            .padding(.horizontal, 6)
+            #else
+            .padding(.horizontal, 2)
+            #endif
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("Change passage for \(column.label)")
+        .help("Change column passage")
+    }
+
+    #if os(iOS)
+    private func phoneColumnHeader(_ column: CompareColumn, columns: [CompareColumn]) -> some View {
+        VStack(spacing: 0) {
+            columnPassageButton(column)
+                .buttonStyle(.interactivePlain)
+                .glassEffectCompat(interactive: true)
+            HStack(spacing: 0) {
+                columnChapterButton(column, delta: -1)
+                    .buttonStyle(.interactivePlain)
+                    .frame(maxWidth: .infinity)
+                columnChapterButton(column, delta: 1)
+                    .buttonStyle(.interactivePlain)
+                    .frame(maxWidth: .infinity)
+                columnActions(column, columns: columns)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+    #else
+    private func macColumnPassageControls(_ column: CompareColumn) -> some View {
         HStack(spacing: 2) {
             columnChapterButton(column, delta: -1)
-            Button { editingColumn = column } label: {
-                VStack(alignment: .center, spacing: 1) {
-                    Text(Reference.readerChapterLabel(column.book, column.chapter, textId: column.text))
-                        .font(.subheadline.weight(.semibold)).lineLimit(2)
-                        .multilineTextAlignment(.center)
-                    Text(textInfo(column.text).short).font(.caption2).foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, minHeight: controlSize)
-                .padding(.horizontal, 2)
-                .contentShape(.rect)
-            }
-            .accessibilityLabel("Change passage for \(column.label)")
-            .help("Change column passage")
+            columnPassageButton(column)
             columnChapterButton(column, delta: 1)
         }
         .buttonStyle(.interactivePlain)
         .padding(.horizontal, 3)
         .glassEffectCompat(interactive: true)
-        #if os(macOS)
         .modifier(columnDragBehavior(column))
-        #endif
     }
+    #endif
 
     private func columnChapterButton(_ column: CompareColumn, delta: Int) -> some View {
         let title = delta < 0 ? "Previous Chapter" : "Next Chapter"
