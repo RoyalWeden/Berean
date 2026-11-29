@@ -1899,6 +1899,7 @@ struct RichNotePreview: View {
         let source: String
         let identity: String
         let textId: String
+        let defaultText: String
         let hermas: HermasText
         let scripture: Bool
         let threshold: Double
@@ -1917,7 +1918,7 @@ struct RichNotePreview: View {
     @ScaledMetric(relativeTo: .body) private var previewBodySize = 17.0
     #endif
     private var request: Request {
-        Request(source: source, identity: identity, textId: textId ?? app.defaultText,
+        Request(source: source, identity: identity, textId: textId ?? app.defaultText, defaultText: app.defaultText,
                 hermas: HermasText(rawValue: textId ?? "") ?? app.hermasEdition,
                 scripture: app.noteScriptureBlock, threshold: app.noteScriptureBlockThreshold,
                 replacer: app.wordReplacerEnabled, rules: app.wordReplacerRules,
