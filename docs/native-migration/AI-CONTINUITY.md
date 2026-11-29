@@ -131,3 +131,7 @@ UserLibrary.profile / --qa-library / --qa-profile are DEBUG **macOS-only**. iPho
 ## November29 — Separately hosted previews need explicit dependencies
 
 A new @Environment(AppModel.self) child inside an iPhone context-menu preview caused a real synthetic crash because UIKit hosts the preview outside the parent's environment tree. ef1ce05a explicitly injects `.environment(app)` from notePeek; repeated actual long presses and Open passed. When adding data-dependent popovers/menus/previews, carry dependencies explicitly and test the actual presentation, not only normal editor/build/parser cases. Preserve crash evidence/fix/results and keep HANDOFF/CURRENT aligned; see NOTES-REFERENCE-PREVIEWS-2026-11-29.md.
+
+### Shared SwiftUI view initializer compatibility
+
+When adding a private plain stored mutable helper (including a DynamicProperty) to a view constructed from other types/files, preserve an explicit constructor for its intended inputs. The November29 grids made the older compiler's synthesized PassagePicker initializer private; generic Compare type-check errors masked that diagnostic until extraction. Check sibling views with the same pattern. Local newest-Xcode success is insufficient proof of older hosted compatibility; keep its exact-head result visible. Do not remove tests or force/bypass review gates to hide compiler failures.

@@ -866,3 +866,7 @@ UIKit can retain text-item actions after attribute-only settings changes. Read c
 ## November29 — Window-local sidebar commands
 
 Sidebar visibility belongs to MacRootView, so its menu shortcut must use that focused scene's binding. A shared AppModel increment broadcast incorrectly toggled peer windows. Keep scoped commands disabled in Presenter/Messages and preserve the sidebar/back/forward toolbar position. Wider pane/tab architecture remains separate DX05 work.
+
+## November29 — Explicit shared-view construction and earlier compiler checks
+
+Private mutable layout helpers must not silently alter a view's synthesized initializer API across supported compilers. PassagePicker/SearchScope now expose explicit existing-input constructors and keep their DynamicProperty implementation private. Treat a generic SwiftUI type-check timeout as potentially masking a callee's access/type error: inspect synthesized APIs before assuming expression size is the only cause. Compile the native iPhone app before exhaustive hosted test suites to surface these failures early, while retaining all checks/commands and required job semantics.
