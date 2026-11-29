@@ -443,14 +443,6 @@ struct RichNoteEditorIOS: UIViewRepresentable {
                     storage.addAttributes([.link: url, .foregroundColor: UIColor.link], range: ref.range)
                 }
             }
-            // A verified block can use richer reference grammar (Hermas sections,
-            // comma-separated book names) than the legacy inline scanner.
-            if parent.detectVerseReferences {
-                for block in parent.scriptureBlocks where block.isCurrent(in: text) {
-                    guard let url = URL(string: "berean-note:" + (block.reference.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? block.reference)) else { continue }
-                    storage.addAttributes([.link: url, .foregroundColor: UIColor.link], range: block.referenceRange)
-                }
-            }
             // Link explicit Strong's IDs without changing the saved dictionary/prose source.
             if parent.detectStrongsReferences {
                 for ref in NoteStrongsLinks.spans(in: scanText, markdownSpans: spans) where NSMaxRange(ref.range) <= storage.length {
@@ -458,6 +450,9 @@ struct RichNoteEditorIOS: UIViewRepresentable {
                           let url = URL(string: "berean-native-dev://lexicon/" + ref.number) else { continue }
                     storage.addAttributes([.link: url, .foregroundColor: UIColor.link], range: ref.range)
                 }
+            }
+            for link in NoteReferenceBlockLinks.links(in: text, markdownSpans: spans, verifiedScripture: parent.scriptureBlocks) {
+                storage.addAttributes([.link: link.url, .foregroundColor: UIColor.link], range: link.range)
             }
             (tv.layoutManager as? NoteTableLayout)?.styleReferenceBlocks(in: storage, spans: spans,
                 scriptureBlocks: parent.scriptureBlocks, paragraph: para,
