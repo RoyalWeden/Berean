@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+Newest: [Rich reference previews, independent block links and utility/footer/grid refinements](NOTES-REFERENCE-PREVIEWS-2026-11-29.md), including481tests, final ef builds, actual Mac+iPhone checks, caught/fixed peek crash and remaining CC15/16/17. Begin HANDOFF/CURRENT.
+
 Newest follow-up: [Tagged Search and quoted Scripture aliases](STUDY-ALIAS-FOLLOWUP-2026-11-29.md), including473tests, final877 owner builds, actual Mac+iPhone checks, mobile QA isolation correction and concrete remaining rich-preview/header tasks.
 
 Latest November29: [Combined Advanced Search scope](ADVANCED-SEARCH-SCOPE-2026-11-29.md), [Floating search drilldown and shortcuts](FLOATING-SEARCH-IMPLEMENTATION-2026-11-28.md), [Rich Notes research/layout](NOTES-RICH-DESIGN-2026-11-29.md), [Baruch/Letter alias](BARUCH-LETTER-ALIAS-2026-11-28.md). Start HANDOFF/CURRENT, then these focused evidence and remaining acceptance packets.

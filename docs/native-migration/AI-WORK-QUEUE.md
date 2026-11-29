@@ -195,3 +195,15 @@ See [palette implementation](FLOATING-SEARCH-IMPLEMENTATION-2026-11-28.md) and [
 ### CC15 — rich Notes polish acceptance, ready for Claude after Codex publishes
 
 Read NOTES-RICH-DESIGN-2026-11-29 and current evidence first; do not revert the separate compact/document density or measured table-cell layout. Claim NotesViews/native editors before editing. Verify mixed Hebrew/Greek and RTL tables, wide/long cells, horizontal scrolling, keyboard table actions, Dynamic Type, block quotations/code and copy/undo/print. Keep selected Notes font, literal code, automatic references outside code and legacy storage intact. Extend CC14 for actual missing rich blocks and collapsible headings after evidence, without exposing Markdown. No production notes or identity migrations. This is a ready task packet, not a message sent to Claude.
+
+### November29 — CC14 implemented, remaining acceptance/delegation
+
+07331/2dc3/bdc3/ef1c implement dedicated verified block links and expanded rich reference cards in palette/history/peek.481/117shared, all3ownerbuilds/signatures, Mac cards/settings/navigation/history and phone repaired peek/link activation pass. Do not reimplement those earlier CC14 packets. Read NOTES-REFERENCE-PREVIEWS-2026-11-29.md. CC15 remains ready for Claude: large/wide tables, RTL/Hebrew/Greek, DynamicType, keyboard/copy/Undo and actual phone version history/print. Maintain plain legacy note storage and exact proof/offset/owner identity rules.
+
+### CC16 — iPhone live accessibility link refresh (ready for Claude, not dispatched)
+
+Use dedicated synthetic E666 and owned Alias note; no production/owner library. Ordinary inline reference togglesOFF and block formatON should leave3verified Scripture headers+H7225; ordinary John3:17/H430 must not be actionable. Mac passed. Phone exposed stale ordinary action names after in-place toggles but fresh ef launch/note exposed only4correct block actions. Determine UIKit accessibility cache vs current storage/navigation before changing code. Inspect RichNoteEditorIOS.updateUIView/restyle (resets attributes) and primaryActionFor. Preserve explicit Markdown links, verified block independence, selection/Undo and focus. Do not add per-keystroke VoiceOver announcements. Test live toggles, fresh presentation, active editing/marked text and VoiceOver; restore refsON/blockOFF. Record exactly what failed/passed.
+
+### CC17 — shared book-grid acceptance (ready for Claude, not dispatched)
+
+Owner requested3columns iPhone if readable,2Mac.0c02 uses actual width+ScaledMetric104min with2/1fallback and46pt wrapping tiles; actual LXX/KJVA Reader phone3andMac2checked. Verify Compare column picker and Search Scope Books/Chapter book stage at standard/narrow/accessibility sizes, Recognitions/Hermas, long names, touch/VoiceOver, selection/history and no emptyLXXNT. Preserve existing short labels and desktop browser structure. Do not introduce tiny text or truncate full accessible names. Actual code in PassagePicker/ScriptureSearchView; no schema/corpus/navigation changes needed.

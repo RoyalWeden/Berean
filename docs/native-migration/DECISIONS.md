@@ -854,3 +854,7 @@ Presenter follow is ephemeral source-scoped viewport sampling, independent of id
 ### November29 — Native Advanced Search chapter scope (engineering)
 
 69b04e22 uses one edition/book/actual chapter object in the existing local filters namespace. The combined scope chooser separates draft browsing from commitment, keeps matching/tags/order independent, derives sections from installed books and exposes explicit clear/reset. SQL chapter filtering precedes text row limits; Strong's bridges intersect the same identity. Unscoped fingerprints remain unchanged for old bookmarks. No schema/corpus/sync allowlist or canonical identities change. Revisit after remaining iPhone/VoiceOver/tag/history acceptance; see ADVANCED-SEARCH-SCOPE-2026-11-29.md.
+
+### November29 — Expanded reference cards and owner utility/grid refinements
+
+Engineering decisions within owner scope: expanded Notes surfaces opt into cancellable, exact-context canonical proof; no corpus work per tiny list/tab thumbnail. Dictionary cards are structural presentation, not semantic validation. Independent verified block headers preserve ordinary detection settings and explicit/literal source semantics. Context-menu hosts receive explicit AppModel after reproduced/fixed synthetic crash. Owner-requested footer hover uses same capsules without height changes; sidebar utility glyph15 inside existing32targets; phone book3scaled-width columns with2/1fallback, Mac2. Actual phone long names and desktop layout checked. No storage/corpus/IDs/sync/signing changes. Revisit after CC15/16/17 acceptance.

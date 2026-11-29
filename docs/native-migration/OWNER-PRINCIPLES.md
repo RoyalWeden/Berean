@@ -105,3 +105,9 @@ November27 follow-up supersedes the intermediate Presenter top-toolbar design: r
 Latest direct owner steering supersedes old reuse/cross-tab Back preferences. Back and Forward restore pages and viewports only within the current tab identity; new tabs and explicit tab selection never clear another tab’s Forward stack. Closing the active tab prefers the last used live tab in this workspace, skipping closed/foreign IDs. Document Scripture links (Search, Notes, lexicon occurrences, cross references, tags, history/trail) open a fresh reader even when already open. Explicit Go/Switch Tab may focus an existing destination; CmdL replaces the current identity with its own history. Note-return UI and panel-local lexicon Back are distinct actions.
 
 Presenter follow is ephemeral source-scoped viewport sampling, independent of idle durable saves; never write workspace state at display cadence. Compare columns own their passage navigation, without a confusing duplicate primary picker. Book sections derive from installed corpus membership with stable unique IDs; do not silently expand an edition using another development database. Focused note printing saves the live snapshot and respects the originating key window. Native UI checks remain required before claiming visual acceptance.
+
+## November29 latest direct UI steering
+
+- Presenter bottom-button highlight must match Study Trail/Messages; enlarge glyphs a little without increasing bar height. Shared target/background, not a separate icon-only hover patch.
+- Floating-search footer buttons need visible, quiet hover feedback. Retain the existing glass, pleasant keycaps and comfortable height; keep action labels visible.
+- Passage-picker books should be3columns on iPhone when they remain readable and2on desktop; apply shared logic where appropriate. Wrap long names and use fewer columns for constrained/large-type layouts rather than shrinking or clipping.

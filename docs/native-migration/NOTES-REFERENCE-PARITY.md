@@ -1,5 +1,7 @@
 # Notes reference parity — 2026-11-19
 
+November29 rich-preview/UI checkpoint:07331/130e/0c02/2dc3/bdc3/ef1c add dedicated block navigation, verified expanded reference cards, owner-requested utility/footer hover and3phone/2Mac book grids.481tests/117suites and all3finalownerbuilds/signatures PASS. Actual Mac cards/history/settings/hover/2columns, phone3columns and H7225 action checked. QA caught a missing preview environment crash; ef fixed it and repeated phone long presses/Open pass. Wider accessibility/DynamicType/Compare/SearchScope/history/Undo remains open. [Exact evidence](NOTES-REFERENCE-PREVIEWS-2026-11-29.md).
+
 November29 follow-up: fd4f1eb2/877bca6f fixes equivalent passage tag search/dedup and quoted Scripture block verification across BAR6/LJE1, retaining raw records and strict completeness.473tests/114suites and all3ownerbuilds/signatures PASS. Actual Mac+iPhone tag/block rendering and Mac CmdP/Cancel passed. Read-only block cards, independent block-header links and wider rich-editor matrix remain open. iPhone QA flags are Mac-only; dedicated E666 provides isolation. [Evidence and continuation](STUDY-ALIAS-FOLLOWUP-2026-11-29.md).
 
 Keep this audit separate from a blanket “all parity complete” claim. Source files remain authoritative; no note-content/sync/schema rewrite is authorized by a presentation preference.

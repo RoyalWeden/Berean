@@ -99,3 +99,7 @@ Quit the old Native Dev Mac first, then `cd /Users/roywe/Berean-native` and `ope
 ### November29 — final877 study aliases
 
 Owner appsource877bca6f: Mac, iPhone Simulator and signed iPhone builds all exited0 in sequential runner32147; `/private/tmp/berean-study-alias-owner-builds-20261129.json`. Strict all3 signatures/Dev IDs/no-cloud-group entitlements PASS, unchanged Signing.xcconfig SHA.473/114shared tests, Mac tag/block/print and dedicated E666 iPhone tag/block checks passed. No physical installation. Only docs follow appsource; no rebuild needed for docs-only changes. iPhone --qa-profile is ignored; synthetic device isolation is mandatory. Final actual state in HANDOFF/CURRENT.
+
+### November29 — ef1ce05a final rich previews and owner UI
+
+All3ownerbuilds PASS sequential2890; /private/tmp/berean-rich-preview-host-owner-builds-20261129.json, strict all3Dev signatures/no-cloud-group/configSHA unchanged.481/117shared PASS; app-only default-edition/preview-host fixes covered by all3builds and actual phone long-press/Open. Mac2columns/footerhover and phone3columns verified. Dedicated E666 finalefinstalled, no physical installation. Only docs follow this appsource. See current HANDOFF/CURRENT and NOTES-REFERENCE-PREVIEWS-2026-11-29. Keep simple Mac open and npm run native:ios:device commands in every handover.

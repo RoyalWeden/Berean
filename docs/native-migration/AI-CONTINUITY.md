@@ -127,3 +127,7 @@ Maintain [AI-WORK-QUEUE](AI-WORK-QUEUE.md) with separately owned Codex and Claud
 ## November29 — iPhone QA isolation correction
 
 UserLibrary.profile / --qa-library / --qa-profile are DEBUG **macOS-only**. iPhone uses its standard container library and preferences. For isolated mobile QA use an explicitly created wholly synthetic device (current E6665EB1-F041-41F6-9339-15E91A8E310B); never assume launch flags isolate an owner Simulator/phone. Resolve current data container from the exact device and Dev bundle with simctl get_app_container after every install; UUIDs may move while data persists. Before/after fixture writes, assert the owned fixture and retain original record hashes. Current mobile state and evidence: STUDY-ALIAS-FOLLOWUP-2026-11-29.md. Continuous HANDOFF+CURRENT reconciliation and install-ready builds remain mandatory.
+
+## November29 — Separately hosted previews need explicit dependencies
+
+A new @Environment(AppModel.self) child inside an iPhone context-menu preview caused a real synthetic crash because UIKit hosts the preview outside the parent's environment tree. ef1ce05a explicitly injects `.environment(app)` from notePeek; repeated actual long presses and Open passed. When adding data-dependent popovers/menus/previews, carry dependencies explicitly and test the actual presentation, not only normal editor/build/parser cases. Preserve crash evidence/fix/results and keep HANDOFF/CURRENT aligned; see NOTES-REFERENCE-PREVIEWS-2026-11-29.md.
