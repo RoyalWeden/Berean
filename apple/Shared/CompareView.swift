@@ -1212,8 +1212,57 @@ struct CompareView: View {
         return selected.isEmpty ? state.verse.map { [$0] } ?? [] : selected
     }
 
-    private func comparisonGrid(_ st: BibleState, _ cols: [CompareColumn], passage: String) -> some View {
+    private func sharedColumnHeaders(_ columns: [CompareColumn]) -> some View {
         let available = availableColumnIDs
+        #if os(macOS)
+        let spacing: CGFloat = 18
+        let stacked = prefersStackedComparison || compareWidth < CGFloat(columns.count) * 280 + 60
+        let availableWidth = compareWidth - 48 - 18 * CGFloat(columns.count - 1)
+        #else
+        let spacing: CGFloat = 12
+        let stacked = false
+        #endif
+        return Group {
+            if stacked {
+                VStack(spacing: 6) {
+                    ForEach(columns) { column in
+                        HStack(spacing: 4) {
+                            alignedColumnHeading(column, available: available.contains(column.id))
+                            columnActions(column, columns: columns)
+                        }
+                    }
+                }
+            } else {
+                HStack(alignment: .top, spacing: spacing) {
+                    ForEach(columns) { column in
+                        HStack(spacing: 4) {
+                            alignedColumnHeading(column, available: available.contains(column.id))
+                            columnActions(column, columns: columns)
+                        }
+                        #if os(macOS)
+                        .frame(width: columnWidth(column, columns: columns, space: availableWidth))
+                        .modifier(columnDragBehavior(column, dimsSource: false))
+                        .overlay(alignment: .trailing) {
+                            if let next = nextColumn(after: column, in: columns) {
+                                columnDivider(column, next, columns: columns, space: availableWidth).offset(x: 15)
+                            }
+                        }
+                        #else
+                        .frame(width: phoneColumnWidth(count: columns.count))
+                        #endif
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        .padding(.horizontal, 24)
+        #else
+        .padding(.horizontal, 12)
+        #endif
+        .padding(.vertical, 6)
+    }
+
+    private func comparisonGrid(_ st: BibleState, _ cols: [CompareColumn], passage: String) -> some View {
         let scope = sharedViewportScope(passage, layout: .aligned)
         #if os(macOS)
         let space = compareWidth - 48 - 18 * CGFloat(cols.count - 1)
@@ -1224,40 +1273,6 @@ struct CompareView: View {
         let spacing: CGFloat = 18
         #endif
         return LazyVStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: spacing) {
-                ForEach(cols) { c in
-                    Group {
-                        #if os(iOS)
-                        VStack(alignment: .leading, spacing: 2) {
-                            independentHeader(c, columns: cols, compact: true)
-                            let chapters = Set(rows.values.compactMap { $0[c.id]?.chapter }).sorted()
-                            if chapters.count > 1 {
-                                Text(chapters.map { Reference.readerChapterLabel(c.book, $0, textId: c.text) }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .padding(.horizontal, 2)
-                            }
-                        }
-                        #else
-                        HStack {
-                            alignedColumnHeading(c, available: available.contains(c.id))
-                            columnActions(c, columns: cols)
-                        }
-                        #endif
-                    }
-                    #if os(macOS)
-                    .frame(width: columnWidth(c, columns: cols, space: space), alignment: .leading)
-                    .modifier(columnDragBehavior(c, dimsSource: false))
-                    .overlay(alignment: .trailing) {
-                        if let next = nextColumn(after: c, in: cols) {
-                            columnDivider(c, next, columns: cols, space: space).offset(x: 15)
-                        }
-                    }
-                    #else
-                    .frame(width: phoneColumnWidth(count: cols.count), alignment: .leading)
-                    #endif
-                }
-            }
-            Divider()
             ForEach(rows.keys.sorted(), id: \.self) { v in
                 HStack(alignment: .firstTextBaseline, spacing: spacing) {
                     ForEach(cols) { c in
@@ -1291,20 +1306,6 @@ struct CompareView: View {
         let available = availableColumnIDs
         let scope = sharedViewportScope(passage, layout: .aligned)
         return LazyVStack(alignment: .leading, spacing: 14) {
-            // Headers share one container: as siblings their column ids (0, 1, …) collided with the verse rows'
-            // `.id(verse)` and verse 1 vanished, leaving a gap under the headers.
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(columns) { text in
-                    HStack {
-                        alignedColumnHeading(text, available: available.contains(text.id))
-                        columnActions(text, columns: columns)
-                    }
-                    #if os(macOS)
-                    .modifier(columnDragBehavior(text, dimsSource: false))
-                    #endif
-                }
-            }
-            .id("compare-headers")
             ForEach(rows.keys.sorted(), id: \.self) { verse in
                 VStack(alignment: .leading, spacing: 8) {
                     Divider()
@@ -1389,7 +1390,7 @@ struct CompareView: View {
 
     private func alignedColumnHeading(_ column: CompareColumn, available: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            columnPassageButton(column, title: textInfo(column.text).name)
+            columnPassageButton(column)
             let chapterNames = Set(rows.values.compactMap { $0[column.id]?.chapter }).sorted().map {
                 Reference.readerChapterLabel(column.book, $0, textId: column.text)
             }
@@ -1505,7 +1506,7 @@ struct CompareView: View {
 
     private func independentRenderingKey(compact: Bool) -> String {
         let properties: JSValue = [
-            "compare-independent-layout-1", .number(scriptureFontSize), .number(Double(app.lineSpacing)),
+            "compare-independent-layout-2", .number(scriptureFontSize), .number(Double(app.lineSpacing)),
             .string(JSString(app.scriptureFontFamily)), .bool(compact), .bool(state.showStrongs), .bool(showVerseNumbers),
             .array(hiddenAnnotations.sorted().map { .string(JSString($0)) }),
             app.wordReplacerEnabled ? app.wordReplacerRuleSet.stored : .bool(false),
@@ -1746,7 +1747,10 @@ struct CompareView: View {
 
     private func alignedComparison(_ state: BibleState, _ columns: [CompareColumn], passage: String) -> some View {
         let scope = sharedViewportScope(passage, layout: .aligned)
-        return ScrollViewReader { proxy in
+        return VStack(spacing: 0) {
+            sharedColumnHeaders(columns)
+            Divider()
+            ScrollViewReader { proxy in
             restoredCompareScroll(scope, initialJump: {
                 if placeSelectedSharedVisit(scope, proxy: proxy) {
                     arrivingAlignedAnchor = nil
@@ -1812,6 +1816,7 @@ struct CompareView: View {
                         _ = placeSharedAnchor(anchor, scope: scope, proxy: proxy, updateActive: true)
                     }
                 }
+            }
             }
         }
     }
@@ -2164,38 +2169,49 @@ struct CompareView: View {
 
     private func independentHeader(_ column: CompareColumn, columns: [CompareColumn], compact: Bool = false) -> some View {
         HStack {
-            columnPassageButton(column, title: column.label, compact: compact)
+            columnPassageButton(column)
             columnActions(column, columns: columns)
         }
         .padding(.horizontal, compact ? 2 : 8)
     }
 
-    private func columnPassageButton(_ column: CompareColumn, title: String, compact: Bool = false) -> some View {
-        HStack(spacing: 4) {
-            Button {
-                editingColumn = column
-            } label: {
-                Group {
-                    if compact {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(textInfo(column.text).short).font(.subheadline.weight(.semibold))
-                            Text(Reference.readerChapterLabel(column.book, column.chapter, textId: column.text))
-                                .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    } else {
-                        Label(title, systemImage: "book").font(.subheadline.weight(.semibold))
-                    }
+    private func columnPassageButton(_ column: CompareColumn) -> some View {
+        HStack(spacing: 2) {
+            columnChapterButton(column, delta: -1)
+            Button { editingColumn = column } label: {
+                VStack(alignment: .center, spacing: 1) {
+                    Text(Reference.readerChapterLabel(column.book, column.chapter, textId: column.text))
+                        .font(.subheadline.weight(.semibold)).lineLimit(2)
+                        .multilineTextAlignment(.center)
+                    Text(textInfo(column.text).short).font(.caption2).foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, minHeight: controlSize, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: controlSize)
+                .padding(.horizontal, 2)
                 .contentShape(.rect)
             }
-            .buttonStyle(.interactivePlain)
             .accessibilityLabel("Change passage for \(column.label)")
             .help("Change column passage")
+            columnChapterButton(column, delta: 1)
         }
+        .buttonStyle(.interactivePlain)
+        .padding(.horizontal, 3)
+        .glassEffectCompat(interactive: true)
         #if os(macOS)
         .modifier(columnDragBehavior(column))
         #endif
+    }
+
+    private func columnChapterButton(_ column: CompareColumn, delta: Int) -> some View {
+        let title = delta < 0 ? "Previous Chapter" : "Next Chapter"
+        return Button { stepColumn(column, by: delta) } label: {
+            Image(systemName: delta < 0 ? "chevron.backward" : "chevron.forward")
+                .frame(width: controlSize, height: controlSize)
+                .contentShape(.rect)
+        }
+        .disabled(adjacentChapter(to: column, by: delta) == nil)
+        .accessibilityLabel("\(title), \(column.label)")
+        .help("\(title) · \(textInfo(column.text).short)")
     }
 
     #if os(macOS)
