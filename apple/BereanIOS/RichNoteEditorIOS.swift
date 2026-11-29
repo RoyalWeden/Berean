@@ -69,6 +69,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         let spellingSettingChanged = coordinator.parent.spellCheck != spellCheck
         let previousRequest = coordinator.parent.formatRequest
         coordinator.parent = self
+        coordinator.traceStyle("update styleChanged=\(styleChanged) marked=\(tv.markedTextRange != nil)")
         if let request = formatRequest, request != previousRequest {
             DispatchQueue.main.async { [weak coordinator, weak tv] in
                 guard coordinator?.parent.formatRequest == request, let tv, tv.window != nil else { return }
@@ -108,7 +109,8 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         if spellingSettingChanged { tv.spellCheckingType = spellCheck ? .yes : .no }
         let contentChanged = tv.text != text && !coordinator.editing
         if contentChanged { tv.text = text }
-        if (contentChanged || styleChanged) && tv.markedTextRange == nil { coordinator.restyle() }
+        if contentChanged || styleChanged { coordinator.needsStyleRefresh = true }
+        coordinator.refreshStyleIfNeeded()
         coordinator.scheduleWikiLinkQuery()
     }
 
@@ -126,6 +128,12 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         var parent: RichNoteEditorIOS
         weak var textView: NoteUITextView?
         var editing = false
+        var needsStyleRefresh = false
+
+        func refreshStyleIfNeeded() {
+            guard needsStyleRefresh, textView?.markedTextRange == nil else { return }
+            restyle()
+        }
         private let focusOwner = UUID()
         private var hasEditingSession = false
 
@@ -365,8 +373,24 @@ struct RichNoteEditorIOS: UIViewRepresentable {
             return UIFont(descriptor: d, size: size)
         }
 
+        func traceStyle(_ event: String) {
+            #if DEBUG && targetEnvironment(simulator)
+            guard ProcessInfo.processInfo.arguments.contains("--qa-note-style-trace") else { return }
+            let tv = textView
+            var links = 0
+            tv?.textStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: tv?.textStorage.length ?? 0)) { value, _, _ in
+                if value != nil { links += 1 }
+            }
+            let line = "\(event) refs=\(parent.detectVerseReferences) strongs=\(parent.detectStrongsReferences) blocks=\(parent.scriptureBlocks.count) links=\(links)\n"
+            let url = UserLibrary.directory.appendingPathComponent("note-style-trace.txt")
+            let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            try? (String(old.suffix(12000)) + line).write(to: url, atomically: true, encoding: .utf8)
+            #endif
+        }
+
         func restyle() {
             guard let tv = textView, tv.markedTextRange == nil else { return }
+            needsStyleRefresh = false
             let storage = tv.textStorage
             let text = tv.text ?? ""
             let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: parent.fontSize, compatibleWith: tv.traitCollection)
@@ -470,6 +494,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
             tv.layoutManager.invalidateLayout(forCharacterRange: all, actualCharacterRange: nil)
             if NSMaxRange(sel) <= storage.length { tv.selectedRange = sel }
             tv.typingAttributes = [.font: font(size), .foregroundColor: UIColor.label, .paragraphStyle: para]
+            traceStyle("restyled")
         }
 
         func addTraits(_ t: UIFontDescriptor.SymbolicTraits, _ r: NSRange, _ storage: NSTextStorage) {
@@ -551,6 +576,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         }
 
         func textViewDidEndEditing(_ textView: UITextView) {
+            refreshStyleIfNeeded()
             finishEditingSession()
             scheduleWikiLinkQuery()
         }
@@ -565,6 +591,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
+            refreshStyleIfNeeded()
             defer {
                 updateTableNavigation()
                 scheduleWikiLinkQuery()
@@ -608,7 +635,16 @@ struct RichNoteEditorIOS: UIViewRepresentable {
 
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
             guard case .link(let url) = textItem.content else { return defaultAction }
-            return UIAction { [weak self] _ in self?.parent.onLink(url) }
+            let range = textItem.range
+            // UIKit can retain a text item's action after attribute-only restyling.
+            // Check the current run both when offering and when invoking the action:
+            // a setting change or edit must not open an obsolete destination.
+            guard NoteTextItemLink.contains(url: url, in: textView.textStorage, range: range, attribute: .link) else { return nil }
+            return UIAction { [weak self, weak textView] _ in
+                guard let self, let textView,
+                      NoteTextItemLink.contains(url: url, in: textView.textStorage, range: range, attribute: .link) else { return }
+                self.parent.onLink(url)
+            }
         }
 
         /// Edit menu: formatting and Copy as Plain Text join the standard items.
