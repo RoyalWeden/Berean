@@ -1311,10 +1311,13 @@ struct NoteDetailView: View {
             guard parsed.chapter >= 0, end >= parsed.chapter, end <= 999 else { continue }
             var passageChapters: [Int: [ChapterVerseRow]] = [:]
             for chapter in parsed.chapter...end {
-                let chapterKey = "\(passage.textId)|\(parsed.bookId)|\(chapter)"
+                // Preserve parsed order for range endpoints, but fetch and
+                // cache each chapter under the edition's actual row identity.
+                let address = PassageAliases.resolve(parsed.bookId, chapter: chapter, textId: passage.textId)
+                let chapterKey = "\(passage.textId)|\(address.bookId)|\(address.chapter)"
                 if let cached = chapters[chapterKey] { passageChapters[chapter] = cached }
                 else {
-                    let rows = await app.bible.queryReaderChapter(parsed.bookId, chapter, textId: passage.textId)
+                    let rows = await app.bible.queryChapter(address.bookId, address.chapter, textId: passage.textId)
                     guard !Task.isCancelled, input == scriptureBlockInput else { return }
                     chapters[chapterKey] = rows; passageChapters[chapter] = rows
                 }

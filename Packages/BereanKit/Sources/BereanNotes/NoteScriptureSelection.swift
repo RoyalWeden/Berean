@@ -4,6 +4,8 @@ import BereanReference
 /// Canonical reader rows for a note's human-entered reference. This never
 /// rewrites raw verse IDs or accepts partial/missing chapter results.
 public enum NoteScriptureSelection {
+    /// `chapters` is keyed by the user's parsed chapter numbers. Its rows
+    /// must have the address stored in the resolved edition, including aliases.
     public static func rows(for reference: ParsedRef, chapters: [Int: [ChapterVerseRow]],
                             textId: String) -> [ChapterVerseRow]? {
         let first = reference.chapter
@@ -14,10 +16,11 @@ public enum NoteScriptureSelection {
               last == first || reference.verseGroups == nil else { return nil }
         var result: [ChapterVerseRow] = []
         for chapter in first...last {
+            let address = PassageAliases.resolve(reference.bookId, chapter: chapter, textId: textId)
             guard let raw = chapters[chapter], !raw.isEmpty,
-                  raw.allSatisfy({ $0.bookId == reference.bookId && $0.chapter == chapter }),
+                  raw.allSatisfy({ $0.bookId == address.bookId && $0.chapter == address.chapter }),
                   Set(raw.map(\.verseNum)).count == raw.count else { return nil }
-            let prepared = PsalmSuperscription.apply(raw, textId: textId, bookId: reference.bookId, chapter: chapter)
+            let prepared = PsalmSuperscription.apply(raw, textId: textId, bookId: address.bookId, chapter: address.chapter)
             let available = Set(prepared.flatMap { Array($0.readerVerseNumbers) }.filter { $0 > 0 })
             guard let maximum = available.max() else { return nil }
             var selected = Set<Int>()
@@ -36,7 +39,7 @@ public enum NoteScriptureSelection {
                 selected = available
             }
             guard let rows = PsalmSuperscription.readerSelection(selected, rows: raw,
-                textId: textId, bookId: reference.bookId, chapter: chapter) else { return nil }
+                textId: textId, bookId: address.bookId, chapter: address.chapter) else { return nil }
             result.append(contentsOf: rows)
         }
         return result.isEmpty ? nil : result
