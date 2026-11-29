@@ -266,15 +266,21 @@ struct StudyLexiconContent: View {
 }
 
 #if os(macOS)
+import BereanBible
+
 /// An app-owned field editor can apply a location selection when it actually
 /// becomes first responder, rather than guessing when SwiftUI has mounted it.
 private struct PaletteQueryField: NSViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool
     let selectionRequest: UUID?
+    let focusRequest: UUID?
+    let browseID: UUID?
     let placeholder: String
     let submit: (Bool) -> Void
     let move: (Int) -> Void
+    let browse: () -> Bool
+    let back: () -> Bool
     let cancel: () -> Void
     let ready: (NSTextField) -> Void
 
@@ -314,20 +320,41 @@ private struct PaletteQueryField: NSViewRepresentable {
         coordinator.parent = self
         field.placeholderString = placeholder
         field.setAccessibilityLabel(placeholder)
-        if field.stringValue != text { field.stringValue = text }
+        coordinator.updateText(field)
         coordinator.updateFocus(field)
     }
 
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: PaletteQueryField
         private var selectedRequest: UUID?
+        private var handledFocusRequest: UUID?
+        private var browseID: UUID?
+        private var rootTextSelection: NSRange?
         private var wantedFocus = false
         private var focusQueued = false
         init(_ parent: PaletteQueryField) { self.parent = parent }
 
+        func updateText(_ field: Field) {
+            let editor = field.currentEditor() as? NSTextView
+            let changedLevel = browseID != parent.browseID
+            if changedLevel, parent.browseID != nil { rootTextSelection = editor?.selectedRange() }
+            if field.stringValue != parent.text { field.stringValue = parent.text }
+            if changedLevel, let editor, editor.string != parent.text { editor.string = parent.text }
+            if changedLevel, parent.browseID == nil, let editor, let selection = rootTextSelection {
+                let length = (editor.string as NSString).length
+                let location = min(selection.location, length)
+                editor.setSelectedRange(NSRange(location: location, length: min(selection.length, length - location)))
+                rootTextSelection = nil
+            }
+            browseID = parent.browseID
+        }
+
         func updateFocus(_ field: Field) {
             let requested = parent.focused
-            if requested && !wantedFocus { focus(field) }
+            if requested && (!wantedFocus || handledFocusRequest != parent.focusRequest) {
+                handledFocusRequest = parent.focusRequest
+                focus(field)
+            }
             else { applySelection(field) }
             wantedFocus = requested
         }
@@ -341,7 +368,7 @@ private struct PaletteQueryField: NSViewRepresentable {
                 guard let self else { return }
                 self.focusQueued = false
                 guard self.parent.focused, let field, let window = field.window else { return }
-                window.makeFirstResponder(field)
+                if field.currentEditor() == nil { window.makeFirstResponder(field) }
                 self.applySelection(field)
                 self.parent.ready(field)
             }
@@ -368,7 +395,12 @@ private struct PaletteQueryField: NSViewRepresentable {
         }
 
         func controlTextDidEndEditing(_ notification: Notification) {
-            DispatchQueue.main.async { [weak self] in self?.parent.focused = false }
+            guard let field = notification.object as? NSTextField else { return }
+            let request = parent.focusRequest
+            DispatchQueue.main.async { [weak self, weak field] in
+                guard let self, let field, field.currentEditor() == nil, self.parent.focusRequest == request else { return }
+                self.parent.focused = false
+            }
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
@@ -377,6 +409,8 @@ private struct PaletteQueryField: NSViewRepresentable {
             case #selector(NSResponder.moveUp(_:)): parent.move(-1)
             case #selector(NSResponder.insertNewline(_:)):
                 parent.submit(NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
+            case #selector(NSResponder.insertTab(_:)): return parent.browse()
+            case #selector(NSResponder.insertBacktab(_:)): return parent.back()
             case #selector(NSResponder.cancelOperation(_:)): parent.cancel()
             default: return false
             }
@@ -400,6 +434,53 @@ struct CommandPalette: View {
     @State private var videoHits: (query: String, hits: [TranscriptService.SearchHit]) = ("", [])
     @State private var actionsShown = false
     @State private var focused = true
+    @State private var focusRequest: UUID?
+    @State private var browseMode: BrowseMode?
+    @State private var browseText = ""
+    @State private var browseSelection: Item.ID?
+    @State private var browseResponse: BrowseResponse?
+    @State private var unavailableNoteID: String?
+
+    private enum BrowseKind: String {
+        case scripture = "Texts"
+        case notes = "Notes"
+    }
+
+    private struct BrowseMode {
+        let id = UUID()
+        let kind: BrowseKind
+        let newTab: Bool
+        let currentTab: Bool
+        let sourceTabID: String?
+        let workspaceID: String
+    }
+
+    private struct BrowseRequest: Equatable {
+        let id: UUID
+        let kind: BrowseKind
+        let query: String
+        let keyword: String
+        let targets: [String]
+        let notesRevision: Int?
+        let replaceWords: Bool
+        let rules: [WordReplacerRule]
+    }
+
+    private struct BrowseResponse {
+        let request: BrowseRequest
+        var notes: [Note] = []
+        var verses: [BrowseVerse] = []
+        var excerpts: [String: String] = [:]
+        var hasMore = false
+        var unavailable = false
+    }
+
+    private struct BrowseVerse {
+        let passage: ResolvedPassage
+        let excerpt: String
+    }
+
+    private static let browseLimit = 20
 
     init(newTab: Bool, location: AppModel.LocationRequest?, resultsHeight: CGFloat, close: @escaping () -> Void) {
         self.newTab = newTab
@@ -409,7 +490,7 @@ struct CommandPalette: View {
         _text = State(initialValue: initial)
     }
 
-    struct Item: Identifiable {
+    private struct Item: Identifiable {
         let id: String
         let group: String
         let title: String
@@ -419,6 +500,10 @@ struct CommandPalette: View {
         var offersOpenMenu = false
         var reusesOpenPassage = false
         var changesCurrentPassage = false
+        var browseKind: BrowseKind? = nil
+        var notePreview: Note? = nil
+        var opensNewTab = false
+        var actionLabel: String? = nil
         var sourceRestore: (name: String, run: () -> Void)?
         var hasActions: Bool { offersOpenMenu || sourceRestore != nil }
         let run: (_ inNewTab: Bool) -> Void
@@ -426,6 +511,172 @@ struct CommandPalette: View {
 
     var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var prefersActiveTab: Bool { app.commandPaletteLocationRequest != nil }
+
+    private var browseRequest: BrowseRequest? {
+        guard let browseMode else { return nil }
+        let query = browseText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let qualified = browseMode.kind == .scripture ? app.editionQualifiedQuery(query) : nil
+        return BrowseRequest(id: browseMode.id, kind: browseMode.kind, query: query,
+                             keyword: qualified?.query ?? query,
+                             targets: qualified.map { [$0.text] } ?? availableTexts.map(\.id),
+                             notesRevision: browseMode.kind == .notes ? app.notesRevision : nil,
+                             replaceWords: browseMode.kind == .scripture && app.wordReplacerEnabled,
+                             rules: browseMode.kind == .scripture ? app.wordReplacerRules : [])
+    }
+
+    private var currentBrowseResponse: BrowseResponse? {
+        guard let browseResponse, browseResponse.request == browseRequest else { return nil }
+        return browseResponse
+    }
+
+    private func browseKind(for item: Item, query: String) -> BrowseKind? {
+        guard let kind = item.browseKind else { return nil }
+        let keyword = kind == .scripture ? app.editionQualifiedQuery(query)?.query ?? query : query
+        return keyword.utf16.count >= 2 ? kind : nil
+    }
+
+    private func beginBrowse(_ item: Item) -> Bool {
+        guard browseMode == nil, !actionsShown, let kind = browseKind(for: item, query: trimmed) else { return false }
+        resultSelection = (trimmed, item.id)
+        browseText = text
+        browseSelection = nil
+        browseResponse = nil
+        unavailableNoteID = nil
+        browseMode = BrowseMode(kind: kind, newTab: newTab, currentTab: prefersActiveTab,
+                                sourceTabID: app.activeTab?.id, workspaceID: app.currentSessionId)
+        requestFocus()
+        return true
+    }
+
+    private func endBrowse() -> Bool {
+        guard browseMode != nil, !actionsShown else { return false }
+        browseMode = nil
+        browseResponse = nil
+        browseSelection = nil
+        unavailableNoteID = nil
+        requestFocus()
+        return true
+    }
+
+    private func requestFocus() {
+        focused = true
+        focusRequest = UUID()
+    }
+
+    private func exitLevel() {
+        if actionsShown { actionsShown = false }
+        else if !endBrowse() { close() }
+    }
+
+    private func loadBrowseResults(_ request: BrowseRequest) async {
+        guard request.keyword.utf16.count >= 2 else { return }
+        // Use the same main-actor Notes connection as Notes Home. Coalesce typing
+        // before any database work and discard completions from older browse sessions.
+        do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+        guard !Task.isCancelled, request == browseRequest else { return }
+        var response = BrowseResponse(request: request)
+        switch request.kind {
+        case .notes:
+            if let notes = app.notes,
+               let matches = try? notes.search(request.keyword, limit: Self.browseLimit + 1) {
+                response.notes = Array(matches.prefix(Self.browseLimit))
+                response.hasMore = matches.count > Self.browseLimit
+                for note in response.notes {
+                    var preview = note
+                    preview.content = Self.boundedNoteSource(note)
+                    response.excerpts[note.id] = noteSearchPreview(preview, query: request.keyword)
+                }
+            } else {
+                response.unavailable = true
+            }
+        case .scripture:
+            let hits = await browseScripture(request)
+            guard !Task.isCancelled, request == browseRequest else { return }
+            response.hasMore = hits.count > Self.browseLimit
+            response.verses = hits.prefix(Self.browseLimit).map { hit in
+                let passage = ResolvedPassage(textId: hit.textId, bookId: hit.bookId, chapter: hit.chapter, verse: hit.verseNum)
+                let rendered = VerseDisplay.text(hit.text, tagged: hit.textTagged, textId: hit.textId,
+                                                 replacerEnabled: request.replaceWords, rules: request.rules)
+                return BrowseVerse(passage: passage, excerpt: String(JSText.collapseWhitespace(rendered).prefix(220)))
+            }
+        }
+        guard !Task.isCancelled, request == browseRequest else { return }
+        unavailableNoteID = nil
+        browseResponse = response
+    }
+
+    private func browseScripture(_ request: BrowseRequest) async -> [ScriptureHit] {
+        if let hits = await ScriptureSearch.strongs(request.keyword, lexicon: app.lexicon) {
+            let targets = Set(request.targets)
+            return Array(hits.lazy.filter { targets.contains($0.textId) }.prefix(Self.browseLimit + 1))
+        }
+        let phrase = request.keyword.hasPrefix("\"") && request.keyword.hasSuffix("\"") && request.keyword.count > 2
+        let words = phrase ? String(request.keyword.dropFirst().dropLast()) : request.keyword
+        var hits: [ScriptureHit] = []
+        // Stop once the preview is full. The shared engine retains edition order,
+        // word-replacement, phrase matching and its per-text database bound.
+        for text in request.targets {
+            guard !Task.isCancelled, request == browseRequest else { return [] }
+            let remaining = Self.browseLimit + 1 - hits.count
+            if remaining == 0 { break }
+            let result = await ScriptureSearch.run(words, in: [text], mode: phrase ? .phrase : .all,
+                                                  replacer: request.replaceWords, rules: request.rules,
+                                                  bible: app.bible, lexicon: app.lexicon)
+            hits.append(contentsOf: result.hits.prefix(remaining))
+        }
+        return hits
+    }
+
+    private static func boundedNoteSource(_ note: Note) -> String {
+        String(note.content.prefix(40_000))
+    }
+
+    private func sourceTabIsCurrent(_ mode: BrowseMode) -> Bool {
+        mode.currentTab && mode.sourceTabID != nil && app.activeTab?.id == mode.sourceTabID
+            && app.currentSessionId == mode.workspaceID
+    }
+
+    private func browseItems(_ mode: BrowseMode, response: BrowseResponse?) -> [Item] {
+        guard let response else { return [] }
+        let current = sourceTabIsCurrent(mode)
+        let needsNew = mode.newTab || (mode.currentTab && !current)
+        if mode.kind == .notes {
+            return response.notes.filter { $0.id != unavailableNoteID }.map { note in
+                Item(id: "browse-note-\(note.id)", group: "", title: NotesHomeView.rowTitle(note),
+                     detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
+                     excerpt: response.excerpts[note.id], offersOpenMenu: true, notePreview: note,
+                     opensNewTab: needsNew, actionLabel: needsNew ? "Open in New Tab" : current ? "Change Current Tab" : "Open Note") { inNewTab in
+                    app.openNote(note.id, newTab: needsNew || inNewTab, preferActiveTab: sourceTabIsCurrent(mode))
+                }
+            }
+        }
+        return response.verses.map { verse in
+            let passage = verse.passage
+            return Item(id: "browse-verse-\(passage.textId)|\(passage.bookId)|\(passage.chapter)|\(passage.verse ?? 0)",
+                        group: "", title: passage.label, detail: textInfo(passage.textId).short, symbol: "text.quote",
+                        excerpt: verse.excerpt, offersOpenMenu: true, opensNewTab: !current,
+                        actionLabel: current ? "Change Current Tab" : "Open in New Tab") { inNewTab in
+                let current = sourceTabIsCurrent(mode)
+                app.visitScripture(passage, reuseTab: current && !inNewTab, preferActiveTab: current && !inNewTab)
+            }
+        }
+    }
+
+    private func fullSearchItem(_ mode: BrowseMode, request: BrowseRequest?) -> Item? {
+        guard let request, request.keyword.utf16.count >= 2 else { return nil }
+        let current = sourceTabIsCurrent(mode)
+        let needsNew = mode.newTab || (mode.currentTab && !current)
+        return Item(id: "browse-full-search", group: "", title: "Open Full Search", detail: "", symbol: "arrow.up.forward",
+                    offersOpenMenu: true, opensNewTab: needsNew,
+                    actionLabel: needsNew ? "Search in New Tab" : current ? "Search in Current Tab" : "Open Full Search") { inNewTab in
+            let current = sourceTabIsCurrent(mode)
+            let opensNew = inNewTab || needsNew || (mode.currentTab && !current)
+            switch mode.kind {
+            case .notes: app.openNotesSearch(request.query, newTab: opensNew, preferActiveTab: current)
+            case .scripture: app.openSearch(request.query, reuseTab: !opensNew, preferActiveTab: current)
+            }
+        }
+    }
 
     private func resolvePassage(_ query: String) -> ResolvedPassage? {
         let currentText = app.activeTab.flatMap { $0.tabType == .bible ? BibleState($0.state).translation : nil }
@@ -459,7 +710,7 @@ struct CommandPalette: View {
         if let id = StrongsId.normalize(trimmed) {
             let excerpt = strongsPreview.flatMap { $0.id == id ? $0.text : nil }
             out.append(Item(id: "lex", group: "Lexicon", title: "Look up \(id)", detail: "Strong's lexicon entry", symbol: "character.book.closed", excerpt: excerpt, offersOpenMenu: true) { inNewTab in app.openLexicon(id, reuseTab: !inNewTab, preferActiveTab: preferActiveTab) })
-            out.append(Item(id: "strongs", group: "Lexicon", title: "Verses with \(id)", detail: "Search all tagged texts", symbol: "number", offersOpenMenu: true) { inNewTab in app.openSearch(id, reuseTab: !inNewTab, preferActiveTab: preferActiveTab) })
+            out.append(Item(id: "strongs", group: "Lexicon", title: "Verses with \(id)", detail: "Search all tagged texts", symbol: "number", offersOpenMenu: true, browseKind: .scripture) { inNewTab in app.openSearch(id, reuseTab: !inNewTab, preferActiveTab: preferActiveTab) })
         }
         let excerpts = noteResults.flatMap { $0.query == trimmed ? $0.excerpts : nil } ?? [:]
         func noteItem(_ note: Note, group: String) -> Item {
@@ -478,9 +729,9 @@ struct CommandPalette: View {
             let qualified = app.editionQualifiedQuery(trimmed)
             let scope = qualified.map { textInfo($0.text).short } ?? "all texts"
             let words = qualified?.query ?? trimmed
-            out.append(Item(id: "search", group: "Search", title: "Search \(scope) for “\(words)”", detail: qualified == nil ? "Scripture and other writings" : "", symbol: "magnifyingglass", offersOpenMenu: true) { inNewTab in app.openSearch(trimmed, reuseTab: !inNewTab, preferActiveTab: preferActiveTab) })
+            out.append(Item(id: "search", group: "Search", title: "Search \(scope) for “\(words)”", detail: qualified == nil ? "Scripture and other writings" : "", symbol: "magnifyingglass", offersOpenMenu: true, browseKind: .scripture) { inNewTab in app.openSearch(trimmed, reuseTab: !inNewTab, preferActiveTab: preferActiveTab) })
             out.append(Item(id: "notes-search", group: "Search", title: "Search Notes for “\(trimmed)”", detail: "Titles and text",
-                            symbol: "note.text", offersOpenMenu: true) { inNewTab in app.openNotesSearch(trimmed, newTab: inNewTab, preferActiveTab: preferActiveTab) })
+                            symbol: "note.text", offersOpenMenu: true, browseKind: .notes) { inNewTab in app.openNotesSearch(trimmed, newTab: inNewTab, preferActiveTab: preferActiveTab) })
         }
         for n in noteHits.filter({ hit in !exactNotes.contains { $0.id == hit.id } }).prefix(6) {
             out.append(noteItem(n, group: "Notes"))
@@ -584,6 +835,7 @@ struct CommandPalette: View {
     }
 
     private func actionTitle(_ item: Item) -> String {
+        if let label = item.actionLabel { return label }
         switch item.group {
         case "Open in Other Workspaces": return "Switch to Tab"
         case "Workspaces": return "Open Workspace"
@@ -617,176 +869,131 @@ struct CommandPalette: View {
         return (try? app.notes?.search(query, limit: 6)) ?? []
     }
 
-    private func submit(inNewTab: Bool) {
+    private func selectedRootItem() -> Item? {
         let query = trimmed
         let hits = noteResults.flatMap { $0.query == query ? $0.hits : nil } ?? noteHits(for: query)
         let current = items(for: query, noteHits: hits)
-        guard let selected = selectedIndex(in: current, query: query) else { return }
-        activate(current[selected], inNewTab: inNewTab)
+        return selectedIndex(in: current, query: query).map { current[$0] }
     }
 
-    private func moveSelection(_ delta: Int, in list: [Item], query: String, proxy: ScrollViewProxy) {
-        guard query == trimmed, let current = selectedIndex(in: list, query: query) else { return }
-        let index = min(max(current + delta, 0), list.count - 1)
-        resultSelection = (query, list[index].id)
-        if index == 0 {
-            proxy.scrollTo("paletteResultsStart", anchor: .top)
-        } else {
-            proxy.scrollTo(list[index].id)
+    private func selectedBrowseIndex(in items: [Item]) -> Int? {
+        items.firstIndex { $0.id == browseSelection } ?? items.indices.first
+    }
+
+    private func submit(shift: Bool) {
+        if let mode = browseMode {
+            let items = browseItems(mode, response: currentBrowseResponse)
+            let selected = selectedBrowseIndex(in: items).map { items[$0] } ?? fullSearchItem(mode, request: browseRequest)
+            if let selected { activate(selected, inNewTab: shift) }
+        } else if let selected = selectedRootItem() {
+            activate(selected, inNewTab: newTab || shift)
         }
+    }
+
+    private func moveSelection(_ delta: Int, in list: [Item], query: String, browsing: Bool, proxy: ScrollViewProxy) {
+        guard query == (browsing ? browseRequest?.query : trimmed) else { return }
+        guard let current = browsing ? selectedBrowseIndex(in: list) : selectedIndex(in: list, query: query) else { return }
+        let index = min(max(current + delta, 0), list.count - 1)
+        selectResult(list[index], query: query, browsing: browsing)
+        if index == 0 { proxy.scrollTo("paletteResultsStart", anchor: .top) }
+        else { proxy.scrollTo(list[index].id) }
+    }
+
+    private func selectResult(_ item: Item, query: String, browsing: Bool) {
+        if browsing, query == browseRequest?.query { browseSelection = item.id }
+        else if !browsing, browseMode == nil, query == trimmed { resultSelection = (query, item.id) }
     }
 
     var body: some View {
         let locationRequestID = app.commandPaletteLocationRequest?.id
-        let query = trimmed
+        let rootQuery = trimmed
+        let mode = browseMode
+        let request = browseRequest
+        let response = currentBrowseResponse
+        let query = request?.query ?? rootQuery
         // Match submit(): a stale cache must not suppress current-query notes.
-        let hits = noteResults?.query == query ? noteResults?.hits ?? [] : noteHits(for: query)
-        let list = items(for: query, noteHits: hits)
-        let selection = selectedIndex(in: list, query: query)
-        let selected = selection.map { list[$0] }
+        let hits = mode == nil ? noteResults.flatMap { $0.query == rootQuery ? $0.hits : nil } ?? noteHits(for: rootQuery) : []
+        let list = mode.map { browseItems($0, response: response) } ?? items(for: rootQuery, noteHits: hits)
+        let selection = mode == nil ? selectedIndex(in: list, query: rootQuery) : selectedBrowseIndex(in: list)
+        let fullSearch = mode.flatMap { fullSearchItem($0, request: request) }
+        let selected = selection.map { list[$0] } ?? fullSearch
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                    PaletteQueryField(text: $text,
+                    PaletteQueryField(text: Binding(get: { browseMode == nil ? text : browseText },
+                                                    set: { if browseMode == nil { text = $0 } else { browseText = $0 } }),
                                       focused: Binding(get: { app.commandPaletteShown && focused && !actionsShown }, set: { focused = $0 }),
                                       selectionRequest: locationRequestID,
-                                      placeholder: newTab ? "New tab: passage, Strong's number, note or words" : "Passage, Strong's number, note or words",
-                                      submit: { submit(inNewTab: newTab || $0) },
-                                      move: { moveSelection($0, in: list, query: query, proxy: proxy) },
-                                      cancel: {
-                                          if actionsShown { actionsShown = false; focused = true }
-                                          else { close() }
+                                      focusRequest: focusRequest,
+                                      browseID: mode?.id,
+                                      placeholder: mode.map { "Search \($0.kind.rawValue)" }
+                                          ?? (newTab ? "New tab: passage, Strong's number, note or words" : "Passage, Strong's number, note or words"),
+                                      submit: submit,
+                                      move: { moveSelection($0, in: list, query: query, browsing: mode != nil, proxy: proxy) },
+                                      browse: {
+                                          guard browseMode == nil, let item = selectedRootItem() else { return false }
+                                          return beginBrowse(item)
                                       },
+                                      back: endBrowse,
+                                      cancel: exitLevel,
                                       ready: { app.paletteQueryEditorReady($0, request: locationRequestID) })
                 }
                 .padding(.horizontal, 20)
                 .frame(height: 58)
                 Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(list.enumerated()), id: \.element.id) { i, it in
-                            if i == 0 || list[i - 1].group != it.group {
-                                Text(it.group).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, i == 0 ? 4 : 10)
-                            }
-                            Button { activate(it, inNewTab: newTab) } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: it.symbol).frame(width: 20).foregroundStyle(.secondary)
-                                        Text(it.title).font(.system(size: 14)).lineLimit(1)
-                                        if !it.detail.isEmpty {
-                                            Text(it.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                                        }
-                                        Spacer(minLength: 4)
-                                        if i == selection || it.group == "Open in Other Workspaces" {
-                                            Text(actionTitle(it)).font(.callout).foregroundStyle(.secondary)
-                                                .lineLimit(1).layoutPriority(1)
-                                        }
-                                    }
-                                    if let excerpt = it.excerpt, !excerpt.isEmpty {
-                                        Text(excerpt).font(.callout).foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .padding(.leading, 30)
-                                    }
-                                }
-                                .padding(.horizontal, 10).padding(.vertical, 7)
-                                .foregroundStyle(.primary)
-                                .background(i == selection ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 8))
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.interactivePlain)
-                            .onHover { inside in
-                                if inside && trimmed == query { resultSelection = (query, it.id) }
-                            }
-                            .contextMenu {
-                                resultActions(it)
-                            }
-                            .id(it.id)
+                let status = request.map { browseStatus($0, response: response, count: list.count) }
+                if mode?.kind == .notes {
+                    GeometryReader { geometry in
+                        let paneWidth = max(0, (geometry.size.width - 1) / 2)
+                        HStack(spacing: 0) {
+                            resultList(list, selection: selection, query: query, status: status)
+                                .frame(width: paneWidth)
+                            Divider()
+                            notePreview(selected?.notePreview)
+                                .frame(width: paneWidth)
+                                .clipped()
                         }
-                        if list.isEmpty { Text("No matches").foregroundStyle(.secondary).padding(10) }
                     }
-                    .padding(8)
-                    .id("paletteResultsStart")
+                    .frame(height: resultsHeight)
+                } else {
+                    resultList(list, selection: selection, query: query, status: status)
+                        .frame(height: resultsHeight)
+                        .id(mode?.id)
+                        .onAppear {
+                            guard mode == nil, let resultSelection, resultSelection.query == rootQuery else { return }
+                            proxy.scrollTo(resultSelection.id)
+                        }
                 }
-                .onChange(of: query) {
-                    if resultSelection?.query != query { resultSelection = nil }
-                    proxy.scrollTo("paletteResultsStart", anchor: .top)
-                }
-                .frame(height: resultsHeight)
                 Divider()
-                HStack {
-                    Spacer()
-                    if let selected {
-                        HStack(spacing: 4) {
-                            Button {
-                                activate(selected, inNewTab: newTab)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text(actionTitle(selected))
-                                    Image(systemName: "return").font(.system(size: 13, weight: .regular))
-                                        .frame(width: 23, height: 23)
-                                        .background(.quaternary, in: .rect(cornerRadius: 5))
-                                        .accessibilityHidden(true)
-                                }
-                                .padding(.horizontal, 11).padding(.vertical, 8)
-                                .contentShape(.capsule)
-                            }
-                            .buttonStyle(.interactivePlain)
-
-                            if selected.hasActions {
-                                Button {
-                                    actionsShown.toggle()
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Text("Actions")
-                                        shortcutKey("⌘")
-                                        shortcutKey("K")
-                                    }
-                                    .padding(.horizontal, 11).padding(.vertical, 8)
-                                    .contentShape(.capsule)
-                                }
-                                .buttonStyle(.interactivePlain)
-                                .help("Search result actions (⌘K)")
-                                .popover(isPresented: $actionsShown, arrowEdge: .bottom) {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        resultActions(selected)
-                                    }
-                                    .controlSize(.large)
-                                    .padding(8)
-                                    .onExitCommand { actionsShown = false; focused = true }
-                                }
-                            }
-                        }
-                        .glassEffectCompat(interactive: true)
-                    }
-                }
-                .font(.system(size: 14))
-                .padding(.horizontal, 10)
-                .frame(height: 58)
+                paletteFooter(selected: selected, fullSearch: fullSearch, mode: mode, rootQuery: rootQuery)
+            }
+            .onChange(of: rootQuery) {
+                if resultSelection?.query != rootQuery { resultSelection = nil }
+                proxy.scrollTo("paletteResultsStart", anchor: .top)
+            }
+            .onChange(of: request?.query) {
+                guard request != nil else { return }
+                browseSelection = nil
+                proxy.scrollTo("paletteResultsStart", anchor: .top)
             }
         }
         .clipShape(.rect(cornerRadius: 20))
         .modifier(CommandPaletteSurface())
         .accessibilityElement(children: .contain)
-        .onExitCommand {
-            if actionsShown {
-                actionsShown = false
-                focused = true
-            } else {
-                close()
-            }
-        }
+        .onExitCommand(perform: exitLevel)
         .onChange(of: app.commandPaletteActionsRequest) {
             guard selected?.hasActions == true else { return }
             actionsShown.toggle()
-            if !actionsShown { focused = true }
         }
+        .onChange(of: actionsShown) { if !actionsShown { requestFocus() } }
         .onChange(of: selected?.id) { actionsShown = false }
+        .task(id: request) { if let request { await loadBrowseResults(request) } }
         // The location request owns this palette's identity. Its text and
         // native selection exist before the field is mounted/focused, so a
         // later timed selection cannot append to or overwrite the user's input.
-        .task(id: StrongsId.normalize(query)) {
-            guard let id = StrongsId.normalize(query) else {
+        .task(id: StrongsId.normalize(rootQuery)) {
+            guard let id = StrongsId.normalize(rootQuery) else {
                 strongsPreview = nil
                 return
             }
@@ -794,8 +1001,8 @@ struct CommandPalette: View {
             guard !Task.isCancelled, StrongsId.normalize(trimmed) == id else { return }
             strongsPreview = excerpt.map { (id, $0) }
         }
-        .task(id: resolvePassage(query)) {
-            guard let passage = resolvePassage(query) else {
+        .task(id: resolvePassage(rootQuery)) {
+            guard let passage = resolvePassage(rootQuery) else {
                 passagePreview = nil
                 return
             }
@@ -803,19 +1010,201 @@ struct CommandPalette: View {
             guard !Task.isCancelled, passage == resolvePassage(trimmed) else { return }
             passagePreview = excerpt.map { (passage, $0) }
         }
-        .task(id: query) {
-            let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        .task(id: rootQuery) {
+            let q = rootQuery.trimmingCharacters(in: .whitespacesAndNewlines)
             guard q.count >= 3, let searcher = app.transcriptSearcher else { videoHits = (q, []); return }
             do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             let hits = await searcher.search(q)
             if !Task.isCancelled { videoHits = (q, hits) }
         }
-        .onChange(of: query, initial: true) { _, query in
-            // The displayed items already resolved this query's note matches.
-            let excerpts = hits.reduce(into: [String: String]()) { excerpts, note in
-                excerpts[note.id] = noteSearchPreview(note, query: query)
+        .onChange(of: rootQuery, initial: true) { refreshRootNotes(rootQuery, hits: hits) }
+        .onChange(of: app.notesRevision) { refreshRootNotes(rootQuery, hits: noteHits(for: rootQuery)) }
+    }
+
+    private func refreshRootNotes(_ query: String, hits: [Note]) {
+        let excerpts = hits.reduce(into: [String: String]()) { excerpts, note in
+            excerpts[note.id] = noteSearchPreview(note, query: query)
+        }
+        noteResults = (query, hits, excerpts)
+    }
+
+    private struct BrowseStatus {
+        let title: String
+        var loading = false
+    }
+
+    private func browseStatus(_ request: BrowseRequest, response: BrowseResponse?, count: Int) -> BrowseStatus {
+        if request.keyword.utf16.count < 2 { return BrowseStatus(title: "Enter at least two characters") }
+        guard let response else { return BrowseStatus(title: "Searching \(request.kind.rawValue.lowercased())…", loading: true) }
+        if response.unavailable { return BrowseStatus(title: "Couldn’t search Notes") }
+        if unavailableNoteID != nil { return BrowseStatus(title: "That note is no longer available") }
+        if count == 0 { return BrowseStatus(title: request.kind == .notes ? "No matching notes" : "No matching verses") }
+        let noun = request.kind == .notes ? (count == 1 ? "note" : "notes") : (count == 1 ? "verse" : "verses")
+        return BrowseStatus(title: response.hasMore ? "First \(count) \(noun)" : "\(count) \(noun)")
+    }
+
+    private func resultList(_ list: [Item], selection: Int?, query: String, status: BrowseStatus?) -> some View {
+        let mode = browseMode
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if let status {
+                    HStack(spacing: 7) {
+                        if status.loading { ProgressView().controlSize(.small).accessibilityHidden(true) }
+                        Text(status.title)
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                }
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
+                    if mode == nil && (i == 0 || list[i - 1].group != item.group) {
+                        Text(item.group).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 10).padding(.top, i == 0 ? 4 : 10)
+                    }
+                    resultRow(item, selected: i == selection, mode: mode)
+                        .onHover { inside in
+                            if inside, browseMode?.id == mode?.id { selectResult(item, query: query, browsing: mode != nil) }
+                        }
+                        .id(item.id)
+                }
+                if status == nil, list.isEmpty { Text("No matches").foregroundStyle(.secondary).padding(10) }
             }
-            noteResults = (query, hits, excerpts)
+            .padding(8)
+            .id("paletteResultsStart")
+        }
+    }
+
+    private func resultRow(_ item: Item, selected: Bool, mode: BrowseMode?) -> some View {
+        Button { activate(item, inNewTab: mode?.newTab ?? newTab) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 10) {
+                    Image(systemName: item.symbol).frame(width: 20).foregroundStyle(.secondary).accessibilityHidden(true)
+                    Text(item.title).font(.system(size: 14)).lineLimit(1)
+                    if !item.detail.isEmpty {
+                        Text(item.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    if mode == nil, selected || item.group == "Open in Other Workspaces" {
+                        Text(actionTitle(item)).font(.callout).foregroundStyle(.secondary)
+                            .lineLimit(1).layoutPriority(1)
+                    }
+                }
+                if let excerpt = item.excerpt, !excerpt.isEmpty {
+                    Text(excerpt).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(mode == nil ? 1 : 2)
+                        .padding(.leading, 30)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .foregroundStyle(.primary)
+            .background(selected ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 8))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.interactivePlain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu { resultActions(item) }
+    }
+
+    @ViewBuilder private func notePreview(_ note: Note?) -> some View {
+        if let note {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(NotesHomeView.rowTitle(note)).font(.title3.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(NotesHomeView.dateLabel(note.updatedAt)).font(.caption).foregroundStyle(.secondary)
+                    if !note.content.isEmpty {
+                        MarkdownText(Self.boundedNoteSource(note), maxBlocks: 32, interactive: false)
+                            .environment(\.openURL, OpenURLAction { _ in .discarded })
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+            }
+            .id(note.id)
+            .accessibilityLabel("Note preview")
+        } else {
+            Text("Note preview").font(.callout).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func paletteFooter(selected: Item?, fullSearch: Item?, mode: BrowseMode?, rootQuery: String) -> some View {
+        HStack(spacing: 8) {
+            if mode != nil {
+                Button { _ = endBrowse() } label: {
+                    Label("Back", systemImage: "chevron.left")
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.interactivePlain)
+                .help("Back to floating search (Esc or Shift-Tab)")
+                .accessibilityHint("Returns to floating search. Use Escape or Shift-Tab.")
+                .glassEffectCompat(interactive: true)
+            }
+            Spacer(minLength: 4)
+            if let selected {
+                HStack(spacing: 4) {
+                    if mode == nil, browseKind(for: selected, query: rootQuery) != nil {
+                        Button { _ = beginBrowse(selected) } label: {
+                            HStack(spacing: 5) {
+                                Text("Browse Results")
+                                shortcutKey("⇥")
+                            }
+                            .padding(.horizontal, 11).padding(.vertical, 8)
+                            .contentShape(.capsule)
+                        }
+                        .buttonStyle(.interactivePlain)
+                        .help("Browse results in this panel (Tab)")
+                        .accessibilityHint("Use Tab to browse results in this panel.")
+                    }
+                    if let fullSearch, selected.id != fullSearch.id {
+                        Button { activate(fullSearch, inNewTab: mode?.newTab ?? newTab) } label: {
+                            Text("Full Search").lineLimit(1)
+                                .padding(.horizontal, 11).padding(.vertical, 8)
+                                .contentShape(.capsule)
+                        }
+                        .buttonStyle(.interactivePlain)
+                        .help("Open full search")
+                    }
+                    Button { activate(selected, inNewTab: mode?.newTab ?? newTab) } label: {
+                        HStack(spacing: 6) {
+                            Text(actionTitle(selected)).lineLimit(1)
+                            Image(systemName: "return").font(.system(size: 13, weight: .regular))
+                                .frame(width: 23, height: 23)
+                                .background(.quaternary, in: .rect(cornerRadius: 5))
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 11).padding(.vertical, 8)
+                        .contentShape(.capsule)
+                    }
+                    .buttonStyle(.interactivePlain)
+
+                    if selected.hasActions { actionsButton(selected) }
+                }
+                .glassEffectCompat(interactive: true)
+            }
+        }
+        .font(.system(size: 14))
+        .padding(.horizontal, 10)
+        .frame(height: 58)
+    }
+
+    private func actionsButton(_ item: Item) -> some View {
+        Button { actionsShown.toggle() } label: {
+            HStack(spacing: 4) {
+                Text("Actions").lineLimit(1)
+                shortcutKey("⌘")
+                shortcutKey("K")
+            }
+            .padding(.horizontal, 11).padding(.vertical, 8)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.interactivePlain)
+        .help("Search result actions (⌘K)")
+        .popover(isPresented: $actionsShown, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) { resultActions(item) }
+                .controlSize(.large)
+                .padding(8)
+                .onExitCommand { actionsShown = false }
         }
     }
 
@@ -828,7 +1217,7 @@ struct CommandPalette: View {
 
     @ViewBuilder private func resultActions(_ item: Item) -> some View {
         if item.offersOpenMenu {
-            Button("Open", systemImage: "arrow.right") { activate(item, inNewTab: false) }
+            if !item.opensNewTab { Button("Open", systemImage: "arrow.right") { activate(item, inNewTab: false) } }
             Button("Open in New Tab", systemImage: "plus.square") { activate(item, inNewTab: true) }
         }
         if let source = item.sourceRestore {
@@ -839,15 +1228,19 @@ struct CommandPalette: View {
     }
 
     private func activate(_ item: Item, inNewTab: Bool) {
+        if let noteID = item.notePreview?.id {
+            guard let note = try? app.notes?.one(noteID), note.deletedAt == nil else {
+                unavailableNoteID = noteID
+                actionsShown = false
+                requestFocus()
+                return
+            }
+        }
         performNavigation { item.run(inNewTab) }
     }
 
     private func performNavigation(_ action: () -> Void) {
-        let sourceWorkspace = app.currentSessionId
         action()
-        if app.currentSessionId == sourceWorkspace {
-
-        }
         close()
     }
 }
