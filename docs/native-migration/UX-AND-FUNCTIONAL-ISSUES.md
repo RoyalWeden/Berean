@@ -520,3 +520,7 @@ November27 evening: Mac Presenter simplified to two bottom-right floating groups
 
 ## November27 — Workspace persistence and lifecycle
 Workspace pending-save lifecycle gap improved: retained Mac delegate flushes all tab types on Quit and cancels on failed commit; iPhone app-level background flush covers all tabs. Confirmed delayed-save/cold and failed-save/retry UI. Final editor-draft ordering and no-main-window error acceptance stay open. [Evidence](WORKSPACE-WRITER-2026-11-27.md).
+
+## November29 — Floating Search, rich Notes and alias verification
+
+615f1d58 aliases Baruch6/LetterJeremiah1 through native study flows; 3a76f569 adds nested results and rich Notes preview; 38d0b68f gives phone Compare readable headings; 7d180fac adds shown Back Esc/Full Search CmdReturn and native rapid-input ownership, plus coherent rich Notes styles; 7b832ce7 measures wrapped table cells. Actual Mac keyboard/open-intent/rich preview and editor checks passed; synthetic iPhone Go/Flip/Compare/long-name headers passed. Shared459tests/110suites and final owner all3build/signature/Dev-ID/no-cloud-group checks PASS. Physical phone, RTL/Dynamic Type/large-editor and broad gesture/performance acceptance remain open. See current HANDOFF and focused evidence; no production/identity/schema changes.

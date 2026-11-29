@@ -18,3 +18,9 @@ Implementation decisions (engineering, reversible):
 5. Existing rich editing/Table actions and parser remain. Collapsible sections, deeper rich-block parity and large/wide RTL-table interaction remain in CC14; do not claim them implemented from this styling pass.
 
 Validation pending: Mac+iPhone builds, actual heading/table/highlight/code Notes rendering, read-only palette preview and narrow/wide cell visibility. Shared parser/conformance suite459/110passed before these presentation-only edits; no new storage logic added. Verify actual source and UI; do not use the earlier3a76artifacts as proof of the pending style/shortcut/focus changes.
+
+## Actual verification at 7b832ce7
+
+All final owner Mac/Simulator/signed-device builds PASS, strict signatures and Dev identities PASS, no cloud/group entitlements, signing configuration unchanged. Mac actual synthetic note checked heading/body/bold/italic/highlight/quote/list/table/code. The initial long-cell pass exposed clipping after wrap; fixed by measuring each document cell at the same bounded width used to place it. Final screenshot shows the entire long sentence over three lines inside its border. Fenced code retains literal John3:16 without an automatic reference link. Native and preview body use the selected system/Notes font, with monospace confined to code.
+
+Mac footer Esc and CmdReturn visually shown and activated. Three immediate CmdK→typing→Tab trials preserved complete queries. CmdReturn opens full Texts search and full Notes search, while regular Return remains selected-result activation. Notes preview and main editor were both checked. iPhone Compare long headers verified on actual synthetic simulator at7d180fac; final7b shared layout builds on iOS but rich editor/RTL/Dynamic Type/wide-table interactions still need acceptance. This is a measured improvement, not a claim that every rich editor feature is complete.

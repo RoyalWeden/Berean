@@ -2289,3 +2289,12 @@ Remove content navigation title and redundant passive status circle; retain name
 
 ## November27 — Workspace persistence and lifecycle
 Workspace changes and active-tab selection now save together; failed saves retain pending state for retry. Mac saves across tab types on Quit and stays open on a failed save. iPhone saves every workspace before scene suspension. [Tests and runtime evidence](WORKSPACE-WRITER-2026-11-27.md).
+
+### 2026-11-28 / continued November29 — palette drill-in and passage aliases — INTEGRATING
+- Native Floating Search adds contextual Tab/visible footer Browse Results for Scripture, Strong’s verses and Notes. Scoped results keep anchored geometry; Notes has a half-width rich preview; Back/Escape/ShiftTab retain the original query and selection. No preview writes or tab mutation.
+- Baruch6/LetterJeremiah1 native read/navigation/Compare/annotation mapping retains all73stored verse numbers and existing note/tag/highlight/sync identities. Legacy parser and original APIs preserved. Root corrected automatic LJE-edition forcing and completed interrupted Compare integration.
+- Full459tests/110suitesPASS,27.208s. Integrated Mac build still active; new UI and owner artifacts not yet verified. Earlier6cc owner3buildsPASS and publishedCI46228326293SUCCESS; real prior Mac UI has since been verified, superseding the earlier unavailable-windows note. See focused reports/HANDOFF. No production writes, phone install, merge, reset or signing changes.
+
+## November29 — Floating Search, rich Notes and alias verification
+
+615f1d58 aliases Baruch6/LetterJeremiah1 through native study flows; 3a76f569 adds nested results and rich Notes preview; 38d0b68f gives phone Compare readable headings; 7d180fac adds shown Back Esc/Full Search CmdReturn and native rapid-input ownership, plus coherent rich Notes styles; 7b832ce7 measures wrapped table cells. Actual Mac keyboard/open-intent/rich preview and editor checks passed; synthetic iPhone Go/Flip/Compare/long-name headers passed. Shared459tests/110suites and final owner all3build/signature/Dev-ID/no-cloud-group checks PASS. Physical phone, RTL/Dynamic Type/large-editor and broad gesture/performance acceptance remain open. See current HANDOFF and focused evidence; no production/identity/schema changes.

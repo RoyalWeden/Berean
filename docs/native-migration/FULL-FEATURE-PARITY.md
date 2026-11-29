@@ -1431,3 +1431,11 @@ Sourcebab93109 composes separately stored LXX headings+openingbody without conca
 
 ## November27 — Workspace persistence and lifecycle
 Window parity DX05 remains partial: canonical shared workspace writer is now integrated, but peer/standalone scenes and independent navigation/editor/Presenter source ownership are not implemented. App-wide Mac Quit/iPhone background workspace saves now exist; Mac failed-save Quit/retry was tested. This does not close final note-draft ordering, all windows closed error UI, or generic tab splits. [Evidence](WORKSPACE-WRITER-2026-11-27.md).
+
+## November28 / continued November29 — nested Floating Search and passage identity
+
+Mac contextual Tab/result browsing and rich Notes split preview are implemented, with original Go/CmdL/new-tab intent retained. Shared alias mapping now treats Baruch6 and LetterJeremiah1 as the same73verses across native reads, typed/linked opens, edition availability/Compare, Notes/citations, tags and same-edition highlights. Legacy parser, corpus rows, bookmark IDs and sync keys remain unchanged. Shared459tests/110suitesPASS (final27.271s); integrated builds and actual new UI acceptance pending. This is implementation progress, not completed cross-platform feature parity. See focused reports and HANDOFF.
+
+## November29 — Floating Search, rich Notes and alias verification
+
+615f1d58 aliases Baruch6/LetterJeremiah1 through native study flows; 3a76f569 adds nested results and rich Notes preview; 38d0b68f gives phone Compare readable headings; 7d180fac adds shown Back Esc/Full Search CmdReturn and native rapid-input ownership, plus coherent rich Notes styles; 7b832ce7 measures wrapped table cells. Actual Mac keyboard/open-intent/rich preview and editor checks passed; synthetic iPhone Go/Flip/Compare/long-name headers passed. Shared459tests/110suites and final owner all3build/signature/Dev-ID/no-cloud-group checks PASS. Physical phone, RTL/Dynamic Type/large-editor and broad gesture/performance acceptance remain open. See current HANDOFF and focused evidence; no production/identity/schema changes.
