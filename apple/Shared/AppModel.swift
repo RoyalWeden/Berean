@@ -1812,7 +1812,7 @@ final class AppModel {
         case .lexicon: keys = ["strongsNum", "searchQuery", "searchLang"]
         case .search:
             keys = ["query", "scopeTexts", "bookIds", "wordMode", "testament",
-                    "tagFilter", "tagFilterAll", "nativeSearchFocusText"]
+                    "tagFilter", "tagFilterAll", "nativeSearchFocusText", "nativeSearchChapter"]
         default: keys = []
         }
         let base = keys.map { k in t.state[k].flatMap { $0 == .null ? nil : JSON.stringify($0).string } ?? "-" }.joined(separator: "|")
@@ -1901,6 +1901,7 @@ final class AppModel {
         return state["scopeTexts"]?.arrayValue == requested["scopeTexts"]?.arrayValue
             && (state["bookIds"]?.arrayValue ?? []) == (requested["bookIds"]?.arrayValue ?? [])
             && state["nativeSearchFocusText"]?.stringValue == nil
+            && (state["nativeSearchChapter"] == nil || state["nativeSearchChapter"] == .null)
             && (state["wordMode"]?.stringValue?.string ?? "all") == "all"
             && (state["testament"]?.stringValue?.string ?? "all") == "all"
             && tagIDs.isEmpty
@@ -1940,7 +1941,7 @@ final class AppModel {
         if preferActiveTab {
             // The palette describes a fresh search across the requested texts.
             // Explicit current-tab navigation can replace a filtered search too.
-            for key in ["bookIds", "wordMode", "testament", "tagFilter", "tagFilterAll"] {
+            for key in ["bookIds", "wordMode", "testament", "tagFilter", "tagFilterAll", "nativeSearchChapter"] {
                 o[key] = .null
             }
         }
@@ -1963,7 +1964,7 @@ final class AppModel {
 
     private static let searchHistoryStateKeys = [
         "scopeTexts", "bookIds", "wordMode", "testament",
-        "tagFilter", "tagFilterAll", "sort", "grouping",
+        "tagFilter", "tagFilterAll", "nativeSearchChapter", "sort", "grouping",
     ]
 
     private var historySearchOptions: [String: String] {

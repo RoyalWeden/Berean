@@ -67,7 +67,7 @@ public enum ScriptureSearch {
 
     public static func run(_ query: String, in targets: [String], mode: WordMode, bookIds: [String]? = nil,
                            testament: String? = nil, replacer: Bool = true, rules: [WordReplacerRule] = WordReplacer.defaultRules, bible: BibleService,
-                           lexicon: LexiconService? = nil, matching passageFilter: PassageFilter? = nil) async -> ScriptureSearchResult {
+                           lexicon: LexiconService? = nil, chapterScope: ScriptureChapterScope? = nil, matching passageFilter: PassageFilter? = nil) async -> ScriptureSearchResult {
         let trimmed = JSText.trim(query)
         guard trimmed.utf16.count >= 2 else { return ScriptureSearchResult(hits: [], truncatedTexts: []) }
         let variants = replacer ? WordReplacer.searchVariants(trimmed, rules: rules) : [trimmed]
@@ -75,6 +75,7 @@ public enum ScriptureSearch {
         let requestedBooks = Set(bookIds ?? [])
         var testamentBooks: [String: Set<String>] = [:]
         for textId in targets {
+            if let chapterScope, chapterScope.textId != textId { continue }
             var scopedBooks = bookIds
             if let testament {
                 let books = await bible.getBooks(textId).filter {
@@ -84,9 +85,13 @@ public enum ScriptureSearch {
                 guard !books.isEmpty else { continue }
                 scopedBooks = books
             }
+            if let chapterScope {
+                guard (scopedBooks?.isEmpty ?? true) || scopedBooks!.contains(chapterScope.bookId) else { continue }
+                scopedBooks = [chapterScope.bookId]
+            }
             for variant in variants {
                 if Task.isCancelled { return ScriptureSearchResult(hits: [], truncatedTexts: []) }
-                let batch = await bible.searchTextBatch(variant, textId: textId, mode: mode, bookIds: scopedBooks, matching: passageFilter)
+                let batch = await bible.searchTextBatch(variant, textId: textId, mode: mode, bookIds: scopedBooks, chapter: chapterScope?.chapter, matching: passageFilter)
                 if batch.reachedLimit { truncated.insert(textId) }
                 for r in batch.rows {
                     let key = "\(textId)|\(r.bookId)|\(r.chapter)|\(r.verseNum)"
@@ -104,6 +109,7 @@ public enum ScriptureSearch {
             let scope = bookIds.flatMap { $0.isEmpty ? nil : Set($0) }
             for h in found where bridgeTargets.contains(h.textId) && (scope?.contains(h.bookId) ?? true)
                 && (testament == nil || testamentBooks[h.textId]?.contains(h.bookId) == true)
+                && (chapterScope?.contains(textId: h.textId, bookId: h.bookId, chapter: h.chapter) ?? true)
                 && (passageFilter?(h.bookId, h.chapter, h.verseNum) ?? true) {
                 let key = "\(h.textId)|\(h.bookId)|\(h.chapter)|\(h.verseNum)"
                 if let index = hitIndices[key] {
@@ -127,7 +133,13 @@ public enum ScriptureSearch {
 
     /// "G5485", "H7225 H430", "G5485 jacob" → the verses carrying every number (and containing every word)
     /// — `runStrongsSearch` / `searchMultiStrongs`. nil when the query has no Strong's number.
-    public static func strongs(_ query: String, lexicon: LexiconService) async -> [ScriptureHit]? {
+    public static func strongs(_ query: String, lexicon: LexiconService, chapterScope: ScriptureChapterScope? = nil) async -> [ScriptureHit]? {
+        let found = await unscopedStrongs(query, lexicon: lexicon)
+        guard let chapterScope else { return found }
+        return found?.filter { chapterScope.contains(textId: $0.textId, bookId: $0.bookId, chapter: $0.chapter) }
+    }
+
+    private static func unscopedStrongs(_ query: String, lexicon: LexiconService) async -> [ScriptureHit]? {
         if let number = StrongsId.normalize(query) {
             return await occurrences([number], words: [], requireAll: true, lexicon: lexicon)
         }

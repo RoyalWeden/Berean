@@ -36,7 +36,11 @@ public enum SearchViewports {
     }
 
     public static func configuration(in state: JSObject) -> String {
-        fingerprint(.array(configurationFields.map { state[$0] ?? .null }))
+        var fields = configurationFields.map { state[$0] ?? .null }
+        // Preserve every existing unscoped visit's fingerprint. Only chapter-scoped
+        // searches add the new local option to the configuration.
+        if let chapter = state["nativeSearchChapter"], chapter != .null { fields.append(chapter) }
+        return fingerprint(.array(fields))
     }
 
     public static func record(in state: JSObject) -> JSObject? {
@@ -134,7 +138,7 @@ public enum SearchOptionsStore {
     static let version = 1
     /// The option fields that drive requests, configuration fingerprints, history and UI.
     public static let keys = ["scopeTexts", "wordMode", "testament", "bookIds", "tagFilter", "tagFilterAll",
-                              "nativeSearchFocusText", "sort", "grouping"]
+                              "nativeSearchFocusText", "nativeSearchChapter", "sort", "grouping"]
 
     /// The saved option values, when a valid versioned record exists.
     public static func saved(in state: JSObject) -> JSObject? {
