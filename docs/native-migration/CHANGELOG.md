@@ -2310,3 +2310,12 @@ fd4f1eb2 compiles canonical translation-independent membership, preventing BAR6/
 ### November29 — Rich expanded previews, independent block links and owner UI refinements
 
 07331 links verified Scripture headers/dictionary IDs independently;130e matches utility targets and15pticons at unchanged height;0c02 adds responsive3phone/2Macbookgrids;2dc3 adds canonical verified cards/snapshot guards to expanded Notes plus palette footer hover;bdc3 includes default edition context. Actual phone peek crashed due missing context-menu environment; ef1c fixes dependency injection and repeat long-press/Open passes.481sharedtests/117suites and all3ownerbuilds/signatures PASS. Mac cards/settings/history/footer/grid and phone grid/block action/peek verified; wider acceptance remains CC15/16/17. Only owned QA fixtures touched; original Hi hash retained, settings restored, no physical install/merge.
+
+## November29 — Live note actions and Compare build compatibility
+
+- Validate cached iPhone note actions against current link runs at offer/invocation; retain deferred style work during composed input.
+- Split phone Compare view expressions to address hosted older-compiler inference timeout; behavior retained and local UI accepted, hosted proof pending.
+- Shared484tests pass; all3 final local builds/signatures pass. Actual filtering/MRU/cold-launch/groupedselection and Mac rich formatting/table Undo/print-preview acceptance recorded. Stale accessibility names, physical/large-type/IME cases explicitly remain open.
+
+- Follow-up a904f054: ControlCmdS now targets the focused Mac study sidebar; two-window and Presenter/Messages guards accepted. Broader DX05 remains open.
+- Follow-up647d9dc8: explicitly typed Compare study-refresh helpers address a second older-compiler inference failure; all3local builds/signatures and finalphone Compare accepted, hosted proof pending.

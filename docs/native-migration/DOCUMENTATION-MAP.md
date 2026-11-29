@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+- [Focused Mac sidebar shortcut](FOCUSED-SIDEBAR-2026-11-29.md): actual two-window reproduction/fix, Presenter/Messages command guards and wider DX05 boundary.
+
 Newest: [Rich reference previews, independent block links and utility/footer/grid refinements](NOTES-REFERENCE-PREVIEWS-2026-11-29.md), including481tests, final ef builds, actual Mac+iPhone checks, caught/fixed peek crash and remaining CC15/16/17. Begin HANDOFF/CURRENT.
 
 Newest follow-up: [Tagged Search and quoted Scripture aliases](STUDY-ALIAS-FOLLOWUP-2026-11-29.md), including473tests, final877 owner builds, actual Mac+iPhone checks, mobile QA isolation correction and concrete remaining rich-preview/header tasks.

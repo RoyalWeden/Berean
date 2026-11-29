@@ -207,3 +207,17 @@ Use dedicated synthetic E666 and owned Alias note; no production/owner library. 
 ### CC17 — shared book-grid acceptance (ready for Claude, not dispatched)
 
 Owner requested3columns iPhone if readable,2Mac.0c02 uses actual width+ScaledMetric104min with2/1fallback and46pt wrapping tiles; actual LXX/KJVA Reader phone3andMac2checked. Verify Compare column picker and Search Scope Books/Chapter book stage at standard/narrow/accessibility sizes, Recognitions/Hermas, long names, touch/VoiceOver, selection/history and no emptyLXXNT. Preserve existing short labels and desktop browser structure. Do not introduce tiny text or truncate full accessible names. Actual code in PassagePicker/ScriptureSearchView; no schema/corpus/navigation changes needed.
+
+### CC16 follow-up — storage/action diagnosis supersedes speculative restyling
+
+November29 source1e42309c proves `updateUIView` receives both toggle changes with marked=false and storage links change6→2→1→4 correctly. UIKit/DeviceHub's exposed action list stays cached; layoutChanged(nil) did not fix it and was removed. Do not add a full attributedText reassignment, recreate editor identity, or repeatedly announce VoiceOver layout changes as a guessed workaround: protect selection/Undo/focus. Current guard prevents stale action navigation at creation and invocation, accepted actual staleJohn3:17(no navigation) vs validH7225(correctLexicon). Deferred style updates now remain pending across marked input. Shared484tests pass. Remaining: genuine VoiceOver/direct-touch matrix and composed-input settings/font changes; cached labels still open. Count-only gated DEBUG Simulator diagnostics: launch dedicatedE666 with --qa-note-style-trace and read current container's Library/Application Support/BereanNative/note-style-trace.txt. Re-resolve container after installs. No note content is logged. Restore refsON/blockOFF, leave syntheticHome/CaptureKeyboardOFF and retain originalHi hash.
+
+### DX05 narrow completed slice — focused sidebar command
+
+Source a904f054 fixes verified ControlCommandS broadcast with focused scene sidebar binding. Actual two distinct study windows, collapse/restore independently and disabled Presenter/Messages command accepted. See FOCUSED-SIDEBAR-2026-11-29.md. Do not reimplement global counter. Wider active-tab/pane ownership still requires design/verification; this small fix is not whole DX05 completion.
+
+### November29 acceptance deltas — do not redo completed matrix cells
+
+- CC13: actual owner1e iPhone H7225→KJVA/Genesis filters49→3, switching away/back and cold launch retain query/filter/3results. Same-hit opening twice makesfreshreaders; closingactive returnsMRUfilteredSearch. Still test invalid/saved chapter scopes, source-history scroll and Chapter grid.
+- CC15: actual ownerb299 Mac Bold and table AddRowBelow undo exactly; all3QA note content hashes match baseline after quit. Cell selection exposes row/column controls; CmdP native one-page preview visibly retains headings/highlight/list/table/code, canceled without output. Still mobileUndo/history, RTL/wide-table/fullprint matrix.
+- CC17: actual ownerb299 phone Compare picker threecolumns/longLXXnames accepted in addition to Reader; SearchScope Books threecolumns accepted at1e. Compare body-text tap selects72with73inoneLXX-only dashedgroup. Large-type runtime still unverified: UI slider writes did not change original50%/accessibilityOFF; coordinate clicks noWindowsAvailable. Leave settings unchanged, never bypass UI control policy. Main/Compare/Notes/SearchScope source wiring reviewed.

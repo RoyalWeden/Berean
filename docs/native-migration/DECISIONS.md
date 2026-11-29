@@ -858,3 +858,11 @@ Presenter follow is ephemeral source-scoped viewport sampling, independent of id
 ### November29 — Expanded reference cards and owner utility/grid refinements
 
 Engineering decisions within owner scope: expanded Notes surfaces opt into cancellable, exact-context canonical proof; no corpus work per tiny list/tab thumbnail. Dictionary cards are structural presentation, not semantic validation. Independent verified block headers preserve ordinary detection settings and explicit/literal source semantics. Context-menu hosts receive explicit AppModel after reproduced/fixed synthetic crash. Owner-requested footer hover uses same capsules without height changes; sidebar utility glyph15 inside existing32targets; phone book3scaled-width columns with2/1fallback, Mac2. Actual phone long names and desktop layout checked. No storage/corpus/IDs/sync/signing changes. Revisit after CC15/16/17 acceptance.
+
+## November29 — Cached iPhone text actions must validate live storage
+
+UIKit can retain text-item actions after attribute-only settings changes. Read current link ownership over the complete original UTF16 range when offering and invoking; reject removed/replaced/invalid runs. Do not navigate from a stale captured URL. Preserve composed input by retaining pending style work until safe instead of consuming its change before an IME guard. Debug diagnostics are opt-in Simulator-only counts/settings, never note content. An unsuccessful layoutChanged workaround was removed rather than shipped as a claimed fix. Stale accessibility labels still require VoiceOver investigation.
+
+## November29 — Window-local sidebar commands
+
+Sidebar visibility belongs to MacRootView, so its menu shortcut must use that focused scene's binding. A shared AppModel increment broadcast incorrectly toggled peer windows. Keep scoped commands disabled in Presenter/Messages and preserve the sidebar/back/forward toolbar position. Wider pane/tab architecture remains separate DX05 work.
