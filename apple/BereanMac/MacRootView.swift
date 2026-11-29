@@ -86,7 +86,7 @@ struct MacRootView: View {
                 .transition(.identity)
             }
         }
-        .onChange(of: app.sidebarToggleRequest) { withAnimation { columns = columns == .detailOnly ? .all : .detailOnly } }
+        .focusedSceneValue(\.studySidebarVisibility, $columns)
         .onChange(of: app.chatWindowRequest) { openWindow(id: "chat") }
         .sheet(isPresented: Binding(get: { app.gettingStartedShown }, set: { app.gettingStartedShown = $0 })) {
             GettingStartedChecklist().environment(app)

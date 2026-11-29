@@ -264,8 +264,6 @@ final class AppModel {
         if mountsField { beginPaletteKeyboardCapture() }
     }
     #endif
-    /// Bumped by View ▸ Toggle Sidebar (the window's split view observes it).
-    var sidebarToggleRequest = 0
     /// Every book of every text (passage navigator search, reference resolution).
     var bookCatalog: [CatalogBook] = []
     var explicitKJVBooks: [BookRow]?

@@ -7,6 +7,7 @@ struct BereanMacApp: App {
     @State private var app = AppModel()
     @NSApplicationDelegateAdaptor(BereanApplicationLifecycle.self) private var lifecycle
     @FocusedValue(\.bereanStudyWindow) private var isStudyWindow
+    @FocusedValue(\.studySidebarVisibility) private var sidebarVisibility
     @FocusedValue(\.printFocusedNote) private var printFocusedNote
     /// Set while the Presenter window is key: ⌘= / ⌘- / ⌘0 then size the audience text.
     @FocusedValue(\.presenterZoom) private var presenterZoom
@@ -144,7 +145,14 @@ struct BereanMacApp: App {
                         .disabled(app.fontSize == ScriptureTextSize.standard)
                     }
                     Divider()
-                    Button("Toggle Sidebar") { app.sidebarToggleRequest += 1 }.keyboardShortcut("s", modifiers: [.command, .control])
+                    Button("Toggle Sidebar") {
+                        guard isStudyWindow == true, let sidebarVisibility else { return }
+                        withAnimation {
+                            sidebarVisibility.wrappedValue = sidebarVisibility.wrappedValue == .detailOnly ? .all : .detailOnly
+                        }
+                    }
+                    .keyboardShortcut("s", modifiers: [.command, .control])
+                    .disabled(sidebarVisibility == nil)
                     Toggle("Compare Texts", isOn: Binding(get: { app.activeReaderState?.compareMode ?? false },
                                                          set: { app.setReaderCompareMode($0) }))
                         .keyboardShortcut("c", modifiers: [.command, .option])
@@ -199,10 +207,16 @@ final class BereanApplicationLifecycle: NSObject, NSApplicationDelegate {
 }
 
 private struct StudyWindowFocusKey: FocusedValueKey { typealias Value = Bool }
+private struct StudySidebarVisibilityKey: FocusedValueKey { typealias Value = Binding<NavigationSplitViewVisibility> }
 extension FocusedValues {
     var bereanStudyWindow: Bool? {
         get { self[StudyWindowFocusKey.self] }
         set { self[StudyWindowFocusKey.self] = newValue }
+    }
+
+    var studySidebarVisibility: Binding<NavigationSplitViewVisibility>? {
+        get { self[StudySidebarVisibilityKey.self] }
+        set { self[StudySidebarVisibilityKey.self] = newValue }
     }
 }
 
