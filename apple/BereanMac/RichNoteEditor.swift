@@ -213,7 +213,7 @@ struct RichNoteEditor: NSViewRepresentable {
             let text = tv.string
             let size = parent.fontSize
             let body = ScriptureFont.nativeFont(parent.fontFamily, size: size)
-            let para = NSMutableParagraphStyle(); para.lineSpacing = 3; para.paragraphSpacing = 6
+            let para = NSMutableParagraphStyle(); para.lineSpacing = NoteTypography.lineSpacing(size); para.paragraphSpacing = NoteTypography.paragraphSpacing(size)
             storage.beginEditing()
             let all = NSRange(location: 0, length: storage.length)
             storage.setAttributes([.font: body, .foregroundColor: NSColor.labelColor, .paragraphStyle: para], range: all)
@@ -238,9 +238,10 @@ struct RichNoteEditor: NSViewRepresentable {
                     storage.addAttributes([.link: URL(string: "berean-note:" + (target.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? target))!,
                                            .foregroundColor: NSColor.linkColor], range: r)
                 case .heading(let level):
-                    let scale: [CGFloat] = [1.75, 1.45, 1.25, 1.12, 1.05, 1.0]
-                    let hp = NSMutableParagraphStyle(); hp.paragraphSpacingBefore = level <= 2 ? 10 : 6; hp.paragraphSpacing = 4
-                    storage.addAttributes([.font: ScriptureFont.nativeFont(parent.fontFamily, size: size * scale[min(level, 6) - 1], weight: level <= 2 ? .bold : .semibold), .paragraphStyle: hp], range: r)
+                    let hp = para.mutableCopy() as! NSMutableParagraphStyle
+                    hp.paragraphSpacingBefore = NoteTypography.headingSpacing(size, level: level)
+                    hp.paragraphSpacing = max(4, size * 0.3)
+                    storage.addAttributes([.font: ScriptureFont.nativeFont(parent.fontFamily, size: size * NoteTypography.headingScale(level), weight: .semibold), .paragraphStyle: hp], range: r)
                 case .quote:
                     let qp = NSMutableParagraphStyle(); qp.headIndent = 18; qp.firstLineHeadIndent = 18; qp.paragraphSpacing = 4
                     storage.addAttributes([.paragraphStyle: qp, .foregroundColor: NSColor.secondaryLabelColor], range: r)
@@ -275,12 +276,19 @@ struct RichNoteEditor: NSViewRepresentable {
             }
             // Image sources (base64) are blanked for the reference scanners: same ranges, no per-keystroke scan.
             let scanText = NoteImages.maskingSources(text)
+            let codeRanges = spans.compactMap { span -> NSRange? in
+                switch span.kind {
+                case .code, .codeBlock: return span.range
+                default: return nil
+                }
+            }
             // Scripture references written as plain text link to the passage (original note auto-linking; same
             // berean-note: route the editor already resolves as a passage first).
             if parent.detectVerseReferences {
                 for ref in NoteVerseRefs.linkSpans(content: scanText, hermas: parent.hermasEdition) where NSMaxRange(ref.range) <= storage.length {
                     // Explicit Markdown links own their label even when it reads like a verse.
-                    guard !explicitLinks.intersects(integersIn: ref.range.location..<NSMaxRange(ref.range)) else { continue }
+                    guard !explicitLinks.intersects(integersIn: ref.range.location..<NSMaxRange(ref.range)),
+                          !codeRanges.contains(where: { NSIntersectionRange($0, ref.range).length > 0 }) else { continue }
                     guard let url = URL(string: "berean-note:" + (ref.reference.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ref.reference)) else { continue }
                     storage.addAttributes([.link: url, .foregroundColor: NSColor.linkColor], range: ref.range)
                 }

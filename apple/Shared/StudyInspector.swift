@@ -278,6 +278,7 @@ private struct PaletteQueryField: NSViewRepresentable {
     let browseID: UUID?
     let placeholder: String
     let submit: (Bool) -> Void
+    let fullSearch: () -> Bool
     let move: (Int) -> Void
     let browse: () -> Bool
     let back: () -> Bool
@@ -337,14 +338,14 @@ private struct PaletteQueryField: NSViewRepresentable {
         func updateText(_ field: Field) {
             let editor = field.currentEditor() as? NSTextView
             let changedLevel = browseID != parent.browseID
+            // SwiftUI may update with an earlier value while AppKit is replaying
+            // keystrokes. At the same level the field editor already owns those edits.
+            guard changedLevel || editor == nil else { return }
             if changedLevel, parent.browseID != nil { rootTextSelection = editor?.selectedRange() }
-            if field.stringValue != parent.text { field.stringValue = parent.text }
-            if changedLevel, let editor, editor.string != parent.text { editor.string = parent.text }
-            if changedLevel, parent.browseID == nil, let editor, let selection = rootTextSelection {
-                let length = (editor.string as NSString).length
-                let location = min(selection.location, length)
-                editor.setSelectedRange(NSRange(location: location, length: min(selection.length, length - location)))
-                rootTextSelection = nil
+            if let editor {
+                if editor.string != parent.text { editor.string = parent.text }
+            } else if field.stringValue != parent.text {
+                field.stringValue = parent.text
             }
             browseID = parent.browseID
         }
@@ -375,9 +376,16 @@ private struct PaletteQueryField: NSViewRepresentable {
         }
 
         private func applySelection(_ field: NSTextField) {
-            guard let request = parent.selectionRequest, selectedRequest != request,
-                  let editor = field.currentEditor() as? NSTextView else { return }
-            editor.setSelectedRange(NSRange(location: 0, length: (field.stringValue as NSString).length))
+            guard let editor = field.currentEditor() as? NSTextView else { return }
+            let length = (editor.string as NSString).length
+            if parent.browseID == nil, let selection = rootTextSelection {
+                let location = min(selection.location, length)
+                editor.setSelectedRange(NSRange(location: location, length: min(selection.length, length - location)))
+                rootTextSelection = nil
+                return
+            }
+            guard let request = parent.selectionRequest, selectedRequest != request else { return }
+            editor.setSelectedRange(NSRange(location: 0, length: length))
             selectedRequest = request
         }
 
@@ -389,9 +397,13 @@ private struct PaletteQueryField: NSViewRepresentable {
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
+            publishText(field.currentEditor()?.string ?? field.stringValue)
+        }
+
+        private func publishText(_ value: String) {
             // Never apply a delayed initial selection over real user input.
             selectedRequest = parent.selectionRequest
-            parent.text = field.stringValue
+            if parent.text != value { parent.text = value }
         }
 
         func controlTextDidEndEditing(_ notification: Notification) {
@@ -407,9 +419,18 @@ private struct PaletteQueryField: NSViewRepresentable {
             switch command {
             case #selector(NSResponder.moveDown(_:)): parent.move(1)
             case #selector(NSResponder.moveUp(_:)): parent.move(-1)
-            case #selector(NSResponder.insertNewline(_:)):
-                parent.submit(NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
-            case #selector(NSResponder.insertTab(_:)): return parent.browse()
+            case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+                let modifiers = NSApp.currentEvent?.modifierFlags.intersection([.command, .shift, .control, .option]) ?? []
+                if modifiers == .command {
+                    publishText(textView.string)
+                    return parent.fullSearch()
+                }
+                guard command == #selector(NSResponder.insertNewline(_:)), !modifiers.contains(.command) else { return false }
+                publishText(textView.string)
+                parent.submit(modifiers.contains(.shift))
+            case #selector(NSResponder.insertTab(_:)):
+                publishText(textView.string)
+                return parent.browse()
             case #selector(NSResponder.insertBacktab(_:)): return parent.back()
             case #selector(NSResponder.cancelOperation(_:)): parent.cancel()
             default: return false
@@ -890,6 +911,12 @@ struct CommandPalette: View {
         }
     }
 
+    private func openFullSearch() -> Bool {
+        guard let mode = browseMode, !actionsShown else { return false }
+        if let item = fullSearchItem(mode, request: browseRequest) { activate(item, inNewTab: mode.newTab) }
+        return true
+    }
+
     private func moveSelection(_ delta: Int, in list: [Item], query: String, browsing: Bool, proxy: ScrollViewProxy) {
         guard query == (browsing ? browseRequest?.query : trimmed) else { return }
         guard let current = browsing ? selectedBrowseIndex(in: list) : selectedIndex(in: list, query: query) else { return }
@@ -930,6 +957,7 @@ struct CommandPalette: View {
                                       placeholder: mode.map { "Search \($0.kind.rawValue)" }
                                           ?? (newTab ? "New tab: passage, Strong's number, note or words" : "Passage, Strong's number, note or words"),
                                       submit: submit,
+                                      fullSearch: openFullSearch,
                                       move: { moveSelection($0, in: list, query: query, browsing: mode != nil, proxy: proxy) },
                                       browse: {
                                           guard browseMode == nil, let item = selectedRootItem() else { return false }
@@ -1112,7 +1140,7 @@ struct CommandPalette: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(NotesHomeView.dateLabel(note.updatedAt)).font(.caption).foregroundStyle(.secondary)
                     if !note.content.isEmpty {
-                        MarkdownText(Self.boundedNoteSource(note), maxBlocks: 32, interactive: false)
+                        MarkdownText(Self.boundedNoteSource(note), maxBlocks: 32, interactive: false, presentation: .document)
                             .environment(\.openURL, OpenURLAction { _ in .discarded })
                     }
                 }
@@ -1131,9 +1159,12 @@ struct CommandPalette: View {
         HStack(spacing: 8) {
             if mode != nil {
                 Button { _ = endBrowse() } label: {
-                    Label("Back", systemImage: "chevron.left")
-                        .padding(.horizontal, 10).padding(.vertical, 8)
-                        .contentShape(.capsule)
+                    HStack(spacing: 5) {
+                        Label("Back", systemImage: "chevron.left")
+                        shortcutKey("Esc", width: 33)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .contentShape(.capsule)
                 }
                 .buttonStyle(.interactivePlain)
                 .help("Back to floating search (Esc or Shift-Tab)")
@@ -1156,27 +1187,32 @@ struct CommandPalette: View {
                         .help("Browse results in this panel (Tab)")
                         .accessibilityHint("Use Tab to browse results in this panel.")
                     }
-                    if let fullSearch, selected.id != fullSearch.id {
-                        Button { activate(fullSearch, inNewTab: mode?.newTab ?? newTab) } label: {
-                            Text("Full Search").lineLimit(1)
-                                .padding(.horizontal, 11).padding(.vertical, 8)
-                                .contentShape(.capsule)
+                    if let fullSearch {
+                        Button { _ = openFullSearch() } label: {
+                            HStack(spacing: 4) {
+                                Text("Full Search").lineLimit(1)
+                                shortcutKey("⌘")
+                                returnKey
+                            }
+                            .padding(.horizontal, 11).padding(.vertical, 8)
+                            .contentShape(.capsule)
                         }
                         .buttonStyle(.interactivePlain)
-                        .help("Open full search")
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .help("\(actionTitle(fullSearch)) (⌘Return)")
+                        .accessibilityHint("Use Command-Return to open the full search.")
                     }
-                    Button { activate(selected, inNewTab: mode?.newTab ?? newTab) } label: {
-                        HStack(spacing: 6) {
-                            Text(actionTitle(selected)).lineLimit(1)
-                            Image(systemName: "return").font(.system(size: 13, weight: .regular))
-                                .frame(width: 23, height: 23)
-                                .background(.quaternary, in: .rect(cornerRadius: 5))
-                                .accessibilityHidden(true)
+                    if selected.id != fullSearch?.id {
+                        Button { activate(selected, inNewTab: mode?.newTab ?? newTab) } label: {
+                            HStack(spacing: 6) {
+                                Text(actionTitle(selected)).lineLimit(1)
+                                returnKey
+                            }
+                            .padding(.horizontal, 11).padding(.vertical, 8)
+                            .contentShape(.capsule)
                         }
-                        .padding(.horizontal, 11).padding(.vertical, 8)
-                        .contentShape(.capsule)
+                        .buttonStyle(.interactivePlain)
                     }
-                    .buttonStyle(.interactivePlain)
 
                     if selected.hasActions { actionsButton(selected) }
                 }
@@ -1208,9 +1244,16 @@ struct CommandPalette: View {
         }
     }
 
-    private func shortcutKey(_ label: String) -> some View {
-        Text(label).font(.system(size: 14, weight: .regular))
+    private var returnKey: some View {
+        Image(systemName: "return").font(.system(size: 13, weight: .regular))
             .frame(width: 23, height: 23)
+            .background(.quaternary, in: .rect(cornerRadius: 5))
+            .accessibilityHidden(true)
+    }
+
+    private func shortcutKey(_ label: String, width: CGFloat = 23) -> some View {
+        Text(label).font(.system(size: 14, weight: .regular))
+            .frame(width: width, height: 23)
             .background(.quaternary, in: .rect(cornerRadius: 5))
             .accessibilityHidden(true)
     }

@@ -1853,33 +1853,50 @@ struct NoteDetailView: View {
 }
 
 /// Block-level Markdown for reading notes (headings, quotes, lists, rules, code) with inline Markdown.
+/// Content density is independent of whether links may be opened. A read-only
+/// document preview should keep headings and multiline tables, just like the note.
+enum NotePreviewPresentation { case compact, document }
+
+enum NoteTypography {
+    static func headingScale(_ level: Int) -> CGFloat { [1.65, 1.35, 1.18, 1.1, 1.05, 1][min(max(level, 1), 6) - 1] }
+    static func lineSpacing(_ size: CGFloat) -> CGFloat { max(2, size * 0.18) }
+    static func paragraphSpacing(_ size: CGFloat) -> CGFloat { max(6, size * 0.45) }
+    static func headingSpacing(_ size: CGFloat, level: Int) -> CGFloat { size * (level <= 2 ? 0.8 : 0.5) }
+}
+
 struct MarkdownText: View {
     let source: String
     let expands: Bool
     let maxBlocks: Int?
     let interactive: Bool
-    init(_ s: String, expands: Bool = true, maxBlocks: Int? = nil, interactive: Bool = true) {
+    let presentation: NotePreviewPresentation
+    private var compact: Bool { presentation == .compact }
+    init(_ s: String, expands: Bool = true, maxBlocks: Int? = nil, interactive: Bool = true,
+         presentation: NotePreviewPresentation? = nil) {
         source = s
         self.expands = expands
         self.maxBlocks = maxBlocks
         self.interactive = interactive
+        self.presentation = presentation ?? (interactive ? .document : .compact)
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: interactive ? 8 : 4) {
+        VStack(alignment: .leading, spacing: compact ? 4 : 10) {
             ForEach(Array(NotePreviewBlock.parse(source, limit: maxBlocks).enumerated()), id: \.offset) { _, previewBlock in
                 switch previewBlock {
                 case .line(let line): block(line)
                 case .code(let lines):
                     Text(verbatim: lines.joined(separator: "\n"))
-                        .font(.body.monospaced())
-                        .padding(10)
+                        .fontDesign(.monospaced)
+                        .padding(compact ? 8 : 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.quaternary, in: .rect(cornerRadius: 6))
+                        .background(Color.secondary.opacity(0.07), in: .rect(cornerRadius: 8))
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary) }
                 case .table(let table): tableView(table)
                 case .callout(let kind, let title, let body): calloutView(kind, title: title, body: body)
                 }
             }
         }
+        .lineSpacing(compact ? 0 : 2)
         .frame(maxWidth: expands ? .infinity : nil, alignment: .leading)
     }
     private func calloutView(_ kind: NoteCalloutKind, title: String, body: String) -> some View {
@@ -1892,7 +1909,7 @@ struct MarkdownText: View {
                 if !title.isEmpty { inline(title, semibold: true) }
             }
             .accessibilityAddTraits(interactive ? .isHeader : [])
-            if !body.isEmpty { MarkdownText(body, maxBlocks: maxBlocks, interactive: interactive) }
+            if !body.isEmpty { MarkdownText(body, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1901,8 +1918,12 @@ struct MarkdownText: View {
     }
 
     @ViewBuilder private func tableView(_ table: NotePreviewTable) -> some View {
-        if interactive {
-            ScrollView(.horizontal) { tableGrid(table) }
+        if !compact {
+            ScrollView(.horizontal) {
+                tableGrid(table).fixedSize(horizontal: false, vertical: true)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .scrollIndicators(.hidden)
         } else {
             tableGrid(table)
         }
@@ -1916,12 +1937,13 @@ struct MarkdownText: View {
                         let cell = inline(table.rows[row][column], semibold: row == 0)
                         cell
                             .multilineTextAlignment(table.alignments[column].text)
-                            .padding(.horizontal, interactive ? 12 : 5)
-                            .padding(.vertical, interactive ? 8 : 3)
-                            .lineLimit(interactive ? nil : 1)
-                            .frame(minWidth: interactive ? 88 : 0, maxWidth: 240, alignment: table.alignments[column].frame)
+                            .padding(.horizontal, compact ? 6 : 12)
+                            .padding(.vertical, compact ? 4 : 8)
+                            .lineLimit(compact ? 1 : nil)
+                            .fixedSize(horizontal: false, vertical: !compact)
+                            .frame(minWidth: compact ? 0 : 88, maxWidth: 240, alignment: table.alignments[column].frame)
                             .gridColumnAlignment(table.alignments[column].frame.horizontal)
-                            .accessibilityAddTraits(interactive && row == 0 ? .isHeader : [])
+                            .accessibilityAddTraits(row == 0 ? .isHeader : [])
                         if column < table.alignments.count - 1 {
                             Rectangle().fill(.quaternary)
                                 .frame(width: 1)
@@ -1930,7 +1952,7 @@ struct MarkdownText: View {
                         }
                     }
                 }
-                .background(row == 0 ? Color.secondary.opacity(0.10) : .clear)
+                .background(row == 0 ? Color.secondary.opacity(0.07) : .clear)
                 if row != table.rows.indices.last {
                     Divider().gridCellUnsizedAxes(.horizontal)
                 }
@@ -1991,7 +2013,7 @@ struct MarkdownText: View {
                 if !image.alt.isEmpty { Text(image.alt).font(.caption).foregroundStyle(.secondary) }
                 if let remainder = leading?.remainder, !remainder.trimmingCharacters(in: .whitespaces).isEmpty {
                     if NoteImages.leadingImage(in: remainder.trimmingCharacters(in: .whitespaces)) != nil {
-                        MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive)
+                        MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation)
                     } else {
                         inline(remainder)
                     }
@@ -2009,7 +2031,7 @@ struct MarkdownText: View {
                 if !image.alt.isEmpty { Text(image.alt).font(.caption).foregroundStyle(.secondary) }
                 if let remainder = leading?.remainder, !remainder.trimmingCharacters(in: .whitespaces).isEmpty {
                     if NoteImages.leadingImage(in: remainder.trimmingCharacters(in: .whitespaces)) != nil {
-                        MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive)
+                        MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation)
                     } else {
                         inline(remainder)
                     }
@@ -2029,10 +2051,11 @@ struct MarkdownText: View {
             .accessibilityLabel("Open \(passage.label) in Scripture")
             #endif
         } else if let heading = notePreviewHeading(t) {
-            let font: Font = interactive
-                ? (heading.level == 1 ? .title : heading.level == 2 ? .title2 : .title3)
-                : .subheadline
-            inline(heading.text).font(font.bold()).accessibilityAddTraits(interactive ? .isHeader : [])
+            let font: Font = compact ? .subheadline
+                : (heading.level == 1 ? .title2 : heading.level == 2 ? .title3 : .headline)
+            inline(heading.text).font(font.weight(.semibold))
+                .padding(.top, compact ? 0 : (heading.level <= 2 ? 6 : 2))
+                .accessibilityAddTraits(.isHeader)
         }
         else if t.hasPrefix(">") {
             inline(String(t.drop { $0 == ">" || $0.isWhitespace }), secondary: true)
@@ -2055,7 +2078,7 @@ struct MarkdownText: View {
             .padding(.leading, CGFloat(item.indent) * 12)
         }
         else if notePreviewRule(t) { Divider() }
-        else if t.isEmpty { Spacer().frame(height: 2) }
+        else if t.isEmpty { Spacer().frame(height: compact ? 2 : 4) }
         else { inline(line) }
     }
 }
