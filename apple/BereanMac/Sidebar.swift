@@ -84,7 +84,10 @@ struct BereanSidebar: View {
                         .contentShape(.rect)
                 }
                 .help("Open Messages (⌃⌘C)")
+                PresenterLaunchButton()
+                    .frame(maxWidth: .infinity, minHeight: 32)
             }
+            .labelStyle(.iconOnly)
             .font(.callout)
             .lineLimit(1)
             .buttonStyle(SidebarRowButtonStyle())
@@ -906,5 +909,22 @@ struct MacArchivedTabsSheet: View {
         .padding(16)
         .frame(width: 440, height: 350)
         .onAppear { archiveSearchFocused = true }
+    }
+}
+
+
+/// A window-level tool, kept beside the other study tools rather than tab actions.
+struct PresenterLaunchButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button { openWindow(id: "presenter") } label: {
+            Label("Presenter", systemImage: "play.rectangle.on.rectangle")
+                .contentShape(.rect)
+        }
+        .labelStyle(.iconOnly)
+        .clickableCursor()
+        .accessibilityLabel("Presenter")
+        .help("Open Presenter (⇧⌘B)")
     }
 }

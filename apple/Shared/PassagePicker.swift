@@ -710,6 +710,9 @@ struct PassagePicker: View {
                                 .contentShape(.rect)
                             }
                             .buttonStyle(.interactivePlain)
+                            .accessibilityLabel(t.name)
+                            .accessibilityIdentifier("passage-text-" + t.id)
+                            .accessibilityAction { selectText(t.id) }
                             .accessibilityAddTraits(t.id == text ? .isSelected : [])
                         }
                     }
