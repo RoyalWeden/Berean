@@ -858,6 +858,29 @@ struct CompareView: View {
     }
     #endif
 
+    #if os(iOS)
+    // Keep the horizontal canvas separate from the full reader's lifecycle modifiers.
+    // Older supported Swift compilers otherwise time out inferring this expression.
+    private func phoneComparison(_ state: BibleState, _ columns: [CompareColumn], passage: String,
+                                 width: CGFloat) -> some View {
+        ScrollView(.horizontal) {
+            phoneComparisonContent(state, columns, passage: passage, width: width)
+                .frame(width: phoneCanvasWidth(count: columns.count, viewport: width))
+                .frame(maxHeight: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    @ViewBuilder private func phoneComparisonContent(_ state: BibleState, _ columns: [CompareColumn],
+                                                     passage: String, width: CGFloat) -> some View {
+        if comparisonLayout(columns, source: state, width: width) == .aligned {
+            alignedComparison(state, columns, passage: passage)
+        } else {
+            independentPanes(columns, passage: passage, compact: true)
+        }
+    }
+    #endif
+
     var body: some View {
         let st = state, cols = columns
         let passage = passageKey(st, cols)
@@ -874,18 +897,7 @@ struct CompareView: View {
                                                description: Text("These saved chapters are unavailable in their editions."))
                     } else {
                         #if os(iOS)
-                        ScrollView(.horizontal) {
-                            Group {
-                                if comparisonLayout(visible, source: st, width: geometry.size.width) == .aligned {
-                                    alignedComparison(st, visible, passage: passage)
-                                } else {
-                                    independentPanes(visible, passage: passage, compact: true)
-                                }
-                            }
-                            .frame(width: phoneCanvasWidth(count: visible.count, viewport: geometry.size.width))
-                            .frame(maxHeight: .infinity)
-                        }
-                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        phoneComparison(st, visible, passage: passage, width: geometry.size.width)
                         #else
                         switch comparisonLayout(visible, source: st, width: geometry.size.width) {
                         case .independent:
