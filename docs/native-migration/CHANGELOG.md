@@ -2322,3 +2322,9 @@ fd4f1eb2 compiles canonical translation-independent membership, preventing BAR6/
 
 - Full Compare inference follow-up86361cfb separates the entire modifier chain/typed viewport callback; all3 local builds and actual Mac/iPhone controls/selection/picker/selected-column Presenter consumption pass. Exact older-compiler hosted proof pending; three prior failures remain documented.
 - Audited missing iPhone Presenter capability and prepared explicit implementation/acceptance packet CC18; not delivered by a menu-only change.
+
+### 2026-11-29 — Picker layout/API and exact source validation accepted
+- Requested three iPhone book columns with readable two/one fallback; two Mac columns retain desktop browser structure. Reader, Compare and Search Scope Books tested. Explicit picker initializers fix older compiler private synthesized initializer regression.
+- Focused-scene Mac sidebar shortcut verified independently across study windows and disabled utility windows; live iPhone note actions reject stale removed links, with shared boundary tests and deferred composition-style refresh. Cached UIKit labels and physical IME/VoiceOver remain open.
+- All3 owner development builds/signatures pass at6a9f5863;484sharedtests/118suites pass. Exact af4264e5 hosted46308976198 native and legacy jobs SUCCESS; hosted Mac build skipped existing Xcode gate, local Mac passed. Documentation-only successors distinct.
+- Fresh Electron QA renderer launched with sync/vault off; UI tool expired so no interaction acceptance. Only owned processes stopped, shared dependencies unchanged. HANDOFF/CURRENT, queue, focused evidence and ready CC18 mobile Presenter plan reconciled. No production data/sync/identity/schema changes, physical install or PR merge.

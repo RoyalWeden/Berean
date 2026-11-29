@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+November29 final accepted source6a9f5863: requested3-column iPhone/2-column Mac book grids, explicit picker APIs, focused Mac sidebar command and guarded live iPhone note links. All3 owner builds/signatures PASS; full484sharedtests/118suites PASS. Exact af4264e5 hosted run46308976198 completed SUCCESS (iPhone build, both platform suites, AppKit regressions, legacy job); hosted Mac build skipped existing Xcode gate, local Mac build PASS. Phone Reader/Compare/SearchScope grids and Mac2-column browser actually checked. Large-type/VoiceOver and phone Presenter remain open. HANDOFF/CURRENT are authoritative; older pending labels below are dated history. [Evidence](NOTES-REFERENCE-PREVIEWS-2026-11-29.md).
+
 November29 scope update:69b04e22 combines Advanced Search Texts/Books/Chapter on both platforms. Actual-catalog sections/two-column books, native chapter identity, all search paths and local options/history included; prior unscoped viewport fingerprints retained.464tests/112suites and all3ownerbuilds/signatures PASS. Actual Mac chapter/prologue/cold/BackForward/CmdL and iPhone text/book/clear-chip verified; wider tag/history/invalid scope and iPhone chapter-grid matrix remains OPEN. [Precise evidence and limits](ADVANCED-SEARCH-SCOPE-2026-11-29.md). Earlier ready/missing labels below are historical, not instructions to duplicate this implementation.
 
 
