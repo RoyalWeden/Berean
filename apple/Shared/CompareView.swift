@@ -884,6 +884,15 @@ struct CompareView: View {
     var body: some View {
         let st = state, cols = columns
         let passage = passageKey(st, cols)
+        comparisonPresentation(st, cols, passage: passage)
+            .task(id: passage) { await load(st, cols, passage: passage) }
+            .task(id: "\(loadedPassage ?? "")|\(app.highlightsRevision)") { refreshChapterHighlights(cols) }
+            .task(id: "\(loadedPassage ?? "")|\(app.notesRevision)") { refreshChapterNotes(cols) }
+            .task(id: "\(loadedPassage ?? "")|\(app.tagsRevision)") { refreshChapterTags() }
+    }
+
+    // Separate inference of the canvas and its modifier groups for supported Swift compilers.
+    private func comparisonCanvas(_ st: BibleState, _ cols: [CompareColumn], passage: String) -> some View {
         GeometryReader { geometry in
             if loadedPassage != passage {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -912,6 +921,10 @@ struct CompareView: View {
                 }
             }
         }
+    }
+
+    private func comparisonLifecycle(_ st: BibleState, _ cols: [CompareColumn], passage: String) -> some View {
+        comparisonCanvas(st, cols, passage: passage)
         #if os(macOS)
         .background { CompareDragCanvas(controller: nativeColumnDrag) }
         .onChange(of: presentation, initial: true) { _, value in
@@ -948,6 +961,10 @@ struct CompareView: View {
             compareWidth = $0.width
             compareHeight = $0.height
         }
+    }
+
+    private func comparisonSelection(_ st: BibleState, _ cols: [CompareColumn], passage: String) -> some View {
+        comparisonLifecycle(st, cols, passage: passage)
         .overlayPreferenceValue(CompareSelectionBounds.self) { bounds in
             selectionOutlines(bounds)
         }
@@ -990,27 +1007,7 @@ struct CompareView: View {
             rememberComparisonSelection()
         }
         .onChange(of: viewportScope(passage)) { previous, current in
-            guard current == viewportScope(passage) else { return }
-            resetViewportTracking()
-            if previous.passage != current.passage {
-                compareSelection = ReaderVerseSelection()
-                selectedPassage = nil
-            }
-            #if os(macOS)
-            presentationFocus = nil
-            #endif
-            if current.historyRevision != nil {
-                columnViewportArrival = nil
-                arrivingAlignedAnchor = nil
-                arrivingAlignedOffset = nil
-                arrivingIndependentAnchors = nil
-                arrivingStackedAnchor = nil
-            }
-            if columnViewportArrival?.passage != passage { columnViewportArrival = nil }
-            if arrivingAlignedAnchor?.passage != passage { arrivingAlignedAnchor = nil }
-            if arrivingAlignedOffset?.passage != passage { arrivingAlignedOffset = nil }
-            if arrivingIndependentAnchors?.passage != passage { arrivingIndependentAnchors = nil }
-            if arrivingStackedAnchor?.passage != passage { arrivingStackedAnchor = nil }
+            comparisonViewportChanged(from: previous, to: current, passage: passage)
         }
         .onChange(of: loadedComparisonLayout) { _, layout in
             guard let layout else { return }
@@ -1024,6 +1021,10 @@ struct CompareView: View {
             if layout != .independent { arrivingIndependentAnchors = nil }
             if layout != .stacked { arrivingStackedAnchor = nil }
         }
+    }
+
+    private func comparisonPresentation(_ st: BibleState, _ cols: [CompareColumn], passage: String) -> some View {
+        comparisonSelection(st, cols, passage: passage)
         #if os(iOS)
         .toolbar {
             if ownsCurrentCompareToolbar(passage) {
@@ -1077,10 +1078,30 @@ struct CompareView: View {
         .sheet(item: $tagging) { target in
             TagPickerView(ranges: [target.range], label: target.label, kind: "verses")
         }
-        .task(id: passage) { await load(st, cols, passage: passage) }
-        .task(id: "\(loadedPassage ?? "")|\(app.highlightsRevision)") { refreshChapterHighlights(cols) }
-        .task(id: "\(loadedPassage ?? "")|\(app.notesRevision)") { refreshChapterNotes(cols) }
-        .task(id: "\(loadedPassage ?? "")|\(app.tagsRevision)") { refreshChapterTags() }
+    }
+
+    private func comparisonViewportChanged(from previous: ViewportScope, to current: ViewportScope, passage: String) {
+        guard current == viewportScope(passage) else { return }
+        resetViewportTracking()
+        if previous.passage != current.passage {
+            compareSelection = ReaderVerseSelection()
+            selectedPassage = nil
+        }
+        #if os(macOS)
+        presentationFocus = nil
+        #endif
+        if current.historyRevision != nil {
+            columnViewportArrival = nil
+            arrivingAlignedAnchor = nil
+            arrivingAlignedOffset = nil
+            arrivingIndependentAnchors = nil
+            arrivingStackedAnchor = nil
+        }
+        if columnViewportArrival?.passage != passage { columnViewportArrival = nil }
+        if arrivingAlignedAnchor?.passage != passage { arrivingAlignedAnchor = nil }
+        if arrivingAlignedOffset?.passage != passage { arrivingAlignedOffset = nil }
+        if arrivingIndependentAnchors?.passage != passage { arrivingIndependentAnchors = nil }
+        if arrivingStackedAnchor?.passage != passage { arrivingStackedAnchor = nil }
     }
 
     private func refreshChapterHighlights(_ columns: [CompareColumn]) {
