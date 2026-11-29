@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+Newest follow-up: [Tagged Search and quoted Scripture aliases](STUDY-ALIAS-FOLLOWUP-2026-11-29.md), including473tests, final877 owner builds, actual Mac+iPhone checks, mobile QA isolation correction and concrete remaining rich-preview/header tasks.
+
 Latest November29: [Combined Advanced Search scope](ADVANCED-SEARCH-SCOPE-2026-11-29.md), [Floating search drilldown and shortcuts](FLOATING-SEARCH-IMPLEMENTATION-2026-11-28.md), [Rich Notes research/layout](NOTES-RICH-DESIGN-2026-11-29.md), [Baruch/Letter alias](BARUCH-LETTER-ALIAS-2026-11-28.md). Start HANDOFF/CURRENT, then these focused evidence and remaining acceptance packets.
 
 November28 entry points: OWNER-QUEUE-2026-11-28 (all latest steering); TAB-NAVIGATION-2026-11-28 (semantics/tests/UI matrix); LEXICON-POLISH-2026-11-28 and MESSAGES-POLISH-2026-11-28; PICKER-INVENTORY-2026-11-28 (corpus evidence/CC13); PRESENTER-AUDIT-2026-11-28 (original features/follow gaps); NOTES-PRINT-BLOCKS-2026-11-28 (focus/format/block gaps). IOS-SAVE-RECOVERY-2026-11-27 is the final recovery report; its WORKLOG preserves chronological evidence. Always reconcile HANDOFF and CURRENT together.

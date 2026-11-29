@@ -123,3 +123,7 @@ After recording the checkpoint, resume actual app work from the ordered queue. T
 
 ## Continuous Claude delegation — owner instruction Nov26
 Maintain [AI-WORK-QUEUE](AI-WORK-QUEUE.md) with separately owned Codex and Claude Code tasks and self-contained implementation briefs. Keep Claude-ready work replenished, record actual dispatch/session/result evidence, and isolate parallel file ownership. Codex must not silently take Claude’s assigned tasks; take over only when usage can cover completion and verification, after an explicit ownership transfer. Prepared work is not a running worker. Keep this queue linked from HANDOFF so either AI discovers it on resume.
+
+## November29 — iPhone QA isolation correction
+
+UserLibrary.profile / --qa-library / --qa-profile are DEBUG **macOS-only**. iPhone uses its standard container library and preferences. For isolated mobile QA use an explicitly created wholly synthetic device (current E6665EB1-F041-41F6-9339-15E91A8E310B); never assume launch flags isolate an owner Simulator/phone. Resolve current data container from the exact device and Dev bundle with simctl get_app_container after every install; UUIDs may move while data persists. Before/after fixture writes, assert the owned fixture and retain original record hashes. Current mobile state and evidence: STUDY-ALIAS-FOLLOWUP-2026-11-29.md. Continuous HANDOFF+CURRENT reconciliation and install-ready builds remain mandatory.

@@ -1,5 +1,7 @@
 # Notes reference parity — 2026-11-19
 
+November29 follow-up: fd4f1eb2/877bca6f fixes equivalent passage tag search/dedup and quoted Scripture block verification across BAR6/LJE1, retaining raw records and strict completeness.473tests/114suites and all3ownerbuilds/signatures PASS. Actual Mac+iPhone tag/block rendering and Mac CmdP/Cancel passed. Read-only block cards, independent block-header links and wider rich-editor matrix remain open. iPhone QA flags are Mac-only; dedicated E666 provides isolation. [Evidence and continuation](STUDY-ALIAS-FOLLOWUP-2026-11-29.md).
+
 Keep this audit separate from a blanket “all parity complete” claim. Source files remain authoritative; no note-content/sync/schema rewrite is authorized by a presentation preference.
 
 | Behavior | Electron evidence | Native state and proof | Remaining work |

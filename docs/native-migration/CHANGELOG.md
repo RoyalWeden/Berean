@@ -2302,3 +2302,7 @@ Workspace changes and active-tab selection now save together; failed saves retai
 ### November29 — Combined Advanced Search scope
 
 69b04e22 adds shared text/book/chapter scope, actual chapter/prologue choices, two-column nonempty book sections, scope recovery, native persistence/history and before-limit chapter filtering across word/phrase/Strong's/replacer paths.464tests/112suites PASS; Mac/Simulator/signed-device owner builds and strict Dev signature checks PASS. Mac chapter/cold/history/CmdL and iPhone text/book/clear-chip interactions verified. One redundant root rebuild hit a shared build-database lock; final owner builds ran sequentially and passed. Broader iPhone chapter/tag/history acceptance remains open. Synthetic profiles only; no physical install, data migration or merge. See ADVANCED-SEARCH-SCOPE-2026-11-29.md.
+
+### November29 — Tag-search and Notes quoted-block aliases
+
+fd4f1eb2 compiles canonical translation-independent membership, preventing BAR6/LJE1 misses and duplicate destinations while preserving original tag records.877bca6f queries/verifies each human chapter at its actual edition address, retaining ranges and strict coverage.473tests/114suites, all3ownerbuilds/signatures PASS. Mac/iPhone alias tag searches and formatted blocks checked; native Mac print preview checked then cancelled. Only owned synthetic fixtures; original QA notes retained hashes. Documented iPhone flags are Mac-only and isolation requires synthetic device, not flags. Concrete remaining preview/header parity tasks recorded for Claude.

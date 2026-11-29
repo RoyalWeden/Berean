@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+November29 follow-up: fd4f1eb2/877bca6f fixes equivalent passage tag search/dedup and quoted Scripture block verification across BAR6/LJE1, retaining raw records and strict completeness.473tests/114suites and all3ownerbuilds/signatures PASS. Actual Mac+iPhone tag/block rendering and Mac CmdP/Cancel passed. Read-only block cards, independent block-header links and wider rich-editor matrix remain open. iPhone QA flags are Mac-only; dedicated E666 provides isolation. [Evidence and continuation](STUDY-ALIAS-FOLLOWUP-2026-11-29.md).
+
 November29 scope update:69b04e22 combines Advanced Search Texts/Books/Chapter on both platforms. Actual-catalog sections/two-column books, native chapter identity, all search paths and local options/history included; prior unscoped viewport fingerprints retained.464tests/112suites and all3ownerbuilds/signatures PASS. Actual Mac chapter/prologue/cold/BackForward/CmdL and iPhone text/book/clear-chip verified; wider tag/history/invalid scope and iPhone chapter-grid matrix remains OPEN. [Precise evidence and limits](ADVANCED-SEARCH-SCOPE-2026-11-29.md). Earlier ready/missing labels below are historical, not instructions to duplicate this implementation.
 
 
