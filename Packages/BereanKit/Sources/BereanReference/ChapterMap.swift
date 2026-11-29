@@ -152,6 +152,9 @@ public enum ChapterMap {
     }
 
     public static func readerNumberingNote(_ bookId: String, _ chapter: Int, textId: String) -> String? {
+        if PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter), isKjv(textId) || isLxx(textId) {
+            return "Baruch 6 and the Letter of Jeremiah are the same passage. The KJV includes it as Baruch 6; this Septuagint edition lists it separately. Both use verses 1–73."
+        }
         if isLxx(textId), bookId.uppercased() == "JOL", chapter == 2 {
             return "This Septuagint chapter contains KJV Joel 2:1–27. The remaining verses, KJV Joel 2:28–32, form Joel 3 in this edition."
         }

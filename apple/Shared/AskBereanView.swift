@@ -245,7 +245,7 @@ struct AskBereanView: View {
             for ref in tableRefs {
                 let plain = ref.components(separatedBy: " · ").first ?? ref
                 guard budget > 0, let p = app.resolvePassage(plain) else { continue }
-                let rows = await app.bible.queryChapter(p.bookId, p.chapter, textId: "kjva")
+                let rows = await app.bible.queryReaderChapter(p.bookId, p.chapter, textId: "kjva")
                 let from = p.verse ?? 1, to = min(p.endVerse ?? p.verse ?? from, from + budget - 1)
                 for row in rows where row.verseNum >= from && row.verseNum <= to {
                     budget -= 1
@@ -283,7 +283,7 @@ struct AskBereanView: View {
         if ModelFreeAsk.asksTranslationParallel(q),
            let p = ModelFreeAsk.referenceCandidates(q).lazy.compactMap({ app.resolvePassage($0) }).first {
             func verses(_ textId: String) async -> [Verse] {
-                let rows = await app.bible.queryChapter(p.bookId, p.chapter, textId: textId)
+                let rows = await app.bible.queryReaderChapter(p.bookId, p.chapter, textId: textId)
                 let from = p.verse ?? 1, to = p.endVerse ?? p.verse ?? Int.max
                 return rows.filter { $0.verseNum >= from && $0.verseNum <= to }.prefix(30)
                     .map { Verse(textId: textId, bookId: p.bookId, chapter: p.chapter, verse: $0.verseNum, text: $0.text) }
@@ -300,7 +300,7 @@ struct AskBereanView: View {
             var groups: [(title: String, verses: [Verse])] = []
             for candidates in ModelFreeAsk.referenceGroups(q).prefix(4) {
                 guard let p = candidates.lazy.compactMap({ app.resolvePassage($0) }).first else { continue }
-                let rows = await app.bible.queryChapter(p.bookId, p.chapter, textId: p.textId)
+                let rows = await app.bible.queryReaderChapter(p.bookId, p.chapter, textId: p.textId)
                 let from = p.verse ?? 1, to = p.endVerse ?? p.verse ?? Int.max
                 let verses = rows.filter { $0.verseNum >= from && $0.verseNum <= to }.prefix(30)
                     .map { Verse(textId: p.textId, bookId: p.bookId, chapter: p.chapter, verse: $0.verseNum, text: $0.text) }
@@ -327,7 +327,7 @@ struct AskBereanView: View {
         }
         // 2. A reference.
         if let p = app.resolvePassage(q) {
-            let rows = await app.bible.queryChapter(p.bookId, p.chapter, textId: p.textId)
+            let rows = await app.bible.queryReaderChapter(p.bookId, p.chapter, textId: p.textId)
             let from = p.verse ?? 1, to = p.endVerse ?? p.verse ?? Int.max
             let verses = rows.filter { $0.verseNum >= from && $0.verseNum <= to }.prefix(60)
                 .map { Verse(textId: p.textId, bookId: p.bookId, chapter: p.chapter, verse: $0.verseNum, text: $0.text) }

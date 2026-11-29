@@ -122,9 +122,10 @@ struct IOSRootView: View {
         .task(id: readerEdition) {
             availableEdition = nil
             guard let source = readerEdition else { return }
-            let chapters = await app.bible.chapterNumbers(source.book, textId: source.text)
+            let address = source.address
+            let chapters = await app.bible.chapterNumbers(address.bookId, textId: source.text)
             guard !Task.isCancelled, readerEdition == source else { return }
-            if chapters.contains(source.chapter) { availableEdition = source }
+            if chapters.contains(address.chapter) { availableEdition = source }
         }
         .task(id: readerEdition) {
             alternateEdition = nil

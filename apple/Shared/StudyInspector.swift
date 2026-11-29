@@ -913,7 +913,7 @@ struct SelectedVersesStrongsView: View {
             rows = []
             var out: [(Int, [StudyToken])] = []
             for v in verses.sorted().prefix(Self.limit) {
-                let row = await app.bible.queryVerse(bookId, chapter, v, textId: textId)
+                let row = await app.bible.queryReaderVerse(bookId, chapter, v, textId: textId)
                 guard !Task.isCancelled else { return }
                 guard let row else { continue }
                 out.append((v, VerseDisplay.studyTokens(row.text, tagged: row.textTagged, textId: textId,

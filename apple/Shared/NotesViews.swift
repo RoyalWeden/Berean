@@ -1314,7 +1314,7 @@ struct NoteDetailView: View {
                 let chapterKey = "\(passage.textId)|\(parsed.bookId)|\(chapter)"
                 if let cached = chapters[chapterKey] { passageChapters[chapter] = cached }
                 else {
-                    let rows = await app.bible.queryChapter(parsed.bookId, chapter, textId: passage.textId)
+                    let rows = await app.bible.queryReaderChapter(parsed.bookId, chapter, textId: passage.textId)
                     guard !Task.isCancelled, input == scriptureBlockInput else { return }
                     chapters[chapterKey] = rows; passageChapters[chapter] = rows
                 }
@@ -1457,7 +1457,7 @@ struct NoteDetailView: View {
                 guard start > 0, end >= start, end <= 999 else { return }
                 numbers.formUnion(start...end)
             }
-            let chapter = await app.bible.queryChapter(passage.bookId, passage.chapter, textId: passage.textId)
+            let chapter = await app.bible.queryReaderChapter(passage.bookId, passage.chapter, textId: passage.textId)
             guard let rows = PsalmSuperscription.readerSelection(numbers, rows: chapter,
                 textId: passage.textId, bookId: passage.bookId, chapter: passage.chapter) else { return }
             let lines = rows.map { row in

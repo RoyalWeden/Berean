@@ -21,6 +21,10 @@ extension CrossrefsService {
                                                   textId: String) -> [ReaderCrossReferenceSource] {
         let book = bookId.uppercased()
         guard verse > 0 else { return [] }
+        if PassageAliases.isLetterOfJeremiah(book, chapter: chapter),
+           ChapterMap.isKjv(textId) || ChapterMap.isLxx(textId) {
+            return [.init(bookId: "BAR", chapter: 6, verse: verse)]
+        }
         guard ChapterMap.isLxx(textId) else {
             return [.init(bookId: book, chapter: chapter, verse: verse)]
         }

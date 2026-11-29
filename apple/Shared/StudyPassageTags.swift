@@ -44,7 +44,7 @@ struct StudyPassageTags: View {
         }
         .task(id: loadKey) {
             let key = loadKey
-            let result = try? app.verseTags?.forChapter(bookId, chapter)
+            let result = try? app.verseTags?.forReaderChapter(bookId, chapter)
             let relevant = result?.verseTags.filter { selection.isEmpty || selection.contains($0.key) }.values.flatMap { $0 } ?? []
             var seen = Set<String>()
             let tags = relevant.filter { seen.insert($0.id).inserted }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

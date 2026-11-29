@@ -383,29 +383,39 @@ struct CompareColumn: Identifiable {
     let id: Int
     let record: JSObject
     let text: String
-    let book: String
-    let chapter: Int
+    private let storedAddress: PassageAliases.Chapter
+    let address: PassageAliases.Chapter
+    var book: String { address.bookId }
+    var chapter: Int { address.chapter }
 
     init?(id: Int, record: JSObject, anchor: BibleState) {
         guard let text = record["textId"]?.stringValue?.string else { return nil }
         self.id = id
         self.record = record
         self.text = text.lowercased()
-        book = record["bookId"]?.stringValue?.string ?? anchor.bookId
-        chapter = record["chapter"]?.numberValue.flatMap(Int.init(exactly:))
-            ?? ChapterMap.mapChapter(anchor.bookId, anchor.chapter, from: anchor.translation, to: self.text)
+        let fallback = Self.address(of: anchor, in: text)
+        let savedChapter = record["chapter"]?.numberValue.flatMap(Int.init(exactly:))
+        let savedBook = record["bookId"]?.stringValue?.string ?? (savedChapter == nil ? fallback.bookId : anchor.bookId)
+        let chapter = savedChapter ?? (savedBook != fallback.bookId && savedBook == anchor.bookId ? anchor.chapter : fallback.chapter)
+        storedAddress = PassageAliases.Chapter(bookId: savedBook, chapter: chapter)
+        address = PassageAliases.resolve(savedBook, chapter: chapter, textId: self.text)
     }
 
     init(id: Int, text: String, anchor: BibleState) {
+        let address = Self.address(of: anchor, in: text)
         var record = JSObject()
         record["textId"] = .string(JSString(text))
-        record["bookId"] = .string(JSString(anchor.bookId))
-        record["chapter"] = .number(Double(ChapterMap.mapChapter(anchor.bookId, anchor.chapter, from: anchor.translation, to: text)))
+        record["bookId"] = .string(JSString(address.bookId))
+        record["chapter"] = .number(Double(address.chapter))
         self.id = id
         self.record = record
-        self.text = text
-        book = anchor.bookId
-        chapter = ChapterMap.mapChapter(book, anchor.chapter, from: anchor.translation, to: text)
+        self.text = text.lowercased()
+        storedAddress = address
+        self.address = address
+    }
+
+    static func address(of anchor: BibleState, in text: String) -> PassageAliases.Chapter {
+        PassageAliases.map(anchor.bookId, chapter: anchor.chapter, from: anchor.translation, to: text)
     }
 
     func mappedVerse(_ verse: Int, from source: BibleState) -> Int? {
@@ -415,8 +425,7 @@ struct CompareColumn: Identifiable {
     }
 
     func follows(_ anchor: BibleState) -> Bool {
-        !isPinned && book == anchor.bookId &&
-            chapter == ChapterMap.mapChapter(book, anchor.chapter, from: anchor.translation, to: text)
+        !isPinned && address == Self.address(of: anchor, in: text)
     }
 
     var isPinned: Bool { record["nativePinnedPassage"]?.boolValue == true }
@@ -438,11 +447,13 @@ struct CompareColumn: Identifiable {
                 record["nativePinnedPassage"] = .bool(true)
                 return .object(record)
             }
-            let chapter = ChapterMap.mapChapter(new.bookId, new.chapter, from: new.translation, to: column.text)
-            if column.book != new.bookId || column.chapter != chapter {
-                record["bookId"] = .string(JSString(new.bookId))
-                record["chapter"] = .number(Double(chapter))
+            let target = address(of: new, in: column.text)
+            if column.address != target {
                 record.remove("scrollPos")
+            }
+            if CompareColumn(id: index, record: record, anchor: new)?.address != target || column.address != target {
+                record["bookId"] = .string(JSString(target.bookId))
+                record["chapter"] = .number(Double(target.chapter))
             }
             return .object(record)
         })
@@ -463,7 +474,8 @@ struct CompareColumn: Identifiable {
 
     var bookmarkColumn: CompareBookmarkColumn? {
         guard let id = CompareViewports.columnID(in: record),
-              let destination = CompareBookmarkDestination(textID: text, bookID: book, chapter: chapter) else { return nil }
+              let destination = CompareBookmarkDestination(textID: text, bookID: storedAddress.bookId,
+                                                           chapter: storedAddress.chapter) else { return nil }
         return CompareBookmarkColumn(id: id, destination: destination)
     }
 
@@ -1057,7 +1069,7 @@ struct CompareView: View {
         .task(id: "\(loadedPassage ?? "")|\(app.highlightsRevision)") {
             let chapters = displayedVersesByChapter(cols).keys
             chapterHighlights = Dictionary(uniqueKeysWithValues: chapters.map { key in
-                (key, (try? app.highlights?.chapter(key.book, key.chapter, textId: key.text)) ?? [:])
+                (key, (try? app.highlights?.readerChapter(key.book, key.chapter, textId: key.text)) ?? [:])
             })
         }
         .task(id: "\(loadedPassage ?? "")|\(app.notesRevision)") {
@@ -1078,7 +1090,7 @@ struct CompareView: View {
             let independent = independentRows.values.flatMap { $0 }
             let chapters = Set((aligned + independent).map(TagChapter.init))
             chapterTags = Dictionary(uniqueKeysWithValues: chapters.map { key in
-                (key, (try? app.verseTags?.forChapter(key.book, key.chapter).verseTags) ?? [:])
+                (key, (try? app.verseTags?.forReaderChapter(key.book, key.chapter).verseTags) ?? [:])
             })
         }
     }
@@ -1176,9 +1188,9 @@ struct CompareView: View {
             openComparisonSelection()
             return
         }
+        let edition = ChapterEdition(source)
         if let column = columns.first(where: { $0.text == source.translation && $0.follows(source) }),
-           let reading = readingAnchor(in: column, source: source), reading.chapter == source.chapter {
-            let edition = ChapterEdition(source)
+           let reading = readingAnchor(in: column, source: source), reading.chapter == edition.address.chapter {
             app.scriptureReadingPositions[tabId, default: [:]][edition.key] =
                 ScriptureReadingPosition(offset: 0, verse: reading.verse, selectedVerses: selectedVerses(in: source))
         }
@@ -1488,8 +1500,10 @@ struct CompareView: View {
             }
         }
         guard origin == .user, previous != verse, syncScrolling, drivesScrollSync(column.id) else { return }
-        for destination in columns where destination.id != column.id && destination.book == column.book {
-            guard let mapped = PsalmSuperscription.synchronizedVerse(column.book, chapter: column.chapter, verse: verse,
+        for destination in columns where destination.id != column.id {
+            let projected = PassageAliases.map(column.book, chapter: column.chapter, from: column.text, to: destination.text)
+            guard destination.book == column.book || destination.address == projected,
+                  let mapped = PsalmSuperscription.synchronizedVerse(column.book, chapter: column.chapter, verse: verse,
                                 from: column.text, destinationChapter: destination.chapter, to: destination.text),
                   let match = correspondingVerse(mapped, in: destination),
                   independentVisibleVerses[destination.id] != match,
@@ -2422,7 +2436,7 @@ struct CompareView: View {
         }
         if chapterHighlights[EditionChapter(row, text: column.text)]?[row.verseNum]?.isEmpty == false {
             Button("Remove Highlights", systemImage: "eraser", role: .destructive) {
-                try? app.highlights?.remove(bookId: row.bookId, chapter: row.chapter,
+                try? app.highlights?.readerRemove(bookId: row.bookId, chapter: row.chapter,
                                             verse: row.verseNum, textId: column.text)
             }
         }
@@ -2812,7 +2826,7 @@ struct CompareView: View {
                     Button("Remove Highlights", systemImage: "eraser") {
                         for row in comparisonSelectedRows {
                             app.attempt("Couldn’t remove the verse highlights") {
-                                try app.highlights?.remove(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum, textId: target.edition.text)
+                                try app.highlights?.readerRemove(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum, textId: target.edition.text)
                             }
                         }
                     }
@@ -2949,7 +2963,7 @@ struct CompareView: View {
     }
 
     private func comparisonChapter(book: String, chapter: Int, edition: String) async -> [ChapterVerseRow] {
-        let rows = await app.bible.queryChapter(book, chapter, textId: edition)
+        let rows = await app.bible.queryReaderChapter(book, chapter, textId: edition)
         return PsalmSuperscription.apply(rows, textId: edition, bookId: book, chapter: chapter)
     }
 
@@ -2968,24 +2982,25 @@ struct CompareView: View {
         let canAlign = cols.allSatisfy { $0.follows(st) || independent[$0.id]?.isEmpty != false }
         for column in cols where canAlign && column.follows(st) {
             let edition = column.text
-            var chapters = ChapterMap.equivalentChapters(st.bookId, st.chapter, from: st.translation, to: edition)
+            var chapters = PassageAliases.equivalentChapters(st.bookId, chapter: st.chapter, from: st.translation, to: edition)
             if ChapterMap.isLxx(st.translation), ChapterMap.isKjv(edition) {
-                if st.bookId == "JON", st.chapter == 2 { chapters.insert(1, at: 0) }
-                if st.bookId == "MAL", st.chapter == 3 { chapters.append(4) }
+                if st.bookId == "JON", st.chapter == 2 { chapters.insert(.init(bookId: st.bookId, chapter: 1), at: 0) }
+                if st.bookId == "MAL", st.chapter == 3 { chapters.append(.init(bookId: st.bookId, chapter: 4)) }
             } else if st.bookId == "JON", st.chapter == 1,
                       ChapterMap.isKjv(st.translation), ChapterMap.isLxx(edition) {
-                chapters.append(2)
+                chapters.append(.init(bookId: st.bookId, chapter: 2))
             }
 
-            for chapter in chapters {
+            for address in chapters {
+                let chapter = address.chapter
                 guard !Task.isCancelled else { return }
-                let chapterRows = chapter == column.chapter
+                let chapterRows = address == column.address
                     ? independent[column.id] ?? []
-                    : await comparisonChapter(book: st.bookId, chapter: chapter, edition: edition)
+                    : await comparisonChapter(book: address.bookId, chapter: chapter, edition: edition)
                 for row in chapterRows {
-                    if let mapped = PsalmSuperscription.verseCounterpart(st.bookId, chapter: chapter, verse: row.verseNum,
+                    if let mapped = PsalmSuperscription.verseCounterpart(address.bookId, chapter: chapter, verse: row.verseNum,
                                                                 from: edition, to: st.translation) {
-                        if mapped.chapter == st.chapter { out[mapped.verse, default: [:]][column.id] = row }
+                        if mapped.chapter == ChapterEdition(st).address.chapter { out[mapped.verse, default: [:]][column.id] = row }
                     } else if chapter == column.chapter,
                               allowsSameNumberAlignment(from: edition, to: st),
                               PsalmSuperscription.verseCounterpart(st.bookId, chapter: st.chapter, verse: row.verseNum,
@@ -3005,7 +3020,7 @@ struct CompareView: View {
                let existing = independent[counterpart.id] {
                 kjv = existing
             } else {
-                kjv = await app.bible.queryChapter(column.book, column.chapter, textId: "kjva")
+                kjv = await app.bible.queryReaderChapter(column.book, column.chapter, textId: "kjva")
             }
             independent[column.id] = MissingLxxVerses.annotate(lxx, comparingTo: kjv)
         }
@@ -3046,11 +3061,12 @@ struct CompareView: View {
     }
 
     private func seedComparisonSelection(_ st: BibleState, columns cols: [CompareColumn]) {
-        if let column = cols.first(where: { $0.text == st.translation && $0.book == st.bookId && $0.chapter == st.chapter }) {
-            let available = selectionRows(in: column, chapter: st.chapter)
+        let source = ChapterEdition(st)
+        if let column = cols.first(where: { $0.text == st.translation && $0.address == source.address }) {
+            let available = selectionRows(in: column, chapter: source.address.chapter)
             let selected = selectedVerses(in: st).intersection(available.map(\.verseNum))
             if !selected.isEmpty {
-                let target = CompareSelectedPassage(column: column.id, destination: column.historyKey, edition: ChapterEdition(st))
+                let target = CompareSelectedPassage(column: column.id, destination: column.historyKey, edition: ChapterEdition(book: column.book, chapter: column.chapter, text: column.text))
                 selectedPassage = target
                 compareSelection.replace(scope: target.scope, verses: selected, focus: st.verse, ordered: available.map(\.verseNum))
             }
@@ -3064,10 +3080,12 @@ struct CompareView: View {
             record["nativePinnedPassage"] = .bool(true)
         } else {
             record.remove("nativePinnedPassage")
-            record["bookId"] = .string(JSString(anchor.bookId))
-            let chapter = ChapterMap.mapChapter(anchor.bookId, anchor.chapter, from: anchor.translation, to: column.text)
-            record["chapter"] = .number(Double(chapter))
-            if column.book != anchor.bookId || column.chapter != chapter { record.remove("scrollPos") }
+            let target = CompareColumn.address(of: anchor, in: column.text)
+            if column.address != target {
+                record["bookId"] = .string(JSString(target.bookId))
+                record["chapter"] = .number(Double(target.chapter))
+                record.remove("scrollPos")
+            }
         }
         guard let updated = CompareColumn(id: column.id, record: record, anchor: anchor) else { return }
         setColumns(columns.map { $0.id == column.id ? updated : $0 })
@@ -3103,13 +3121,15 @@ struct CompareView: View {
         }
         let updated = columns.compactMap { column -> CompareColumn? in
             guard column.id == id else { return column }
+            let destination = PassageAliases.resolve(book, chapter: chapter, textId: text)
+            guard column.text != text || column.address != destination else { return column }
             var record = column.record
             record["textId"] = .string(JSString(text))
             record["bookId"] = .string(JSString(book))
             record["chapter"] = .number(Double(chapter))
             if book != column.book || chapter != column.chapter || text != column.text {
                 record.remove("scrollPos")
-                if book != anchor.bookId || chapter != ChapterMap.mapChapter(book, anchor.chapter, from: anchor.translation, to: text) {
+                if PassageAliases.resolve(book, chapter: chapter, textId: text) != CompareColumn.address(of: anchor, in: text) {
                     record["nativePinnedPassage"] = .bool(true)
                 }
             }
@@ -3191,7 +3211,7 @@ struct CompareView: View {
            let column = visible.first(where: { $0.id == target.column && $0.historyKey == target.destination }) {
             return column
         }
-        return visible.first { $0.text == source.translation && $0.book == source.bookId && $0.chapter == source.chapter }
+        return visible.first { $0.text == source.translation && $0.address == ChapterEdition(source).address }
             ?? visible.first
     }
 
@@ -3427,11 +3447,11 @@ struct CompareView: View {
     private func alignedViewportVerse(for preferredColumns: [Int], verses: [Int: Int], columns: [CompareColumn],
                                       source: BibleState) -> Int? {
         for id in preferredColumns {
-            guard let column = columns.first(where: { $0.id == id }), column.book == source.bookId,
+            guard let column = columns.first(where: { $0.id == id }), column.follows(source),
                   let verse = verses[id] else { continue }
             let counterpart = PsalmSuperscription.verseCounterpart(column.book, chapter: column.chapter, verse: verse,
                                                                   from: column.text, to: source.translation)
-            if let counterpart, counterpart.chapter != source.chapter { continue }
+            if let counterpart, counterpart.chapter != ChapterEdition(source).address.chapter { continue }
             let key = counterpart?.verse ?? verse
             // The loaded grid validates same-number alignment when there is no mapped counterpart.
             if let row = rows[key]?[id], row.bookId == column.book, row.chapter == column.chapter,

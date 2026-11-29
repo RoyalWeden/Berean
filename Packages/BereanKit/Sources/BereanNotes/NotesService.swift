@@ -230,6 +230,12 @@ public final class NotesService: @unchecked Sendable {
     /// Native inspector lookup for single, range and comma-separated attachments.
     public func attachedNotes(_ bookId: String, _ chapter: Int, textId: String, verse: Int? = nil) throws -> [Note] {
         var candidates = try byChapter(bookId, chapter, textId: textId)
+        if PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter), ChapterMap.isKjv(textId) || ChapterMap.isLxx(textId) {
+            // Read both historical spellings. Never rewrite attachment or sync identities.
+            let aliases = try db.query("SELECT * FROM notes WHERE deleted_at IS NULL AND (verse_ref LIKE '%BAR.6%' OR verse_ref LIKE '%LJE.1%')").map(Self.note)
+            var ids = Set(candidates.map(\.id))
+            candidates += aliases.filter { ids.insert($0.id).inserted }
+        }
         let multi = try db.query("SELECT * FROM notes WHERE deleted_at IS NULL AND instr(verse_ref, ',') > 0 AND verse_ref LIKE ?",
                                  [.text("%" + bookId + ".%")]).map(Self.note)
         var seen = Set(candidates.map(\.id))
@@ -274,6 +280,13 @@ public final class NotesService: @unchecked Sendable {
 
     static func attachments(_ note: Note, bookId: String, chapter: Int, textId: String)
         -> [(bookId: String, chapter: Int, verse: Int?, endVerse: Int?)] {
+        if PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter),
+           (ChapterMap.isKjv(textId) || ChapterMap.isLxx(textId)),
+           (ChapterMap.isKjv(note.textId) || ChapterMap.isLxx(note.textId)) {
+            return (note.verseRef ?? "").split(separator: ",").compactMap {
+                Reference.parseNoteAttachment(String($0))
+            }.filter { PassageAliases.isLetterOfJeremiah($0.bookId, chapter: $0.chapter) }
+        }
         let chapters: [Int]
         if note.textId == textId {
             chapters = [chapter]

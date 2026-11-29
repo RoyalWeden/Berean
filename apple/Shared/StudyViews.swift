@@ -1626,7 +1626,7 @@ struct CrossRefsView: View {
             Task {
                 var copied = clipboard.reference(passage.label)
                 if passage.textId == "lxx", let first = passage.verse {
-                    let raw = await app.bible.queryChapter(passage.bookId, passage.chapter, textId: passage.textId)
+                    let raw = await app.bible.queryReaderChapter(passage.bookId, passage.chapter, textId: passage.textId)
                     let rows = clipboard.readerRows(raw, bookId: passage.bookId, chapter: passage.chapter,
                                                     from: first, through: passage.endVerse ?? first)
                     copied = clipboard.passage(passage.label, rows: rows)
@@ -1704,7 +1704,7 @@ private struct CrossReferencePreview: View {
         .task(id: expanded) {
             guard expanded, rangeRows == nil,
                   let range, let start = range.verse, let end = range.endVerse, end > start else { return }
-            let rows = await app.bible.queryChapter(range.bookId, range.chapter, textId: range.textId)
+            let rows = await app.bible.queryReaderChapter(range.bookId, range.chapter, textId: range.textId)
             guard !Task.isCancelled else { return }
             rangeRows = rows.filter { (start...end).contains($0.verseNum) }
         }
@@ -1829,7 +1829,7 @@ struct TagResultsView: View {
             members = tag.flatMap { try? app.verseTags?.members([$0.id]) } ?? []
             loadedTagName = tagName
             let refs = members.flatMap { $0.verses.map { ($0.bookId, $0.chapter, $0.verse) } }
-            let rows = await app.bible.queryVerses(refs.map { (bookId: $0.0, chapter: $0.1, verse: $0.2) }, textId: edition)
+            let rows = await app.bible.queryReaderVerses(refs.map { (bookId: $0.0, chapter: $0.1, verse: $0.2) }, textId: edition)
             guard !Task.isCancelled else { return }
             texts = Dictionary(rows.map { ($0.key, VerseDisplay.text($0.value.text, tagged: nil, textId: edition, replacerEnabled: replaceWords, rules: app.wordReplacerRules)) }, uniquingKeysWith: { a, _ in a })
         }

@@ -88,8 +88,8 @@ public actor BibleService {
         return candidates.compactMap { candidate in
             let text = JSText.lower(JSText.trim(candidate))
             guard !text.isEmpty, seen.insert(text).inserted else { return nil }
-            let mapped = ChapterMap.mapChapter(bookId, chapter, from: sourceText, to: text)
-            return chapterNumbers(bookId, textId: text).contains(mapped) ? text : nil
+            let mapped = PassageAliases.map(bookId, chapter: chapter, from: sourceText, to: text)
+            return chapterNumbers(mapped.bookId, textId: text).contains(mapped.chapter) ? text : nil
         }
     }
 

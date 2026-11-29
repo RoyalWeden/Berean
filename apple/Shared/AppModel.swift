@@ -695,8 +695,8 @@ final class AppModel {
         guard let highlights, !rows.isEmpty else { return }
         attempt("Couldn’t highlight the verses") {
             for row in rows {
-                try highlights.setVerseColor(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum,
-                                             color: color, textId: textID)
+                try highlights.readerSetVerseColor(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum,
+                                                   color: color, textId: textID)
             }
             if autoCopyOnHighlight { copy() }
         }
@@ -1566,11 +1566,7 @@ final class AppModel {
         guard state.compareMode,
               let source = CompareBookmarkDestination(textID: state.translation, bookID: state.bookId, chapter: state.chapter) else { return false }
         let resolved = CompareColumn.resolved(in: tab.state)
-        let columns = resolved.compactMap { column -> CompareBookmarkColumn? in
-            guard let id = CompareViewports.columnID(in: column.record),
-                  let destination = CompareBookmarkDestination(textID: column.text, bookID: column.book, chapter: column.chapter) else { return nil }
-            return CompareBookmarkColumn(id: id, destination: destination)
-        }
+        let columns = resolved.compactMap(\.bookmarkColumn)
         guard columns.count == resolved.count, Set(columns.map(\.id)).count == columns.count else { return false }
         switch scope {
         case .independent(let column): return columns.contains(column)
@@ -2528,17 +2524,20 @@ final class AppModel {
 
     func openScripture(bookId: String, chapter: Int, verse: Int? = nil, endVerse: Int? = nil, textId: String? = nil, reuseTab: Bool = false, verseGroups: [ClosedRange<Int>] = [],
                        preferActiveTab: Bool = false) {
-        var st = BibleState(bookId: bookId, chapter: chapter)
+        let isLetter = PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter)
+        let translation = textId ?? (isLetter ? letterOfJeremiahEdition() : nil) ?? defaultText
+        let address = PassageAliases.resolve(bookId, chapter: chapter, textId: translation)
+        var st = BibleState(bookId: address.bookId, chapter: address.chapter)
         st.verse = verse
         if let verse, let endVerse, endVerse > verse { st.endVerse = endVerse }
-        st.translation = textId ?? defaultText
-        let title = Reference.readerChapterLabel(bookId, chapter, textId: st.translation)
-        let passage = ResolvedPassage(textId: st.translation, bookId: bookId, chapter: chapter, verse: verse,
+        st.translation = translation
+        let title = Reference.readerChapterLabel(st.bookId, st.chapter, textId: st.translation)
+        let passage = ResolvedPassage(textId: st.translation, bookId: st.bookId, chapter: st.chapter, verse: verse,
                                       endVerse: st.endVerse, verseGroups: verseGroups)
         if reuseTab {
             var location = JSObject()
-            location["bookId"] = .string(JSString(bookId))
-            location["chapter"] = .number(Double(chapter))
+            location["bookId"] = .string(JSString(st.bookId))
+            location["chapter"] = .number(Double(st.chapter))
             location["translation"] = .string(JSString(st.translation))
             location["verse"] = verse.map { .number(Double($0)) } ?? .null
             location["endVerse"] = st.endVerse.map { .number(Double($0)) } ?? .null

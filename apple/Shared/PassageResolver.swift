@@ -120,13 +120,24 @@ extension AppModel {
         }
     }
 
+    func letterOfJeremiahEdition(requested: String? = nil, preferring current: String? = nil) -> String? {
+        // The separately bundled KJV edition does not contain the Apocrypha.
+        let editions = ["kjva", "lxx"]
+        if let requested { return editions.contains(requested) ? requested : nil }
+        let preferred = current ?? activeReaderState?.translation
+        return [preferred, defaultText].compactMap { $0 }.first(where: editions.contains) ?? "kjva"
+    }
+
     func resolveLinkedPassage(_ route: DeepLinkRoute?, preferring current: String? = nil) -> ResolvedPassage? {
         guard case .verse(let book, let chapter, let verse, let end, let requestedText, _) = route,
               verse.map({ (0...999).contains($0) }) ?? true,
               end.map({ value in verse.map { value >= $0 && value <= 999 } ?? false }) ?? true else { return nil }
 
         let text: String
-        if let requestedText {
+        if PassageAliases.isLetterOfJeremiah(book, chapter: chapter) {
+            guard let edition = letterOfJeremiahEdition(requested: requestedText?.lowercased(), preferring: current) else { return nil }
+            text = edition
+        } else if let requestedText {
             let normalized = requestedText.lowercased()
             guard normalized == "kjv" || availableTexts.contains(where: { $0.id == normalized }) else { return nil }
             text = normalized
@@ -138,7 +149,8 @@ extension AppModel {
                 ?? bookCatalog.first { $0.book.id == book }?.textId
                 ?? Reference.translation(forBook: book, hermas: hermasEdition) ?? preferred
         }
-        return ResolvedPassage(textId: text, bookId: book, chapter: chapter, verse: verse, endVerse: end)
+        let address = PassageAliases.resolve(book, chapter: chapter, textId: text)
+        return ResolvedPassage(textId: text, bookId: address.bookId, chapter: address.chapter, verse: verse, endVerse: end)
     }
 
     private func resolvePastedPassages(_ query: String, preferring current: String?) -> ResolvedPassage? {
@@ -203,18 +215,27 @@ extension AppModel {
         }
         let referenceQuery = requestedText == "lxx" ? q + " LXX" : q
         if let ref = Reference.parse(referenceQuery, hermas: edition) {
+            let isLetter = PassageAliases.isLetterOfJeremiah(ref.bookId, chapter: ref.chapter)
             if let requestedText {
-                guard ref.forcedTranslation == nil || ref.forcedTranslation?.lowercased() == requestedText,
-                      candidates.contains(where: { $0.textId == requestedText && $0.book.id == ref.bookId })
+                guard isLetter || ref.forcedTranslation == nil || ref.forcedTranslation?.lowercased() == requestedText,
+                      isLetter || candidates.contains(where: { $0.textId == requestedText && $0.book.id == ref.bookId })
                 else { return nil }
             }
+            let forced = requestedText ?? (!isLetter && ref.forcedTranslation == "LXX" ? "lxx" : nil)
+            let text: String
+            if isLetter {
+                guard let edition = letterOfJeremiahEdition(requested: forced, preferring: current) else { return nil }
+                text = edition
+            } else {
+                text = textFor(ref.bookId, forced: forced)
+            }
+            let address = PassageAliases.resolve(ref.bookId, chapter: ref.chapter, textId: text)
             let groups = (ref.verseGroups ?? []).compactMap { group -> ClosedRange<Int>? in
                 let end = group.endVerse ?? group.verse
                 guard group.verse > 0, end >= group.verse, end <= 999 else { return nil }
                 return group.verse...end
             }
-            return ResolvedPassage(textId: textFor(ref.bookId, forced: requestedText ?? (ref.forcedTranslation == "LXX" ? "lxx" : nil)),
-                                   bookId: ref.bookId, chapter: ref.chapter, verse: groups.first?.lowerBound ?? ref.verse,
+            return ResolvedPassage(textId: text, bookId: address.bookId, chapter: address.chapter, verse: groups.first?.lowerBound ?? ref.verse,
                                    endVerse: groups.isEmpty ? ref.endVerse : nil, verseGroups: groups).convertingReaderNumbersToStored
         }
         // "<book>" or "<book> N" where the book name matches a catalog entry.
@@ -222,6 +243,12 @@ extension AppModel {
         var name = lower, number: Int?
         if let r = lower.range(of: #"\s+(\d+)$"#, options: .regularExpression) {
             number = Int(lower[r].trimmingCharacters(in: .whitespaces)); name = String(lower[..<r.lowerBound])
+        }
+        let letterToken = name.replacingOccurrences(of: ".", with: " ")
+        if Reference.isExactBookToken(letterToken), Reference.resolveBookToken(letterToken) == "LJE" {
+            guard let text = letterOfJeremiahEdition(requested: requestedText, preferring: current) else { return nil }
+            let address = PassageAliases.resolve("LJE", chapter: 1, textId: text)
+            return ResolvedPassage(textId: text, bookId: address.bookId, chapter: address.chapter, verse: number)
         }
         func matches(_ b: BookRow) -> Bool {
             let n = b.name.lowercased(), s = b.shortName.lowercased()

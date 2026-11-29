@@ -42,7 +42,7 @@ private struct SearchResultHighlights<Content: View>: View {
                 guard let highlights = app.highlights else { marks = []; return }
                 marks = cache.marks(book: hit.bookId, chapter: hit.chapter, text: hit.textId,
                                     verse: hit.verseNum, revision: app.highlightsRevision) {
-                    try highlights.chapter(hit.bookId, hit.chapter, textId: hit.textId)
+                    try highlights.readerChapter(hit.bookId, hit.chapter, textId: hit.textId)
                 }
             }
     }
@@ -84,7 +84,7 @@ private struct TaggedSearchResultRow: View {
         .buttonStyle(SearchResultButtonStyle())
         .task(id: app.wordReplacerKey) {
             guard let verse = passage.verse else { return }
-            let row = await app.bible.queryVerse(passage.bookId, passage.chapter, verse, textId: passage.textId)
+            let row = await app.bible.queryReaderVerse(passage.bookId, passage.chapter, verse, textId: passage.textId)
             guard !Task.isCancelled else { return }
             preview = row.map {
                 VerseDisplay.text($0.text, tagged: $0.textTagged, textId: passage.textId,
@@ -1214,7 +1214,7 @@ struct ScriptureSearchView: View {
                 ForEach(highlightColors, id: \.self) { color in
                     Button {
                         app.attempt("Couldn’t highlight the verse") {
-                            try highlights.setVerseColor(bookId: hit.bookId, chapter: hit.chapter, verse: hit.verseNum,
+                            try highlights.readerSetVerseColor(bookId: hit.bookId, chapter: hit.chapter, verse: hit.verseNum,
                                                          color: color, textId: hit.textId)
                         }
                     } label: { HighlightColorMenuLabel(color: color, selected: current == color) }
@@ -1222,7 +1222,7 @@ struct ScriptureSearchView: View {
                 Divider()
                 Button("Remove Highlights", systemImage: "eraser") {
                     app.attempt("Couldn’t remove the verse highlights") {
-                        try highlights.remove(bookId: hit.bookId, chapter: hit.chapter, verse: hit.verseNum, textId: hit.textId)
+                        try highlights.readerRemove(bookId: hit.bookId, chapter: hit.chapter, verse: hit.verseNum, textId: hit.textId)
                     }
                 }
                 .disabled(marks.isEmpty)

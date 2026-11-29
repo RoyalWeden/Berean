@@ -79,22 +79,43 @@ struct ChapterEdition: Hashable {
 
     var key: String { "\(text)|\(book)|\(chapter)" }
 
+    var address: PassageAliases.Chapter {
+        PassageAliases.resolve(book, chapter: chapter, textId: text)
+    }
+
     var counterpart: Self? {
         let other: String
         if ChapterMap.isLxx(text) { other = "kjva" }
         else if ChapterMap.isKjv(text) { other = "lxx" }
         else { return nil }
-        return Self(book: book, chapter: ChapterMap.mapChapter(book, chapter, from: text, to: other), text: other)
+        let mapped = PassageAliases.map(book, chapter: chapter, from: text, to: other)
+        return Self(book: mapped.bookId, chapter: mapped.chapter, text: other)
     }
 }
 
 private struct ChapterEditionAvailability {
-    let book: String
+    struct Books: Hashable {
+        let kjva: String
+        let lxx: String
+
+        init?(_ source: ChapterEdition) {
+            guard let target = source.counterpart else { return nil }
+            if ChapterMap.isLxx(source.text) {
+                kjva = target.book
+                lxx = source.address.bookId
+            } else {
+                kjva = source.address.bookId
+                lxx = target.book
+            }
+        }
+    }
+
+    let books: Books
     let kjva: Set<Int>
     let lxx: Set<Int>
 
     func counterpart(of source: ChapterEdition) -> ChapterEdition? {
-        guard source.book == book, let target = source.counterpart else { return nil }
+        guard Books(source) == books, let target = source.counterpart else { return nil }
         let chapters = ChapterMap.isLxx(target.text) ? lxx : kjva
         return chapters.contains(target.chapter) ? target : nil
     }
@@ -144,11 +165,11 @@ extension AppModel {
         else {
             let bible = bible
             pending = Task {
-                let rawRows = await bible.queryChapter(edition.book, edition.chapter, textId: edition.text)
+                let rawRows = await bible.queryReaderChapter(edition.book, edition.chapter, textId: edition.text)
                 var rows = PsalmSuperscription.apply(rawRows,
                     textId: edition.text, bookId: edition.book, chapter: edition.chapter)
                 if edition.text == "lxx", MissingLxxVerses.eligible(bookId: edition.book, chapter: edition.chapter) {
-                    let kjv = await bible.queryChapter(edition.book, edition.chapter, textId: "kjva")
+                    let kjv = await bible.queryReaderChapter(edition.book, edition.chapter, textId: "kjva")
                     rows = MissingLxxVerses.annotate(rows, comparingTo: kjv)
                 }
                 return PreparedReaderChapter(rawRows: rawRows, rows: rows)
@@ -218,7 +239,7 @@ extension AppModel {
             chapterVerseTags = cached.verseTags
             chapterTags = cached.chapterTags
         } else {
-            let tags = try? verseTags?.forChapter(edition.book, edition.chapter)
+            let tags = try? verseTags?.forReaderChapter(edition.book, edition.chapter)
             chapterVerseTags = tags?.verseTags ?? [:]
             chapterTags = tags?.chapterTags ?? []
         }
@@ -226,7 +247,7 @@ extension AppModel {
         if let cached, cached.highlightsRevision == highlightsRevision {
             chapterHighlights = cached.highlights
         } else {
-            chapterHighlights = (try? highlights?.chapter(edition.book, edition.chapter, textId: edition.text)) ?? [:]
+            chapterHighlights = (try? highlights?.readerChapter(edition.book, edition.chapter, textId: edition.text)) ?? [:]
         }
         let presentation = ScriptureChapterPresentation(rows: rows,
             notesRevision: notesRevision, tagsRevision: tagsRevision, highlightsRevision: highlightsRevision,
@@ -237,15 +258,16 @@ extension AppModel {
     }
 
     fileprivate func adjacentChapters(to source: ChapterEdition) async -> AdjacentChapters {
-        let chapters = await bible.chapterNumbers(source.book, textId: source.text)
-        let index = chapters.firstIndex(of: source.chapter)
+        let address = source.address
+        let chapters = await bible.chapterNumbers(address.bookId, textId: source.text)
+        let index = chapters.firstIndex(of: address.chapter)
         let previous = index.flatMap { $0 > 0 ? chapters[$0 - 1] : nil }
         let next = index.flatMap { chapters.indices.contains($0 + 1) ? chapters[$0 + 1] : nil }
         let siblings = previous == nil || next == nil ? await books(for: source.text) : []
-        let bookIndex = siblings.firstIndex { $0.id == source.book }
+        let bookIndex = siblings.firstIndex { $0.id == address.bookId }
 
         func destination(_ chapter: Int?, delta: Int) async -> ChapterEdition? {
-            if let chapter { return ChapterEdition(book: source.book, chapter: chapter, text: source.text) }
+            if let chapter { return ChapterEdition(book: address.bookId, chapter: chapter, text: source.text) }
             guard !Task.isCancelled, let bookIndex, siblings.indices.contains(bookIndex + delta) else { return nil }
             let book = siblings[bookIndex + delta].id
             let chapters = await bible.chapterNumbers(book, textId: source.text)
@@ -269,7 +291,7 @@ extension AppModel {
         var reader = BibleState(tab.state)
         guard !reader.compareMode, ChapterEdition(reader) == source, source.counterpart == fallback else { return }
         var target = fallback
-        if let previous = position?.returnEdition, previous.book == fallback.book, previous.text == fallback.text {
+        if let previous = position?.returnEdition, previous.address.bookId == fallback.book, previous.text == fallback.text {
             target = previous
         } else if let verse = position?.verse,
                   let mapped = PsalmSuperscription.verseCounterpart(source.book, chapter: source.chapter, verse: verse,
@@ -278,16 +300,25 @@ extension AppModel {
         }
         if let position { saveScripturePosition(tabId: tabId, edition: source, position: position) }
         scriptureEditionSources[tabId] = (source, target, position)
+        let isLetter = PassageAliases.isLetterOfJeremiah(source.book, chapter: source.chapter)
+        let groups = isLetter ? consecutiveVerseRuns(ResolvedPassage.savedVerses(in: tab.state, reader: reader)) : []
         reader.translation = target.text
+        reader.bookId = target.book
         reader.chapter = target.chapter
-        reader.verse = nil
-        reader.endVerse = nil
+        if !isLetter {
+            reader.verse = nil
+            reader.endVerse = nil
+        }
+        let passage = ResolvedPassage(textId: target.text, bookId: target.book, chapter: target.chapter,
+                                      verse: reader.verse, endVerse: reader.endVerse, verseGroups: groups)
         update(tabId) {
             $0.state = reader.merged(into: $0.state)
             $0.state.remove("endChapter")
+            if isLetter { $0.state["nativeSelectedVerses"] = passage.savedSelection }
             $0.title = Reference.readerChapterLabel(target.book, target.chapter, textId: target.text)
         }
-        recordRecent(textId: target.text, bookId: target.book, chapter: target.chapter, verse: nil, endVerse: nil)
+        recordRecent(textId: target.text, bookId: target.book, chapter: target.chapter, verse: reader.verse,
+                     endVerse: reader.endVerse, verseGroups: groups)
         #if os(iOS)
         readerNavigationFeedback()
         #endif
@@ -317,16 +348,20 @@ extension AppModel {
     func restoreScripturePosition(tabId: String, edition: ChapterEdition) -> ScriptureReadingPosition? {
         if let transition = scriptureEditionSources[tabId], transition.target == edition {
             scriptureEditionSources.removeValue(forKey: tabId)
-            guard let saved = transition.position ?? savedScripturePosition(tabId: tabId, edition: transition.source) else { return nil }
+            let isLetter = PassageAliases.isLetterOfJeremiah(edition.book, chapter: edition.chapter)
+            guard let saved = transition.position ?? savedScripturePosition(tabId: tabId, edition: transition.source) else {
+                guard isLetter, let tab = findTab(tabId), let verse = BibleState(tab.state).verse else { return nil }
+                return ScriptureReadingPosition(offset: 0, verse: verse, returnEdition: transition.source)
+            }
             if saved.returnEdition == edition, var original = savedScripturePosition(tabId: tabId, edition: edition) {
                 original.returnEdition = transition.source
                 return original
             }
             var verse = saved.verse
             if let number = verse,
-               let mapped = PsalmSuperscription.verseCounterpart(edition.book, chapter: transition.source.chapter, verse: number,
+               let mapped = PsalmSuperscription.verseCounterpart(transition.source.book, chapter: transition.source.chapter, verse: number,
                                                         from: transition.source.text, to: edition.text) {
-                verse = mapped.chapter == edition.chapter ? mapped.verse : nil
+                verse = mapped.chapter == edition.address.chapter ? mapped.verse : nil
             }
             return ScriptureReadingPosition(offset: 0, verse: verse, returnEdition: transition.source)
         }
@@ -391,7 +426,7 @@ struct SharedScriptureVerse: Transferable {
 
     func formattedText() async -> String {
         if row.bookId == "PSA" {
-            let raw = await bible.queryChapter(row.bookId, row.chapter, textId: clipboard.textId)
+            let raw = await bible.queryReaderChapter(row.bookId, row.chapter, textId: clipboard.textId)
             let prepared = clipboard.readerRows(raw, bookId: row.bookId, chapter: row.chapter,
                                                 from: row.verseNum, through: row.verseNum)
             if !prepared.isEmpty { return clipboard.passage(passage.label, rows: prepared) }
@@ -440,7 +475,7 @@ private struct SharedScriptureChapter: Transferable {
 
     func formattedText() async throws -> String {
         let textId = clipboard.textId
-        let rows = await bible.queryChapter(bookId, chapter, textId: textId)
+        let rows = await bible.queryReaderChapter(bookId, chapter, textId: textId)
         guard !rows.isEmpty else { throw CocoaError(.fileReadNoSuchFile) }
         let prepared = PsalmSuperscription.apply(rows, textId: textId, bookId: bookId, chapter: chapter)
         return clipboard.passage(label, rows: prepared, wholeChapter: true)
@@ -651,6 +686,7 @@ struct ScriptureView: View {
             let chapter = ChapterEdition(state)
             if historyRestore(for: state) != nil { return nil }
             if let jump = app.scriptureJumpRequest, jump.tabID == tabId, jump.chapter == chapter { return state.verse }
+            if app.scriptureEditionSources[tabId]?.target == chapter { return nil }
             if scrollTargetScope == selectionScope { return storedScrollTarget }
             let next = passageSelection(state)
             return app.savedScripturePosition(tabId: tabId, edition: chapter)?.selectedVerses == next ? nil : state.verse
@@ -808,12 +844,12 @@ struct ScriptureView: View {
                 _ = await app.readerChapter(target)
             }
         }
-        .task(id: editionAvailabilityBook(st)) {
-            guard let book = editionAvailabilityBook(st), editionAvailability?.book != book else { return }
-            async let kjva = app.bible.chapterNumbers(book, textId: "kjva")
-            async let lxx = app.bible.chapterNumbers(book, textId: "lxx")
-            let availability = await ChapterEditionAvailability(book: book, kjva: Set(kjva), lxx: Set(lxx))
-            guard !Task.isCancelled, editionAvailabilityBook(state) == book else { return }
+        .task(id: editionAvailabilityBooks(st)) {
+            guard let books = editionAvailabilityBooks(st), editionAvailability?.books != books else { return }
+            async let kjva = app.bible.chapterNumbers(books.kjva, textId: "kjva")
+            async let lxx = app.bible.chapterNumbers(books.lxx, textId: "lxx")
+            let availability = await ChapterEditionAvailability(books: books, kjva: Set(kjva), lxx: Set(lxx))
+            guard !Task.isCancelled, editionAvailabilityBooks(state) == books else { return }
             editionAvailability = availability
         }
         .sheet(isPresented: Binding(get: { tagging != nil }, set: { if !$0 { tagging = nil } })) {
@@ -821,8 +857,8 @@ struct ScriptureView: View {
         }
     }
 
-    private func editionAvailabilityBook(_ state: BibleState) -> String? {
-        !state.compareMode && ChapterEdition(state).counterpart != nil ? state.bookId : nil
+    private func editionAvailabilityBooks(_ state: BibleState) -> ChapterEditionAvailability.Books? {
+        state.compareMode ? nil : ChapterEditionAvailability.Books(ChapterEdition(state))
     }
 
     private func chapterKey(_ state: BibleState) -> String {
@@ -1058,8 +1094,10 @@ struct ScriptureView: View {
         selectedVerse = focus
         anchor = focus
         let restoringHistory = historyRestore(for: state) != nil
-        let saved = app.savedScripturePosition(tabId: tabId, edition: ChapterEdition(state))
-        scrollTarget = restoringHistory || (restoringReader && saved?.selectedVerses == next) ? nil : focus
+        let edition = ChapterEdition(state)
+        let restoringEdition = app.scriptureEditionSources[tabId]?.target == edition
+        let saved = app.savedScripturePosition(tabId: tabId, edition: edition)
+        scrollTarget = restoringHistory || restoringEdition || (restoringReader && saved?.selectedVerses == next) ? nil : focus
         selection = next
         publishPresenterSelection(requestsFocus: !restoringReader && !restoringHistory)
     }
@@ -1553,7 +1591,7 @@ struct ScriptureView: View {
                 onComplete()
                 for row in selectedRows {
                     app.attempt("Couldn’t remove the verse highlights") {
-                        try app.highlights?.remove(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum,
+                        try app.highlights?.readerRemove(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum,
                                                    textId: st.translation)
                     }
                 }
@@ -2094,7 +2132,7 @@ struct ScriptureView: View {
             }
             Button {
                 app.attempt("Couldn’t remove the verse highlights") {
-                    try app.highlights?.remove(bookId: verse.bookId, chapter: verse.chapter,
+                    try app.highlights?.readerRemove(bookId: verse.bookId, chapter: verse.chapter,
                                                verse: verse.verseNum, textId: state.translation)
                 }
             } label: {
@@ -2143,14 +2181,23 @@ struct ScriptureView: View {
 
     /// A chip's menu: remove the tag group(s) that cover this verse (or chapter).
     @ViewBuilder func removeMenu(_ tag: TagLite, bookId: String, chapter: Int, verse: Int?) -> some View {
-        let members = ((try? app.verseTags?.members([tag.id])) ?? []).filter { m in
-            verse.map { v in m.verses.contains { $0.bookId == bookId && $0.chapter == chapter && $0.verse == v } }
-                ?? m.wholeChapters.contains { $0.bookId == bookId && $0.chapter == chapter }
-        }
-        ForEach(members) { m in
+        ForEach(tagMembers(tag.id, bookId: bookId, chapter: chapter, verse: verse)) { m in
             Button("Remove “\(m.label)” from #\(tag.name)", role: .destructive) { app.attempt("Couldn’t remove the verse from the tag") { try app.verseTags?.removeMember(m.memberId) } }
         }
         Button("Search #\(tag.name)") { app.openSearch("#\(tag.name)", reuseTab: true) }
+    }
+
+    private func tagMembers(_ id: String, bookId: String, chapter: Int, verse: Int?) -> [TagMemberDetail] {
+        let addresses = Set(PassageAliases.annotationChapters(bookId, chapter: chapter, from: "kjva", to: "kjva"))
+        func matches(_ bookId: String, _ chapter: Int) -> Bool {
+            addresses.contains(PassageAliases.Chapter(bookId: bookId, chapter: chapter))
+        }
+        return ((try? app.verseTags?.members([id])) ?? []).filter { member in
+            if let verse {
+                return member.verses.contains { $0.verse == verse && matches($0.bookId, $0.chapter) }
+            }
+            return member.wholeChapters.contains { matches($0.bookId, $0.chapter) }
+        }
     }
 
     func showLexicon(_ id: String, verse: Int?, newTab: Bool = false) {
@@ -2607,7 +2654,7 @@ extension ScriptureView {
         guard o.count == 2, o[1] > o[0] else { return }
         guard let highlights = app.highlights else { return }
         app.attempt("Couldn’t highlight the selection") {
-            let change = try highlights.toggle(bookId: row.bookId, chapter: row.chapter, verse: verse,
+            let change = try highlights.readerToggle(bookId: row.bookId, chapter: row.chapter, verse: verse,
                                                color: color, textId: st.translation, startChar: o[0], endChar: o[1])
             guard app.autoCopyOnHighlight else { return }
             switch change {
@@ -2777,7 +2824,7 @@ extension ScriptureView {
             let passage = ResolvedPassage(textId: link.textId, bookId: link.bookId, chapter: link.chapter,
                                           verse: link.verse, endVerse: link.endVerse).convertingReaderNumbersToStored
             let reference = passage.label + (link.textId == "lxx" ? " LXX" : "")
-            let raw = await app.bible.queryChapter(link.bookId, link.chapter, textId: link.textId)
+            let raw = await app.bible.queryReaderChapter(link.bookId, link.chapter, textId: link.textId)
             guard !Task.isCancelled else { return [] }
             let rows: [ChapterVerseRow]
             if let first = link.verse, first > 0, first <= 999 {
@@ -2942,7 +2989,7 @@ extension ScriptureView {
             })
         }
         sub.addItem(.separator())
-        sub.addItem(ClosureMenuItem("Remove Highlights") { try? app.highlights?.remove(bookId: v.bookId, chapter: v.chapter, verse: v.verseNum, textId: st.translation) })
+        sub.addItem(ClosureMenuItem("Remove Highlights") { try? app.highlights?.readerRemove(bookId: v.bookId, chapter: v.chapter, verse: v.verseNum, textId: st.translation) })
         hl.submenu = sub; m.addItem(hl)
         m.addItem(ClosureMenuItem("Tag Verse…", image: "tag") {
             tagging = ([TagRange(bookId: v.bookId, chapter: Double(v.chapter), spans: [(Double(v.verseNum), Double(v.verseNum))])], label, "verses")
@@ -2963,10 +3010,7 @@ extension ScriptureView {
     func tagNSMenu(_ name: String, verse: Int?, _ st: BibleState) -> NSMenu {
         let m = NSMenu()
         if let tag = (try? app.verseTags?.list())?.first(where: { $0.name == name }) {
-            let members = ((try? app.verseTags?.members([tag.id])) ?? []).filter { mem in
-                verse.map { v in mem.verses.contains { $0.bookId == st.bookId && $0.chapter == st.chapter && $0.verse == v } }
-                    ?? mem.wholeChapters.contains { $0.bookId == st.bookId && $0.chapter == st.chapter }
-            }
+            let members = tagMembers(tag.id, bookId: st.bookId, chapter: st.chapter, verse: verse)
             for mem in members { m.addItem(ClosureMenuItem("Remove “\(mem.label)” from #\(name)") { app.attempt("Couldn’t remove the verse from the tag") { try app.verseTags?.removeMember(mem.memberId) } }) }
         }
         m.addItem(ClosureMenuItem("Search #\(name)", image: "magnifyingglass") { app.openSearch("#\(name)", reuseTab: true) })

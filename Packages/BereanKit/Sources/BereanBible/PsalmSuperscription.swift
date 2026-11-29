@@ -40,6 +40,10 @@ public enum PsalmSuperscription {
     /// Exact bundled correspondences win for combined/split Psalms. For the
     /// remaining Psalms, align body numbers while preserving storage numbering.
     public static func verseCounterpart(_ bookId: String, chapter: Int, verse: Int, from: String, to: String) -> (chapter: Int, verse: Int)? {
+        if PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter), (1...73).contains(verse),
+           (ChapterMap.isKjv(from) || ChapterMap.isLxx(from)), (ChapterMap.isKjv(to) || ChapterMap.isLxx(to)) {
+            return (PassageAliases.resolve(bookId, chapter: chapter, textId: to).chapter, verse)
+        }
         if let exact = ChapterMap.verseCounterpart(bookId, chapter: chapter, verse: verse, from: from, to: to) {
             if bookId == "PSA", to == "lxx", exact.chapter == 115, exact.verse == 5 { return (115, 4) }
             return exact
