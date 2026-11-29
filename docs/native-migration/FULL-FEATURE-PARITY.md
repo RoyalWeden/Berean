@@ -1,5 +1,8 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+November29 scope update:69b04e22 combines Advanced Search Texts/Books/Chapter on both platforms. Actual-catalog sections/two-column books, native chapter identity, all search paths and local options/history included; prior unscoped viewport fingerprints retained.464tests/112suites and all3ownerbuilds/signatures PASS. Actual Mac chapter/prologue/cold/BackForward/CmdL and iPhone text/book/clear-chip verified; wider tag/history/invalid scope and iPhone chapter-grid matrix remains OPEN. [Precise evidence and limits](ADVANCED-SEARCH-SCOPE-2026-11-29.md). Earlier ready/missing labels below are historical, not instructions to duplicate this implementation.
+
+
 November28 partial parity: tab navigation and document destination semantics now follow latest owner rules (tab-local Back, fresh readers, MRU Close). Native Presenter gains live intra-verse position source and reflow/resume; Notes gains scene-focused CmdP and verified reference blocks in print. These are implemented, not yet native UI-accepted. Advanced Search combined scope/chapter filtering, richer reference cards and wider Presenter parity remain OPEN; prepared CC13/14 packets in AI-WORK-QUEUE. Brenton53-book corpus matches legacy; picker duplicate identities fixed. See focused November28 reports.
 
 

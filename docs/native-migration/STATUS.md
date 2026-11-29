@@ -1,5 +1,8 @@
 # Berean Native Migration — Live Status
 
+November29 scope update:69b04e22 combines Advanced Search Texts/Books/Chapter on both platforms. Actual-catalog sections/two-column books, native chapter identity, all search paths and local options/history included; prior unscoped viewport fingerprints retained.464tests/112suites and all3ownerbuilds/signatures PASS. Actual Mac chapter/prologue/cold/BackForward/CmdL and iPhone text/book/clear-chip verified; wider tag/history/invalid scope and iPhone chapter-grid matrix remains OPEN. [Precise evidence and limits](ADVANCED-SEARCH-SCOPE-2026-11-29.md). Earlier ready/missing labels below are historical, not instructions to duplicate this implementation.
+
+
 November28 current: source204dcb2e contains tab-local navigation, MRU close, fresh Scripture reference destinations, panel-local lexicon history/wrapping/hover, Messages polish, unique two-column picker sections, simplified Compare, focused Notes printing and live Presenter follow. Full443tests/106suites PASS; cd958 all3builds/signatures PASS; final204d Mac/simulator/signed-device builds and strict signatures PASS, development identities/no cloud-group entitlements verified; signing configuration unchanged. Native UI blocked by cgWindowNotFound, so no new-source visual/interaction pass is claimed. Broad migration remains ACTIVE. Start with HANDOFF/CURRENT and OWNER-QUEUE-2026-11-28; older dated receipts below are historical.
 
 

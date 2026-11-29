@@ -1,5 +1,8 @@
 # Visual & UX parity — existing Berean (Electron/React) vs native (SwiftUI)
 
+November29 scope update:69b04e22 combines Advanced Search Texts/Books/Chapter on both platforms. Actual-catalog sections/two-column books, native chapter identity, all search paths and local options/history included; prior unscoped viewport fingerprints retained.464tests/112suites and all3ownerbuilds/signatures PASS. Actual Mac chapter/prologue/cold/BackForward/CmdL and iPhone text/book/clear-chip verified; wider tag/history/invalid scope and iPhone chapter-grid matrix remains OPEN. [Precise evidence and limits](ADVANCED-SEARCH-SCOPE-2026-11-29.md). Earlier ready/missing labels below are historical, not instructions to duplicate this implementation.
+
+
 Living tracker. Every visible native feature is compared against the existing desktop app before it is called
 UI-complete (gate in `EXECUTION-PLAYBOOK.md` → "UI-complete gate").
 
