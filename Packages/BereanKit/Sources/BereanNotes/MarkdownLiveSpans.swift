@@ -40,7 +40,6 @@ public enum MarkdownLiveSpans {
     nonisolated(unsafe) static let ruleLine = rx("^[ \\t]*(?:-[ \\t]*){3,}$|^[ \\t]*(?:\\*[ \\t]*){3,}$|^[ \\t]*(?:_[ \\t]*){3,}$")
     nonisolated(unsafe) static let tableRule = rx("^[ \\t]*\\|?[ \\t]*:?-{3,}:?[ \\t]*(?:\\|[ \\t]*:?-{3,}:?[ \\t]*)*\\|?[ \\t]*$")
     nonisolated(unsafe) static let structureLine = rx("^[ \\t]*<!--\\s*/?berean:[^>]*-->[ \\t]*$")
-    nonisolated(unsafe) static let fence = rx("^[ \\t]*(?:`{3,}[^`]*$|~{3,})")
 
     // Inline patterns, applied in order; earlier matches win (code spans first, so their contents stay literal).
     nonisolated(unsafe) static let inline: [(NSRegularExpression, (NSTextCheckingResult, NSString) -> [Span])] = [
@@ -87,7 +86,7 @@ public enum MarkdownLiveSpans {
     public static func spans(_ text: String) -> [Span] {
         let s = text as NSString
         var out: [Span] = []
-        var inFence = false
+        var inFence: NoteCodeFence?
         var lineStart = 0
         var activeTableColumns = 0
         var previousTableRow: (range: NSRange, spanIndex: Int)?
@@ -170,12 +169,21 @@ public enum MarkdownLiveSpans {
         }
     }
 
-    static func lineSpans(_ s: NSString, _ r: NSRange, inFence: inout Bool) -> [Span] {
+    static func lineSpans(_ s: NSString, _ r: NSRange, inFence: inout NoteCodeFence?) -> [Span] {
         let line = s.substring(with: r) as NSString
         let full = NSRange(location: 0, length: line.length)
         func abs(_ x: NSRange) -> NSRange { NSRange(location: r.location + x.location, length: x.length) }
-        if fence.firstMatch(in: line as String, range: full) != nil { inFence.toggle(); return [Span(r, .codeBlock), Span(r, .hidden)] }
-        if inFence { return [Span(r, .codeBlock)] }
+        if let fence = inFence {
+            if fence.closes(line as String) {
+                inFence = nil
+                return [Span(r, .codeBlock), Span(r, .hidden)]
+            }
+            return [Span(r, .codeBlock)]
+        }
+        if let fence = NoteCodeFence(opening: line as String) {
+            inFence = fence
+            return [Span(r, .codeBlock), Span(r, .hidden)]
+        }
         if structureLine.firstMatch(in: line as String, range: full) != nil { return [Span(r, .structure), Span(r, .hidden)] }
         if ruleLine.firstMatch(in: line as String, range: full) != nil, r.length > 0 { return [Span(r, .rule)] }
         if tableRule.firstMatch(in: line as String, range: full) != nil, line.contains("|") { return [Span(r, .tableRule)] }

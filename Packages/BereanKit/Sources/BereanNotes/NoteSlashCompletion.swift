@@ -38,11 +38,15 @@ public struct NoteSlashCompletion: Equatable, Sendable {
     }
 
     private static func insideFence(_ source: NSString, before location: Int) -> Bool {
-        var fences = 0
+        var fence: NoteCodeFence?
         source.substring(to: location).enumerateLines { line, _ in
-            if MarkdownLiveSpans.fence.firstMatch(in: line, range: NSRange(location: 0, length: line.utf16.count)) != nil { fences += 1 }
+            if let current = fence {
+                if current.closes(line) { fence = nil }
+            } else {
+                fence = NoteCodeFence(opening: line)
+            }
         }
-        return fences % 2 == 1
+        return fence != nil
     }
 }
 

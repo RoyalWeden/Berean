@@ -96,7 +96,7 @@ struct BereanMacApp: App {
                 Button("Print…") {
                     guard isStudyWindow == true, let window = NSApp.keyWindow,
                           window.sheetParent == nil, window.attachedSheet == nil else { return }
-                    printFocusedNote?()
+                    printFocusedNote?.run()
                 }
                 .keyboardShortcut("p")
                 .disabled(isStudyWindow != true || printFocusedNote == nil)

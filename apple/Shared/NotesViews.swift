@@ -648,10 +648,24 @@ func noteBlockReturnEdit(in text: NSString, selection: NSRange)
 }
 
 #if os(macOS)
-private struct PrintFocusedNoteKey: FocusedValueKey { typealias Value = @MainActor () -> Void }
+struct FocusedNotePrintCommand: Equatable {
+    let editorToken: UUID
+    let noteID: String
+    let title: String
+    let body: String
+    let scriptureBlocks: [NoteScriptureBlock]
+    let run: @MainActor () -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.editorToken == rhs.editorToken && lhs.noteID == rhs.noteID
+            && lhs.title == rhs.title && lhs.body == rhs.body && lhs.scriptureBlocks == rhs.scriptureBlocks
+    }
+}
+
+private struct PrintFocusedNoteKey: FocusedValueKey { typealias Value = FocusedNotePrintCommand }
 
 extension FocusedValues {
-    var printFocusedNote: (@MainActor () -> Void)? {
+    var printFocusedNote: FocusedNotePrintCommand? {
         get { self[PrintFocusedNoteKey.self] }
         set { self[PrintFocusedNoteKey.self] = newValue }
     }
@@ -826,7 +840,7 @@ struct NoteDetailView: View {
             }
         }
         #if os(macOS)
-        .focusedSceneValue(\.printFocusedNote, canPrintCurrentNote ? printCurrentNote : nil)
+        .focusedSceneValue(\.printFocusedNote, focusedNotePrintCommand)
         #endif
         .navigationTitle(note.flatMap(dailyHeader) ?? (title.isEmpty ? "Untitled" : title))
         #if os(iOS)
@@ -1771,11 +1785,24 @@ struct NoteDetailView: View {
         mountedNoteId == noteId && loadedId == noteId && note?.id == noteId && note?.deletedAt == nil
     }
 
+    private var printableScriptureBlocks: [NoteScriptureBlock] {
+        verifiedScriptureInput == scriptureBlockInput ? visibleScriptureBlocks : []
+    }
+
+    #if os(macOS)
+    private var focusedNotePrintCommand: FocusedNotePrintCommand? {
+        guard canPrintCurrentNote else { return nil }
+        return FocusedNotePrintCommand(editorToken: editorToken, noteID: noteId,
+                                       title: note.flatMap(dailyHeader) ?? title, body: content,
+                                       scriptureBlocks: printableScriptureBlocks, run: printCurrentNote)
+    }
+    #endif
+
     private func printCurrentNote() {
         guard canPrintCurrentNote, let saved = saveNow() else { return }
         saveTask?.cancel()
-        let verified = verifiedScriptureInput == scriptureBlockInput ? visibleScriptureBlocks : []
-        printNote(title: dailyHeader(saved) ?? saved.displayTitle, body: saved.content, scriptureBlocks: verified)
+        printNote(title: dailyHeader(saved) ?? saved.displayTitle, body: saved.content,
+                  scriptureBlocks: printableScriptureBlocks)
     }
 
     /// Editing paused for two minutes → snapshot a version (SNAPSHOT_IDLE_MS in the desktop editor).
@@ -2182,23 +2209,19 @@ private enum NotePreviewBlock {
                     continue
                 }
             }
-            if let mark = trimmed.first, mark == "`" || mark == "~" {
-                let length = trimmed.prefix { $0 == mark }.count
-                if length >= 3, mark == "~" || !trimmed.dropFirst(length).contains(mark) {
-                    index += 1
-                    var code: [String] = []
-                    while index < lines.count {
-                        let candidate = lines[index].trimmingCharacters(in: .whitespaces)
-                        if candidate.count >= length, candidate.allSatisfy({ $0 == mark }) {
-                            index += 1
-                            break
-                        }
-                        if limit.map({ code.count < $0 }) ?? true { code.append(lines[index]) }
+            if let fence = NoteCodeFence(opening: line) {
+                index += 1
+                var code: [String] = []
+                while index < lines.count {
+                    if fence.closes(lines[index]) {
                         index += 1
+                        break
                     }
-                    blocks.append(.code(code))
-                    continue
+                    if limit.map({ code.count < $0 }) ?? true { code.append(lines[index]) }
+                    index += 1
                 }
+                blocks.append(.code(code))
+                continue
             }
             if let quote = quotedContent(line), quote.hasPrefix("[!"),
                let end = quote.firstIndex(of: "]"),
@@ -2502,8 +2525,10 @@ private enum NotePrintMarkup {
 
     private static func contents(_ body: String, scriptureBlocks: [NoteScriptureBlock]) -> String {
         let source = body as NSString
+        let literal = MarkdownLiveSpans.spans(body).filter { $0.kind == .codeBlock || $0.kind == .code }.map(\.range)
         let ranges = (NoteLexiconBlock.detect(in: body).map(\.range)
             + scriptureBlocks.filter { $0.isCurrent(in: body) }.map(\.range))
+            .filter { range in !literal.contains { NSIntersectionRange(range, $0).length > 0 } }
             .sorted { $0.location < $1.location }
         guard !ranges.isEmpty else { return NotePreviewBlock.parse(body).map(block).joined(separator: "\n") }
 
@@ -2559,10 +2584,10 @@ private enum NotePrintMarkup {
             // An inline image line prints as the image (saved width, caption) — data: images only,
             // so printing never fetches from the network.
             if let image = NoteImages.find(in: trimmed).first, image.range.location == 0,
-               image.source.hasPrefix("data:image/") {
+               let bytes = NoteImages.dataURIBytes(image.source), let mime = NoteImages.mimeType(of: bytes) {
                 let width = image.width.map { "width: \(min($0, 640))px; " } ?? ""
                 let caption = image.alt.isEmpty ? "" : "<p style=\"font-size: 9pt; color: #666; margin-top: 2pt\">\(escape(image.alt))</p>"
-                return "<p><img src=\"\(image.source)\" style=\"\(width)max-width: 100%;\" alt=\"\(escape(image.alt))\"></p>\(caption)"
+                return "<p><img src=\"data:\(mime);base64,\(bytes.base64EncodedString())\" style=\"\(width)max-width: 100%;\" alt=\"\(attributeEscape(image.alt))\"></p>\(caption)"
             }
             let headingLevel = trimmed.prefix { $0 == "#" }.count
             if (1...3).contains(headingLevel), trimmed.dropFirst(headingLevel).first == " " {
@@ -2602,6 +2627,11 @@ private enum NotePrintMarkup {
                 }
             }
         }.joined()
+    }
+
+    private static func attributeEscape(_ source: String) -> String {
+        escape(source).replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
     }
 
     private static func escape(_ source: String) -> String {
