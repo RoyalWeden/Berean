@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+- [iPhone Presenter implementation packet](IOS-PRESENTER-PLAN-2026-11-29.md): actual missing mobile capability, first-level access after a working read-only preview, routing/data guards and acceptance.
+
 - [Focused Mac sidebar shortcut](FOCUSED-SIDEBAR-2026-11-29.md): actual two-window reproduction/fix, Presenter/Messages command guards and wider DX05 boundary.
 
 Newest: [Rich reference previews, independent block links and utility/footer/grid refinements](NOTES-REFERENCE-PREVIEWS-2026-11-29.md), including481tests, final ef builds, actual Mac+iPhone checks, caught/fixed peek crash and remaining CC15/16/17. Begin HANDOFF/CURRENT.

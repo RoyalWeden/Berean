@@ -2319,3 +2319,6 @@ fd4f1eb2 compiles canonical translation-independent membership, preventing BAR6/
 
 - Follow-up a904f054: ControlCmdS now targets the focused Mac study sidebar; two-window and Presenter/Messages guards accepted. Broader DX05 remains open.
 - Follow-up647d9dc8: explicitly typed Compare study-refresh helpers address a second older-compiler inference failure; all3local builds/signatures and finalphone Compare accepted, hosted proof pending.
+
+- Full Compare inference follow-up86361cfb separates the entire modifier chain/typed viewport callback; all3 local builds and actual Mac/iPhone controls/selection/picker/selected-column Presenter consumption pass. Exact older-compiler hosted proof pending; three prior failures remain documented.
+- Audited missing iPhone Presenter capability and prepared explicit implementation/acceptance packet CC18; not delivered by a menu-only change.
