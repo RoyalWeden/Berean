@@ -84,11 +84,10 @@ struct BereanSidebar: View {
                         .contentShape(.rect)
                 }
                 .help("Open Messages (⌃⌘C)")
-                PresenterLaunchButton()
-                    .frame(maxWidth: .infinity, minHeight: 32)
+                PresenterLaunchButton(expands: true)
             }
             .labelStyle(.iconOnly)
-            .font(.callout)
+            .font(.system(size: 15))
             .lineLimit(1)
             .buttonStyle(SidebarRowButtonStyle())
             .padding(.horizontal, 8).padding(.vertical, 6)
@@ -916,10 +915,14 @@ struct MacArchivedTabsSheet: View {
 /// A window-level tool, kept beside the other study tools rather than tab actions.
 struct PresenterLaunchButton: View {
     @Environment(\.openWindow) private var openWindow
+    var expands = false
 
     var body: some View {
         Button { openWindow(id: "presenter") } label: {
             Label("Presenter", systemImage: "play.rectangle.on.rectangle")
+                // The hover surface belongs inside the button label, matching
+                // the two neighboring utility buttons rather than only its glyph.
+                .frame(maxWidth: expands ? .infinity : nil, minHeight: expands ? 32 : nil)
                 .contentShape(.rect)
         }
         .labelStyle(.iconOnly)
