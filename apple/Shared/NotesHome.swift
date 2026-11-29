@@ -1297,6 +1297,9 @@ struct NotesHomeView: View {
         }
         .padding(16)
         .frame(width: 320, height: 240, alignment: .topLeading)
+        // UIKit hosts context-menu previews outside the note list's tree.
+        // Carry the model explicitly for asynchronous rich reference cards.
+        .environment(app)
     }
 
     private func openNoteFromList(_ note: Note, searchPosition: SearchPosition?, newTab: Bool = false) {
