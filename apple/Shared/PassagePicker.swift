@@ -46,6 +46,22 @@ private struct PassageBookSection: Identifiable {
     }
 }
 
+struct BookPickerColumns: DynamicProperty {
+    @ScaledMetric(relativeTo: .body) private var minimumTileWidth: CGFloat = 104
+
+    func items(for width: CGFloat) -> [GridItem] {
+        let spacing: CGFloat = 8
+        #if os(iOS)
+        let count = if width >= 3 * minimumTileWidth + 2 * spacing { 3 }
+        else if width >= 2 * minimumTileWidth + spacing { 2 }
+        else { 1 }
+        #else
+        let count = 2
+        #endif
+        return Array(repeating: GridItem(.flexible(), spacing: spacing), count: count)
+    }
+}
+
 extension AppModel {
     static let recentKey = "nativeRecentPassages"
 
@@ -75,6 +91,8 @@ extension AppModel {
 /// The passage navigator: search & history (left), books → chapters (middle), texts (right).
 struct PassagePicker: View {
     @Environment(AppModel.self) private var app
+    private var bookLayout = BookPickerColumns()
+    private static let bookGridInset: CGFloat = 12
     let textId: String
     let currentBook: String
     let currentChapter: Int
@@ -137,16 +155,18 @@ struct PassagePicker: View {
     var body: some View {
         Group {
             if usesCompactLayout {
-                VStack(spacing: 0) {
-                    compactHeader
-                    if trimmed.isEmpty { middleColumn }
-                    else { leftColumn }
+                GeometryReader { geometry in
+                    VStack(spacing: 0) {
+                        compactHeader
+                        if trimmed.isEmpty { middleColumn(atWidth: geometry.size.width) }
+                        else { leftColumn }
+                    }
                 }
             } else {
                 HStack(spacing: 0) {
                     leftColumn.frame(width: 250)
                     Divider()
-                    middleColumn.frame(width: 330)
+                    middleColumn(atWidth: 330).frame(width: 330)
                     Divider()
                     textColumn.frame(width: 210)
                 }
@@ -407,7 +427,7 @@ struct PassagePicker: View {
 
     // MARK: middle — books, then chapters (with an internal Back)
 
-    @ViewBuilder var middleColumn: some View {
+    @ViewBuilder private func middleColumn(atWidth width: CGFloat) -> some View {
         if loadedRequest != BrowseRequest(text: text, choice: bookChoice) {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let grid = verseGrid {
@@ -494,7 +514,7 @@ struct PassagePicker: View {
                     bookSectionPicker(selection: activeBookSection)
                 }
                 ScrollViewReader { proxy in
-                    bookList
+                    bookList(columns: bookLayout.items(for: width - 2 * Self.bookGridInset))
                         .id(activeBookSection)
                         .onAppear {
                             if text == textId, displayedBookSections.contains(where: { $0.books.contains { $0.id == currentBook } }) {
@@ -537,23 +557,24 @@ struct PassagePicker: View {
         .padding(.vertical, 8)
     }
 
-    private var bookList: some View {
+    private func bookList(columns: [GridItem]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: usesCompactLayout ? 14 : 8,
                        pinnedViews: usesCompactLayout ? [.sectionHeaders] : []) {
                 ForEach(displayedBookSections) { section in
                     Section {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())],
-                                  spacing: usesCompactLayout ? 6 : 4) {
+                        LazyVGrid(columns: columns, spacing: usesCompactLayout ? 6 : 4) {
                             ForEach(section.books, id: \.id) { book in
                                 Group {
-                                    if usesCompactLayout { bookTile(book) }
-                                    else { bookRow(book) }
+                                    if usesCompactLayout {
+                                        Self.bookTile(book, in: text, selected: book.id == currentBook && text == textId,
+                                                      showsChapterCount: true) { open(book, in: text) }
+                                    } else { bookRow(book) }
                                 }
                                 .id(book.id)
                             }
                         }
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, Self.bookGridInset)
                     } header: {
                         if activeBookSection == nil, hasTestamentSections {
                             Text(Self.sectionTitle(section.id)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -598,28 +619,29 @@ struct PassagePicker: View {
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 
-    private func bookTile(_ b: BookRow) -> some View {
-        let current = b.id == currentBook && text == textId
-        return Button { open(b, in: text) } label: {
+    static func bookTile(_ book: BookRow, in textId: String, selected: Bool, showsChapterCount: Bool = false,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             VStack(spacing: 1) {
-                Text(Self.pickerBookName(b, in: text))
-                    .font(.subheadline.weight(current ? .semibold : .regular))
-                    .lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
-                if b.chaptersCount > 1 {
-                    Text("\(b.chaptersCount)").font(.caption2).monospacedDigit()
-                        .foregroundStyle(current ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
+                Text(pickerBookName(book, in: textId))
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if showsChapterCount && book.chaptersCount > 1 {
+                    Text("\(book.chaptersCount)").font(.caption2).monospacedDigit()
+                        .foregroundStyle(selected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.tertiary))
                 }
             }
-            .foregroundStyle(current ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .padding(4)
             .frame(maxWidth: .infinity, minHeight: 46)
-            .padding(.horizontal, 4)
-            .background(current ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary.opacity(0.6)),
+            .background(selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary.opacity(0.6)),
                         in: .rect(cornerRadius: 8))
             .contentShape(.rect)
         }
         .buttonStyle(.interactivePlain)
-        .accessibilityLabel(b.chaptersCount > 1 ? "\(b.name), \(b.chaptersCount) chapters" : b.name)
-        .accessibilityAddTraits(current ? .isSelected : [])
+        .accessibilityLabel(showsChapterCount && book.chaptersCount > 1 ? "\(book.name), \(book.chaptersCount) chapters" : book.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     static func pickerBookName(_ book: BookRow, in textId: String) -> String {

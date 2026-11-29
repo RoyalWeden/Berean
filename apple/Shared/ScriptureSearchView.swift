@@ -1523,6 +1523,7 @@ extension View {
 /// a chapter is clicked; it must not silently change a multi-text search.
 private struct ScriptureSearchScopePicker: View {
     @Environment(AppModel.self) private var app
+    private var bookLayout = BookPickerColumns()
     let texts: [String]
     let books: [String]
     let testament: String
@@ -1592,17 +1593,19 @@ private struct ScriptureSearchScopePicker: View {
                 }
             }
             .padding(10).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    switch page {
-                    case .texts: textChoices
-                    case .books: bookChoices
-                    case .chapter: chapterChoices
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        switch page {
+                        case .texts: textChoices
+                        case .books: bookChoices(columns: bookLayout.items(for: geometry.size.width))
+                        case .chapter: chapterChoices(bookColumns: bookLayout.items(for: geometry.size.width))
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollDismissesKeyboard(.interactively)
             Divider()
             HStack(alignment: .firstTextBaseline) {
                 if let chapter {
@@ -1660,6 +1663,19 @@ private struct ScriptureSearchScopePicker: View {
         .accessibilityValue(selected ? "Selected" : "Not selected")
     }
 
+    private func bookChoice(_ entry: CatalogBook, selected: Bool, action: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        PassagePicker.bookTile(entry.book, in: entry.textId, selected: selected) {
+            finding = false
+            action()
+        }
+        .accessibilityValue(selected ? "Selected" : "Not selected")
+        #else
+        choice(PassagePicker.pickerBookName(entry.book, in: entry.textId), selected: selected, action: action)
+            .accessibilityLabel(entry.book.name)
+        #endif
+    }
+
     private var textChoices: some View {
         VStack(alignment: .leading, spacing: 6) {
             if query.isEmpty {
@@ -1688,7 +1704,7 @@ private struct ScriptureSearchScopePicker: View {
         }
     }
 
-    private var bookChoices: some View {
+    private func bookChoices(columns: [GridItem]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(books.isEmpty ? "All available books" : "\(books.count) selected books").font(.caption).foregroundStyle(.secondary)
@@ -1710,9 +1726,9 @@ private struct ScriptureSearchScopePicker: View {
                 let group = entries.filter { $0.book.testament == code }
                 if !group.isEmpty {
                     Text(title(code)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
+                    LazyVGrid(columns: columns, spacing: 4) {
                         ForEach(group) { entry in
-                            choice(PassagePicker.pickerBookName(entry.book, in: entry.textId), selected: books.contains(entry.book.id)) {
+                            bookChoice(entry, selected: books.contains(entry.book.id)) {
                                 onBooks(books.contains(entry.book.id) ? books.filter { $0 != entry.book.id } : books + [entry.book.id])
                             }
                         }
@@ -1722,7 +1738,7 @@ private struct ScriptureSearchScopePicker: View {
         }
     }
 
-    private var chapterChoices: some View {
+    private func chapterChoices(bookColumns: [GridItem]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker("Text", selection: Binding(get: { draftText }, set: { draftText = $0; draftBook = ""; find = ""; finding = false })) {
                 ForEach(availableTexts) { Text($0.name).tag($0.id) }
@@ -1756,9 +1772,9 @@ private struct ScriptureSearchScopePicker: View {
             } else {
                 let filtered = entries.filter(matches)
                 if filtered.isEmpty { Text("No matching books").foregroundStyle(.secondary) }
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 4) {
+                LazyVGrid(columns: bookColumns, spacing: 4) {
                     ForEach(filtered) { entry in
-                        choice(PassagePicker.pickerBookName(entry.book, in: entry.textId), selected: false) { draftBook = entry.book.id; find = "" }
+                        bookChoice(entry, selected: false) { draftBook = entry.book.id; find = "" }
                     }
                 }
             }
