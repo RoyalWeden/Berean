@@ -1288,7 +1288,7 @@ struct NotesHomeView: View {
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
-                    MarkdownText(n.content, maxBlocks: 16)
+                    RichNotePreview(source: n.content, textId: n.textId, identity: n.id, maxBlocks: 16)
                         .font(.callout)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

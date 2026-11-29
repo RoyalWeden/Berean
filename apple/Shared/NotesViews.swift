@@ -1885,41 +1885,184 @@ private struct NoteTableCellLayout: Layout {
     }
 }
 
+/// Expanded read-only note surfaces opt into verified reference cards. Tiny
+/// list/tab thumbnails keep their existing inexpensive Markdown rendering.
+struct RichNotePreview: View {
+    @Environment(AppModel.self) private var app
+    let source: String
+    var textId: String? = nil
+    var identity = ""
+    var maxBlocks: Int? = nil
+    var interactive = true
+
+    private struct Request: Equatable {
+        let source: String
+        let identity: String
+        let textId: String
+        let hermas: HermasText
+        let scripture: Bool
+        let threshold: Double
+        let replacer: Bool
+        let rules: [WordReplacerRule]
+        let catalogCount: Int
+    }
+    private struct Snapshot {
+        let request: Request
+        let segments: [BereanNotes.NoteReferencePreview.Segment]
+    }
+    @State private var snapshot: Snapshot?
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .body) private var previewBodySize = 14.0
+    #else
+    @ScaledMetric(relativeTo: .body) private var previewBodySize = 17.0
+    #endif
+    private var request: Request {
+        Request(source: source, identity: identity, textId: textId ?? app.defaultText,
+                hermas: HermasText(rawValue: textId ?? "") ?? app.hermasEdition,
+                scripture: app.noteScriptureBlock, threshold: app.noteScriptureBlockThreshold,
+                replacer: app.wordReplacerEnabled, rules: app.wordReplacerRules,
+                catalogCount: app.bookCatalog.count)
+    }
+
+    var body: some View {
+        let input = request
+        MarkdownText(source, maxBlocks: maxBlocks, interactive: interactive, presentation: .document,
+                     referenceSegments: snapshot?.request == input ? snapshot?.segments : nil)
+            .font(ScriptureFont.font(app.notesFontFamily, size: previewBodySize))
+            .task(id: input) { await prepare(input) }
+    }
+
+    private func prepare(_ input: Request) async {
+        let scan = Task.detached(priority: .userInitiated) {
+            input.scripture ? Array(NoteScriptureBlock.candidates(in: input.source, hermas: input.hermas).prefix(16)) : []
+        }
+        let blocks = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+        guard !Task.isCancelled, input == request else { return }
+        let candidates = blocks.compactMap { block -> NoteScriptureBlockVerification.Candidate? in
+            guard let passage = app.resolvePassage(block.reference, preferring: input.textId),
+                  let parsed = Reference.parse(block.reference, hermas: HermasText(rawValue: passage.textId) ?? input.hermas) else { return nil }
+            return .init(block: block, reference: parsed, textId: passage.textId)
+        }
+        let verified = await NoteScriptureBlockVerification.verified(candidates, in: input.source, bible: app.bible,
+            replacer: input.replacer, rules: input.rules, threshold: input.threshold)
+        guard !Task.isCancelled, input == request else { return }
+        let projection = Task.detached(priority: .userInitiated) {
+            BereanNotes.NoteReferencePreview.segments(in: input.source, verifiedScripture: verified)
+        }
+        let segments = await withTaskCancellationHandler { await projection.value } onCancel: { projection.cancel() }
+        guard !Task.isCancelled, input == request else { return }
+        snapshot = Snapshot(request: input, segments: segments)
+    }
+}
+
 struct MarkdownText: View {
     let source: String
     let expands: Bool
     let maxBlocks: Int?
     let interactive: Bool
     let presentation: NotePreviewPresentation
+    let referenceSegments: [BereanNotes.NoteReferencePreview.Segment]?
     private var compact: Bool { presentation == .compact }
     init(_ s: String, expands: Bool = true, maxBlocks: Int? = nil, interactive: Bool = true,
-         presentation: NotePreviewPresentation? = nil) {
+         presentation: NotePreviewPresentation? = nil, referenceSegments: [BereanNotes.NoteReferencePreview.Segment]? = nil) {
         source = s
         self.expands = expands
         self.maxBlocks = maxBlocks
         self.interactive = interactive
         self.presentation = presentation ?? (interactive ? .document : .compact)
+        self.referenceSegments = referenceSegments
     }
+
+    private enum RenderedBlock {
+        case content(NotePreviewBlock)
+        case reference(BereanNotes.NoteReferencePreview.Card)
+    }
+    private var renderedBlocks: [RenderedBlock] {
+        var result: [RenderedBlock] = []
+        for segment in referenceSegments ?? [.markdown(source)] {
+            let remaining = maxBlocks.map { max(0, $0 - result.count) }
+            if remaining == 0 { break }
+            switch segment {
+            case .markdown(let text):
+                // Cards supply their own paragraph spacing; boundary newlines
+                // must not turn into several extra blank preview rows.
+                let markdown = referenceSegments == nil ? text : text.trimmingCharacters(in: .newlines)
+                if !markdown.isEmpty { result += NotePreviewBlock.parse(markdown, limit: remaining).map(RenderedBlock.content) }
+            case .reference(let card): result.append(.reference(card))
+            }
+        }
+        return result
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 4 : 10) {
-            ForEach(Array(NotePreviewBlock.parse(source, limit: maxBlocks).enumerated()), id: \.offset) { _, previewBlock in
-                switch previewBlock {
-                case .line(let line): block(line)
-                case .code(let lines):
-                    Text(verbatim: lines.joined(separator: "\n"))
-                        .fontDesign(.monospaced)
-                        .padding(compact ? 8 : 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.secondary.opacity(0.07), in: .rect(cornerRadius: 8))
-                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary) }
-                case .table(let table): tableView(table)
-                case .callout(let kind, let title, let body): calloutView(kind, title: title, body: body)
+            ForEach(Array(renderedBlocks.enumerated()), id: \.offset) { _, rendered in
+                switch rendered {
+                case .content(let content): previewBlock(content)
+                case .reference(let card): referenceCard(card)
                 }
             }
         }
         .lineSpacing(compact ? 0 : 2)
         .frame(maxWidth: expands ? .infinity : nil, alignment: .leading)
     }
+    @ViewBuilder private func previewBlock(_ content: NotePreviewBlock) -> some View {
+        switch content {
+        case .line(let line): block(line)
+        case .code(let lines):
+            Text(verbatim: lines.joined(separator: "\n"))
+                .fontDesign(.monospaced)
+                .padding(compact ? 8 : 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.07), in: .rect(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary) }
+        case .table(let table): tableView(table)
+        case .callout(let kind, let title, let body): calloutView(kind, title: title, body: body)
+        }
+    }
+
+    private func referenceCard(_ card: BereanNotes.NoteReferencePreview.Card) -> some View {
+        let scripture = card.kind == .scripture
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Image(systemName: scripture ? "book" : "character.book.closed")
+                    .font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                referenceHeading(card)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            MarkdownText(card.body, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation)
+        }
+        .padding(compact ? 8 : 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.06), in: .rect(cornerRadius: 9))
+        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.quaternary) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(scripture ? "Scripture quotation" : "Lexicon entry")
+    }
+
+    private func referenceHeadingText(_ card: BereanNotes.NoteReferencePreview.Card) -> AttributedString {
+        var heading = styledNotePreviewInline(card.heading, interactive: interactive)
+        if interactive {
+            switch card.kind {
+            case .scripture:
+                heading.link = card.heading.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+                    .flatMap { URL(string: "berean-note:" + $0) }
+            case .lexicon(let number): heading.link = URL(string: "berean-native-dev://lexicon/" + number)
+            }
+        }
+        return heading
+    }
+
+    @ViewBuilder private func referenceHeading(_ card: BereanNotes.NoteReferencePreview.Card) -> some View {
+        let heading = referenceHeadingText(card)
+        #if os(macOS)
+        if heading.link != nil { ReferenceLinkText(text: heading, semibold: true) }
+        else { Text(heading).fontWeight(.semibold) }
+        #else
+        Text(heading).fontWeight(.semibold)
+        #endif
+    }
+
     private func calloutView(_ kind: NoteCalloutKind, title: String, body: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -2967,6 +3110,7 @@ struct NoteVersionHistoryView: View {
     let currentContent: String
     let onRestore: (String) -> Void
     @State private var versions: [NoteVersion] = []
+    @State private var previewTextId: String?
     @State private var selection: String?
     @State private var confirmRestore = false
 
@@ -3100,7 +3244,8 @@ struct NoteVersionHistoryView: View {
                         }
                     }
                     Divider()
-                    MarkdownText(selected.content)
+                    RichNotePreview(source: selected.content, textId: previewTextId,
+                                    identity: selected.id)
                 }
                 .textSelection(.enabled)
                 .frame(maxWidth: 720, alignment: .leading)
@@ -3130,7 +3275,11 @@ struct NoteVersionHistoryView: View {
             .formatted(.dateTime.month().day().year().hour().minute())
     }
 
-    func load() { versions = (try? app.notes?.versions(of: noteId)) ?? []; selection = versions.first?.id }
+    func load() {
+        previewTextId = (try? app.notes?.one(noteId))?.textId
+        versions = (try? app.notes?.versions(of: noteId)) ?? []
+        selection = versions.first?.id
+    }
 
     static func kindLabel(_ kind: String) -> String {
         switch kind { case "manual": "Saved manually"; case "pre-restore": "Before restore"; default: "Autosaved" }

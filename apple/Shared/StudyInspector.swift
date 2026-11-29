@@ -441,6 +441,22 @@ private struct PaletteQueryField: NSViewRepresentable {
 }
 
 /// The Mac palette uses the same results for routine navigation and explicit New Tab.
+private struct PaletteFooterButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+    var active = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.primary.opacity(enabled ? (configuration.isPressed ? 0.12 : hovered || active ? 0.07 : 0) : 0), in: .capsule)
+            .contentShape(.capsule)
+            .opacity(enabled ? 1 : 0.45)
+            .clickableCursor(enabled)
+            .onHover { hovered = $0 }
+            .animation(.easeOut(duration: 0.10), value: hovered)
+    }
+}
+
 struct CommandPalette: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openWindow) private var openWindow
@@ -1140,7 +1156,7 @@ struct CommandPalette: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(NotesHomeView.dateLabel(note.updatedAt)).font(.caption).foregroundStyle(.secondary)
                     if !note.content.isEmpty {
-                        MarkdownText(Self.boundedNoteSource(note), maxBlocks: 32, interactive: false, presentation: .document)
+                        RichNotePreview(source: Self.boundedNoteSource(note), textId: note.textId, identity: note.id, maxBlocks: 32, interactive: false)
                             .environment(\.openURL, OpenURLAction { _ in .discarded })
                     }
                 }
@@ -1166,7 +1182,7 @@ struct CommandPalette: View {
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .contentShape(.capsule)
                 }
-                .buttonStyle(.interactivePlain)
+                .buttonStyle(PaletteFooterButtonStyle())
                 .help("Back to floating search (Esc or Shift-Tab)")
                 .accessibilityHint("Returns to floating search. Use Escape or Shift-Tab.")
                 .glassEffectCompat(interactive: true)
@@ -1183,7 +1199,7 @@ struct CommandPalette: View {
                             .padding(.horizontal, 11).padding(.vertical, 8)
                             .contentShape(.capsule)
                         }
-                        .buttonStyle(.interactivePlain)
+                        .buttonStyle(PaletteFooterButtonStyle())
                         .help("Browse results in this panel (Tab)")
                         .accessibilityHint("Use Tab to browse results in this panel.")
                     }
@@ -1197,7 +1213,7 @@ struct CommandPalette: View {
                             .padding(.horizontal, 11).padding(.vertical, 8)
                             .contentShape(.capsule)
                         }
-                        .buttonStyle(.interactivePlain)
+                        .buttonStyle(PaletteFooterButtonStyle())
                         .keyboardShortcut(.return, modifiers: .command)
                         .help("\(actionTitle(fullSearch)) (⌘Return)")
                         .accessibilityHint("Use Command-Return to open the full search.")
@@ -1211,11 +1227,12 @@ struct CommandPalette: View {
                             .padding(.horizontal, 11).padding(.vertical, 8)
                             .contentShape(.capsule)
                         }
-                        .buttonStyle(.interactivePlain)
+                        .buttonStyle(PaletteFooterButtonStyle())
                     }
 
                     if selected.hasActions { actionsButton(selected) }
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 .glassEffectCompat(interactive: true)
             }
         }
@@ -1234,7 +1251,7 @@ struct CommandPalette: View {
             .padding(.horizontal, 11).padding(.vertical, 8)
             .contentShape(.capsule)
         }
-        .buttonStyle(.interactivePlain)
+        .buttonStyle(PaletteFooterButtonStyle(active: actionsShown))
         .help("Search result actions (⌘K)")
         .popover(isPresented: $actionsShown, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 6) { resultActions(item) }
