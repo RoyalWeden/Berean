@@ -214,18 +214,6 @@ private struct ScriptureTagSelection: Hashable {
     let all: Bool
 }
 
-private struct ScriptureTagMembership: Sendable {
-    struct Chapter: Hashable, Sendable { let book: String; let number: Int }
-    struct Verse: Hashable, Sendable { let chapter: Chapter; let number: Int }
-
-    var chapters: Set<Chapter> = []
-    var verses: Set<Verse> = []
-
-    func contains(_ chapter: Chapter, verse: Int?) -> Bool {
-        chapters.contains(chapter) || verse.map { verses.contains(Verse(chapter: chapter, number: $0)) } == true
-    }
-}
-
 struct ScriptureSearchScrollContext: Hashable {
     let request: ScriptureSearchRequest
     let testament: String
@@ -286,7 +274,7 @@ struct ScriptureSearchView: View {
     @State private var verseTags: [VerseTagSummary] = []
     @State private var loadedTagIDs: [String] = []
     @State private var loadedTagRevision = 0
-    @State private var tagMembership: [String: ScriptureTagMembership] = [:]
+    @State private var tagIndex = VerseTagSearchIndex()
 
     private var tagSelection: ScriptureTagSelection {
         ScriptureTagSelection(
@@ -295,26 +283,11 @@ struct ScriptureSearchView: View {
         )
     }
 
-    private func matchesTags(book: String, chapter: Int, verse: Int?, filter: ScriptureTagSelection) -> Bool {
-        guard !filter.ids.isEmpty else { return true }
-        guard loadedTagIDs == filter.ids else { return false }
-        let key = ScriptureTagMembership.Chapter(book: book, number: chapter)
-        func matches(_ id: String) -> Bool { tagMembership[id]?.contains(key, verse: verse) == true }
-        return filter.all ? filter.ids.allSatisfy(matches) : filter.ids.contains(where: matches)
-    }
-
     private func refreshTags() {
         let ids = tagSelection.ids
         verseTags = (try? app.verseTags?.list()) ?? []
         let tagMembers = ids.isEmpty ? [] : ((try? app.verseTags?.members(ids)) ?? [])
-        var membership: [String: ScriptureTagMembership] = [:]
-        for member in tagMembers {
-            membership[member.tagId, default: .init()].chapters.formUnion(
-                member.wholeChapters.map { .init(book: $0.bookId, number: $0.chapter) })
-            membership[member.tagId, default: .init()].verses.formUnion(
-                member.verses.map { .init(chapter: .init(book: $0.bookId, number: $0.chapter), number: $0.verse) })
-        }
-        tagMembership = membership
+        tagIndex = VerseTagSearchIndex(members: tagMembers)
         loadedTagIDs = ids
         loadedTagRevision = app.tagsRevision
     }
@@ -708,26 +681,17 @@ struct ScriptureSearchView: View {
         let preferredEditions = editions.contains(app.defaultText)
             ? [app.defaultText] + editions.filter { $0 != app.defaultText } : editions
         let allowedBooks = Set(bookFilter)
-        let chapters = Set(tagMembership.values.flatMap(\.chapters).filter {
-            matchesTags(book: $0.book, chapter: $0.number, verse: nil, filter: filter)
-        })
-        let verses = Set(tagMembership.values.flatMap(\.verses).filter {
-            !chapters.contains($0.chapter) && matchesTags(book: $0.chapter.book, chapter: $0.chapter.number, verse: $0.number, filter: filter)
-        })
-        let rows = (chapters.map { ($0, nil as Int?) } + verses.map { ($0.chapter, Optional($0.number)) }).sorted {
-            (Reference.bookOrder($0.0.book), $0.0.book, $0.0.number, $0.1 ?? 0)
-                < (Reference.bookOrder($1.0.book), $1.0.book, $1.0.number, $1.1 ?? 0)
-        }
-        let passages: [ResolvedPassage] = rows.compactMap { chapter, verse in
+        let rows = tagIndex.locations(tagIds: filter.ids, requireAll: filter.all)
+        let passages: [ResolvedPassage] = rows.compactMap { location in
             guard let edition = preferredEditions.first(where: { edition in
-                let address = PassageAliases.resolve(chapter.book, chapter: chapter.number, textId: edition)
+                let address = PassageAliases.resolve(location.bookId, chapter: location.chapter, textId: edition)
                 return (allowedBooks.isEmpty || allowedBooks.contains(address.bookId))
                     && (chapterScope?.contains(textId: edition, bookId: address.bookId, chapter: address.chapter) ?? true)
                     && app.bookCatalog.contains { $0.textId == edition && $0.book.id == address.bookId
                         && (testament == "all" || $0.book.testament == testament) }
             }) else { return nil }
-            let address = PassageAliases.resolve(chapter.book, chapter: chapter.number, textId: edition)
-            return ResolvedPassage(textId: edition, bookId: address.bookId, chapter: address.chapter, verse: verse)
+            let address = PassageAliases.resolve(location.bookId, chapter: location.chapter, textId: edition)
+            return ResolvedPassage(textId: edition, bookId: address.bookId, chapter: address.chapter, verse: location.verse)
         }
         let rowsToShow = passages.map { TaggedSearchResult(passage: $0) }
         let context = app.activeTab?.id == tabId && request.tagMembershipReady && !rowsToShow.isEmpty
@@ -821,11 +785,9 @@ struct ScriptureSearchView: View {
         if request.tagIDs.isEmpty {
             passageFilter = nil
         } else {
-            let memberships = request.tagIDs.map { tagMembership[$0, default: .init()] }
+            let index = tagIndex
             passageFilter = { book, chapter, verse in
-                let key = ScriptureTagMembership.Chapter(book: book, number: chapter)
-                if request.matchAllTags { return memberships.allSatisfy { $0.contains(key, verse: verse) } }
-                return memberships.contains { $0.contains(key, verse: verse) }
+                index.matches(bookId: book, chapter: chapter, verse: verse, tagIds: request.tagIDs, requireAll: request.matchAllTags)
             }
         }
         loading = true
