@@ -1543,6 +1543,21 @@ private struct ScriptureSearchScopePicker: View {
     @State private var loadingChapters = false
     @FocusState private var finding: Bool
 
+    init(texts: [String], books: [String], testament: String, chapter: ScriptureChapterScope?,
+         onTexts: @escaping ([String]) -> Void, onBooks: @escaping ([String]) -> Void,
+         onTestament: @escaping (String) -> Void, onChapter: @escaping (ScriptureChapterScope?) -> Void,
+         onReset: @escaping () -> Void) {
+        self.texts = texts
+        self.books = books
+        self.testament = testament
+        self.chapter = chapter
+        self.onTexts = onTexts
+        self.onBooks = onBooks
+        self.onTestament = onTestament
+        self.onChapter = onChapter
+        self.onReset = onReset
+    }
+
     private var catalog: [CatalogBook] { app.bookCatalog.filter { texts.contains($0.textId) } }
     private var query: String { find.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var chapterKey: String { draftText + "|" + draftBook }

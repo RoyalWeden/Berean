@@ -131,6 +131,16 @@ struct PassagePicker: View {
     @State private var alternateEdition: ChapterEdition?
     @FocusState private var searchFocused: Bool
 
+    init(textId: String, currentBook: String, currentChapter: Int, onPick: @escaping (ResolvedPassage) -> Void,
+         compact: Bool = false, onPreview: ((ResolvedPassage) -> Void)? = nil) {
+        self.textId = textId
+        self.currentBook = currentBook
+        self.currentChapter = currentChapter
+        self.onPick = onPick
+        self.compact = compact
+        self.onPreview = onPreview
+    }
+
     var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
 
     /// Book-name matches across every text; the current text's copy first.
