@@ -1864,6 +1864,24 @@ enum NoteTypography {
     static func headingSpacing(_ size: CGFloat, level: Int) -> CGFloat { size * (level <= 2 ? 0.8 : 0.5) }
 }
 
+/// Measure wrapped cells at the same bounded width used to place them. A Grid
+/// inside a horizontal scroller otherwise asks for a single-line ideal height.
+private struct NoteTableCellLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let cell = subviews.first else { return .zero }
+        let ideal = cell.sizeThatFits(.unspecified)
+        let offered = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 240
+        let width = max(88, min(240, offered, ideal.width))
+        let measured = cell.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: width, height: measured.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                             proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
 struct MarkdownText: View {
     let source: String
     let expands: Bool
@@ -1934,14 +1952,7 @@ struct MarkdownText: View {
             ForEach(table.rows.indices, id: \.self) { row in
                 GridRow {
                     ForEach(table.alignments.indices, id: \.self) { column in
-                        let cell = inline(table.rows[row][column], semibold: row == 0)
-                        cell
-                            .multilineTextAlignment(table.alignments[column].text)
-                            .padding(.horizontal, compact ? 6 : 12)
-                            .padding(.vertical, compact ? 4 : 8)
-                            .lineLimit(compact ? 1 : nil)
-                            .fixedSize(horizontal: false, vertical: !compact)
-                            .frame(minWidth: compact ? 0 : 88, maxWidth: 240, alignment: table.alignments[column].frame)
+                        tableCell(table.rows[row][column], header: row == 0, alignment: table.alignments[column])
                             .gridColumnAlignment(table.alignments[column].frame.horizontal)
                             .accessibilityAddTraits(row == 0 ? .isHeader : [])
                         if column < table.alignments.count - 1 {
@@ -1962,6 +1973,23 @@ struct MarkdownText: View {
         .clipShape(.rect(cornerRadius: 8))
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary) }
         .accessibilityLabel("Table")
+    }
+
+    @ViewBuilder private func tableCell(_ source: String, header: Bool, alignment: NotePreviewTable.Alignment) -> some View {
+        if compact {
+            inline(source, semibold: header)
+                .multilineTextAlignment(alignment.text).lineLimit(1)
+                .padding(.horizontal, 6).padding(.vertical, 4)
+                .frame(maxWidth: 240, alignment: alignment.frame)
+        } else {
+            NoteTableCellLayout {
+                inline(source, semibold: header)
+                    .multilineTextAlignment(alignment.text).lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: alignment.frame)
+            }
+        }
     }
 
     @ViewBuilder private func inline(_ s: String, semibold: Bool = false, secondary: Bool = false) -> some View {
