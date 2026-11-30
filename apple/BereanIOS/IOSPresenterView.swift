@@ -73,6 +73,7 @@ struct IOSPresenterView: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
             .presenterClearTopEdge()
             .background(pageBackground.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) { controls.padding(16) }
