@@ -19,3 +19,7 @@ Identified and stopped only QA main PID74963 and its development-server PID74936
 ## Resume
 
 Read HANDOFF/CURRENT first. Confirm interface tooling works before launching again. Reuse documented `BEREAN_QA_USER_DATA` with a newly owned or clearly identified synthetic profile; never copy production settings or use the owner library. Inspect real Notes formatting/reference blocks, Presenter routing/follow, scoped-search and tab history, record exact behavior and compare native implementation. Do not use CDP/DOM or another UI-control path to bypass native interaction policy. Stop only the owned QA processes at the end.
+
+## November30 — repeat selection failure, do not repeat path call
+
+After native DeviceHub interface recovered, reopened only this owned synthetic Electron profile. Inventory listed running com.github.Electron; bundle-ID binding was ambiguous, full verified .app path call then stalled for a reported41,121seconds and expired. No usable Electron UI accepted. Only identified QA main78152/server78142 were stopped after exact command checks; owner Electron remained. No dependency rebuild/reset/CDP workaround. Native Swift and DeviceHub bindings work. Avoid this exact Electron selection call until the tool issue is resolved; pursue available native tasks and record original parity source evidence honestly.

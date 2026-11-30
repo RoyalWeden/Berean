@@ -138,3 +138,8 @@ Source334eafbb: native LXX Psalm attachments use reader labels/ranges while raw 
 
 ## November27 — Workspace persistence and lifecycle
 [Canonical workspace writer/lifecycle](WORKSPACE-WRITER-2026-11-27.md) is the verified current persistence checkpoint. [DX05 window evidence](DX05-WINDOW-PARITY-EVIDENCE-2026-11-27.md) contains the source inventory, acceptance matrix and dated experiments; final clarifications supersede earlier provisional root-cause claims.
+
+## November30 — Presenter implementation and source parity
+- [Presenter acceptance](PRESENTER-ACCEPTANCE-2026-11-30.md): iPhone launch/selection/reflow, rich Mac Notes/immutable Pause, real AX crash and signature failure/A-B fixes, ready builds and remaining matrix.
+- [iPhone Presenter continuation](IOS-PRESENTER-PLAN-2026-11-29.md): implemented snapshot scope, original requirement and remaining external-display/live-draft/Compare work.
+- [Original Electron QA](ELECTRON-QA-2026-11-29.md): synthetic-profile boundaries, shared dependency guard and path-selection tool stalls; no original UI acceptance claimed.
