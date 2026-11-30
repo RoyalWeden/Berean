@@ -53,7 +53,7 @@ struct PresenterView: View {
     }
     private enum Snapshot {
         case scripture(ChapterEdition, [PresentedVerse])
-        case note(Note)
+        case note(Note, RichNotePreviewConfiguration, [BereanNotes.NoteReferencePreview.Segment])
         case lexicon(LexiconEntry)
         case missing(String)
         case idle
@@ -61,6 +61,7 @@ struct PresenterView: View {
     private struct Request: Equatable {
         let source: Source
         let notesRevision: Int
+        let noteConfiguration: RichNotePreviewConfiguration?
         let replacer: Bool
         let rules: [WordReplacerRule]
         let hiddenAnnotations: Set<String>
@@ -133,6 +134,7 @@ struct PresenterView: View {
 
     private var request: Request {
         Request(source: source, notesRevision: { if case .note = source { return app.notesRevision }; return 0 }(),
+                noteConfiguration: { if case .note = source { return RichNotePreviewConfiguration(app: app) }; return nil }(),
                 replacer: source.edition != nil && app.wordReplacerEnabled,
                 rules: source.edition == nil ? [] : app.wordReplacerRules,
                 hiddenAnnotations: Set((app.activeTab?.state["hiddenAnnotations"]?.arrayValue ?? []).compactMap { $0.stringValue?.string }),
@@ -267,14 +269,17 @@ struct PresenterView: View {
         switch snapshot {
         case .scripture(let edition, let verses):
             scripture(edition, verses: verses)
-        case .note(let note):
+        case .note(let note, let configuration, let segments):
             let viewport = app.presenterNoteViewport
             let fraction = !paused && viewport?.noteId == note.id ? viewport?.fraction : nil
             PresenterNoteScroll(fraction: fraction) {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(note.title.isEmpty ? "Untitled" : note.title)
-                        .font(.system(size: 22 * scale, weight: .semibold))
-                    MarkdownText(note.content).font(.system(size: 18 * scale)).lineSpacing(5 * scale)
+                        .font(ScriptureFont.font(configuration.fontFamily, size: 22 * scale).weight(.semibold))
+                    RichNotePreview(source: note.content, textId: note.textId, identity: note.id,
+                                    interactive: false, configuration: configuration, bodySize: 18 * scale,
+                                    preparedSegments: segments)
+                        .lineSpacing(5 * scale)
                         .textSelection(.enabled)
                 }
                 .padding(40).padding(.bottom, 16)
@@ -363,7 +368,13 @@ struct PresenterView: View {
                                    hideSuppliedWords: request.hiddenAnnotations.contains(AnnotationFilters.kjvaSuppliedWords)))
             })
         case .note(let id):
-            result = ((try? app.notes?.one(id)) ?? nil).map(Snapshot.note) ?? .missing("This note is no longer available.")
+            if let configuration = request.noteConfiguration, let note = try? app.notes?.one(id), note.deletedAt == nil {
+                guard let segments = await RichNotePreview.prepareSegments(source: note.content, textId: note.textId,
+                    identity: note.id, configuration: configuration, app: app) else { return }
+                result = .note(note, configuration, segments)
+            } else {
+                result = .missing("This note is no longer available.")
+            }
         case .lexicon(let id):
             result = await app.lexicon.entry(id).map(Snapshot.lexicon) ?? .missing("This lexicon entry is not available.")
         case .comparisonUnavailable: result = .missing("Choose an available passage in Compare.")

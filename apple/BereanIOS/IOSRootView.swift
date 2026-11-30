@@ -57,6 +57,7 @@ struct IOSRootView: View {
         let newTab: Bool
     }
     @State private var goRequest: GoRequest?
+    @State private var presenterRequest: IOSPresenterRequest?
     @State private var showSettings = false
     @State private var keyboardUp = false
     @State private var noteEditingFocus = NoteEditingFocus()
@@ -136,10 +137,20 @@ struct IOSRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .bereanExternalRoute)) { _ in
             showTabs = false; goRequest = nil; showSettings = false; showScriptureDisplay = false
+            presenterRequest = nil
             chapterTagTarget = nil; showArchive = false
             app.gettingStartedShown = false; app.askBereanShown = false
         }
+        .onChange(of: presenterOrigin) { _, origin in
+            if let presenterRequest, origin != presenterRequest.origin { self.presenterRequest = nil }
+        }
         .sheet(isPresented: $showSettings) { NavigationStack { SettingsView().navigationTitle("Settings").toolbar { Button("Done") { showSettings = false } } } }
+        .fullScreenCover(item: $presenterRequest) { request in
+            IOSPresenterView(request: request, isCurrent: {
+                presenterRequest?.id == request.id && presenterOrigin == request.origin
+            })
+            .environment(app)
+        }
         .fullScreenCover(isPresented: Binding(get: { app.chatShown }, set: { app.chatShown = $0 })) {
             ChatView(onDone: { app.chatShown = false })
         }
@@ -197,7 +208,7 @@ struct IOSRootView: View {
 
     private var canPresentAppNotice: Bool {
         !showSettings && !showTabs && goRequest == nil && !showArchive && !showScriptureDisplay
-            && chapterTagTarget == nil && !app.chatShown && !app.onboardingShown
+            && chapterTagTarget == nil && presenterRequest == nil && !app.chatShown && !app.onboardingShown
             && !app.gettingStartedShown && !app.askBereanShown && app.idiomDraft == nil && !app.showStudyTrail
     }
 
@@ -435,6 +446,9 @@ struct IOSRootView: View {
                 }
             }
             Section {
+                Button("Presenter", systemImage: "play.rectangle.on.rectangle", action: openPresenter)
+                    .disabled(!canOpenPresenter)
+                    .accessibilityHint(canOpenPresenter ? "Preview this chapter or saved note without changing your study" : "Open a Scripture chapter or saved note to present it")
                 Button("Study Trail", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { app.showStudyTrail = true }
                 Button("Messages", systemImage: "bubble.left.and.text.bubble.right") { app.chatShown = true }
             }
@@ -474,6 +488,45 @@ struct IOSRootView: View {
         } label: { bottomItem(symbol: "ellipsis").hoverEffect(.highlight) }
         .menuOrder(.fixed)
         .accessibilityLabel("More: commands for this tab")
+    }
+
+    private var presenterOrigin: IOSPresenterRequest.Origin? {
+        guard let tab = app.activeTab else { return nil }
+        let source: IOSPresenterRequest.Origin.Source
+        if let readerEdition { source = .scripture(readerEdition) }
+        else if tab.tabType == .note, let noteID = tab.state["noteId"]?.stringValue?.string { source = .note(noteID) }
+        else { return nil }
+        return .init(workspaceID: app.currentSessionId, tabID: tab.id, source: source)
+    }
+
+    private var canOpenPresenter: Bool {
+        guard let presenterOrigin, canPresentAppNotice else { return false }
+        switch presenterOrigin.source {
+        case .scripture(let edition): return availableEdition == edition
+        case .note: return true
+        }
+    }
+
+    private func openPresenter() {
+        guard canOpenPresenter, let origin = presenterOrigin, let tab = app.activeTab else { return }
+        let content: IOSPresenterRequest.Content
+        switch origin.source {
+        case .scripture(let edition):
+            let hidden = tab.state["hiddenAnnotations"]?.arrayValue ?? []
+            let selected = app.readerSelectedVerses(in: tab.id, state: BibleState(tab.state))
+            content = .scripture(.init(edition: edition, selected: Set(selected),
+                                      hiddenAnnotations: Set(hidden.compactMap { $0.stringValue?.string }),
+                                      replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules,
+                                      fontFamily: app.scriptureFontFamily, fontSize: app.fontSize, lineSpacing: app.lineSpacing,
+                                      theme: app.activeReaderTheme))
+        case .note(let noteID):
+            guard let note = try? app.notes?.one(noteID), note.deletedAt == nil else {
+                app.userMessage = "This saved note is unavailable."
+                return
+            }
+            content = .note(note)
+        }
+        presenterRequest = .init(origin: origin, content: content)
     }
 
     private func finishStudyDestination(from tabID: String) {

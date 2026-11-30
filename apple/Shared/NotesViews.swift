@@ -1885,6 +1885,39 @@ private struct NoteTableCellLayout: Layout {
     }
 }
 
+/// Frozen rendering inputs for audience snapshots. Ordinary previews capture
+/// current preferences on each request, while Presenter retains its accepted copy.
+struct RichNotePreviewConfiguration: Equatable {
+    let defaultText: String
+    let hermas: HermasText
+    let scripture: Bool
+    let threshold: Double
+    let replacer: Bool
+    let rules: [WordReplacerRule]
+    let fontFamily: String
+    let catalogCount: Int
+
+    @MainActor init(app: AppModel) {
+        defaultText = app.defaultText
+        hermas = app.hermasEdition
+        scripture = app.noteScriptureBlock
+        threshold = app.noteScriptureBlockThreshold
+        replacer = app.wordReplacerEnabled
+        rules = app.wordReplacerRules
+        fontFamily = app.notesFontFamily
+        catalogCount = app.bookCatalog.count
+    }
+}
+
+struct NotePreviewTypography: Equatable {
+    let family: String
+    let bodySize: CGFloat
+
+    func headingFont(_ level: Int) -> Font {
+        ScriptureFont.font(family, size: bodySize * NoteTypography.headingScale(level)).weight(.semibold)
+    }
+}
+
 /// Expanded read-only note surfaces opt into verified reference cards. Tiny
 /// list/tab thumbnails keep their existing inexpensive Markdown rendering.
 struct RichNotePreview: View {
@@ -1894,6 +1927,22 @@ struct RichNotePreview: View {
     var identity = ""
     var maxBlocks: Int? = nil
     var interactive = true
+    var configuration: RichNotePreviewConfiguration? = nil
+    var bodySize: CGFloat? = nil
+    var preparedSegments: [BereanNotes.NoteReferencePreview.Segment]? = nil
+
+    init(source: String, textId: String? = nil, identity: String = "", maxBlocks: Int? = nil,
+         interactive: Bool = true, configuration: RichNotePreviewConfiguration? = nil, bodySize: CGFloat? = nil,
+         preparedSegments: [BereanNotes.NoteReferencePreview.Segment]? = nil) {
+        self.source = source
+        self.textId = textId
+        self.identity = identity
+        self.maxBlocks = maxBlocks
+        self.interactive = interactive
+        self.configuration = configuration
+        self.bodySize = bodySize
+        self.preparedSegments = preparedSegments
+    }
 
     private struct Request: Equatable {
         let source: String
@@ -1917,42 +1966,72 @@ struct RichNotePreview: View {
     #else
     @ScaledMetric(relativeTo: .body) private var previewBodySize = 17.0
     #endif
+    private var renderingConfiguration: RichNotePreviewConfiguration {
+        configuration ?? RichNotePreviewConfiguration(app: app)
+    }
+
     private var request: Request {
-        Request(source: source, identity: identity, textId: textId ?? app.defaultText, defaultText: app.defaultText,
-                hermas: HermasText(rawValue: textId ?? "") ?? app.hermasEdition,
-                scripture: app.noteScriptureBlock, threshold: app.noteScriptureBlockThreshold,
-                replacer: app.wordReplacerEnabled, rules: app.wordReplacerRules,
-                catalogCount: app.bookCatalog.count)
+        let config = renderingConfiguration
+        return Request(source: source, identity: identity, textId: textId ?? config.defaultText, defaultText: config.defaultText,
+                       hermas: HermasText(rawValue: textId ?? "") ?? config.hermas,
+                       scripture: config.scripture, threshold: config.threshold,
+                       replacer: config.replacer, rules: config.rules, catalogCount: config.catalogCount)
     }
 
     var body: some View {
         let input = request
+        let family = renderingConfiguration.fontFamily
+        let typography = bodySize.map { NotePreviewTypography(family: family, bodySize: $0) }
+        let segments = preparedSegments ?? (snapshot?.request == input ? snapshot?.segments : nil)
         MarkdownText(source, maxBlocks: maxBlocks, interactive: interactive, presentation: .document,
-                     referenceSegments: snapshot?.request == input ? snapshot?.segments : nil)
-            .font(ScriptureFont.font(app.notesFontFamily, size: previewBodySize))
-            .task(id: input) { await prepare(input) }
+                     referenceSegments: segments, typography: typography)
+            .font(ScriptureFont.font(family, size: bodySize ?? previewBodySize))
+            .task(id: input) { if preparedSegments == nil { await prepare(input) } }
+    }
+
+    /// Audience views prepare the complete projection before accepting a snapshot,
+    /// so a pending reference verification cannot reflow a paused document.
+    @MainActor static func prepareSegments(source: String, textId: String?, identity: String,
+                                          configuration: RichNotePreviewConfiguration, app: AppModel) async
+        -> [BereanNotes.NoteReferencePreview.Segment]? {
+        let input = Request(source: source, identity: identity, textId: textId ?? configuration.defaultText,
+                            defaultText: configuration.defaultText,
+                            hermas: HermasText(rawValue: textId ?? "") ?? configuration.hermas,
+                            scripture: configuration.scripture, threshold: configuration.threshold,
+                            replacer: configuration.replacer, rules: configuration.rules, catalogCount: configuration.catalogCount)
+        return await verifiedSegments(input, app: app)
     }
 
     private func prepare(_ input: Request) async {
+        guard let segments = await Self.verifiedSegments(input, app: app), !Task.isCancelled, input == request else { return }
+        snapshot = Snapshot(request: input, segments: segments)
+    }
+
+    @MainActor private static func verifiedSegments(_ input: Request, app: AppModel) async
+        -> [BereanNotes.NoteReferencePreview.Segment]? {
         let scan = Task.detached(priority: .userInitiated) {
             input.scripture ? Array(NoteScriptureBlock.candidates(in: input.source, hermas: input.hermas).prefix(16)) : []
         }
         let blocks = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
-        guard !Task.isCancelled, input == request else { return }
+        guard !Task.isCancelled else { return nil }
         let candidates = blocks.compactMap { block -> NoteScriptureBlockVerification.Candidate? in
-            guard let passage = app.resolvePassage(block.reference, preferring: input.textId),
+            // Preserve the captured Hermas choice even if the live preference
+            // changes while a frozen audience preview is being prepared.
+            let reference = Reference.parse(block.reference, hermas: input.hermas)
+            let preferred = reference.map { Reference.isHermasBook($0.bookId) } == true ? input.hermas.rawValue : input.textId
+            guard let passage = app.resolvePassage(block.reference, preferring: preferred),
                   let parsed = Reference.parse(block.reference, hermas: HermasText(rawValue: passage.textId) ?? input.hermas) else { return nil }
             return .init(block: block, reference: parsed, textId: passage.textId)
         }
         let verified = await NoteScriptureBlockVerification.verified(candidates, in: input.source, bible: app.bible,
             replacer: input.replacer, rules: input.rules, threshold: input.threshold)
-        guard !Task.isCancelled, input == request else { return }
+        guard !Task.isCancelled else { return nil }
         let projection = Task.detached(priority: .userInitiated) {
             BereanNotes.NoteReferencePreview.segments(in: input.source, verifiedScripture: verified)
         }
         let segments = await withTaskCancellationHandler { await projection.value } onCancel: { projection.cancel() }
-        guard !Task.isCancelled, input == request else { return }
-        snapshot = Snapshot(request: input, segments: segments)
+        guard !Task.isCancelled else { return nil }
+        return segments
     }
 }
 
@@ -1963,15 +2042,18 @@ struct MarkdownText: View {
     let interactive: Bool
     let presentation: NotePreviewPresentation
     let referenceSegments: [BereanNotes.NoteReferencePreview.Segment]?
+    let typography: NotePreviewTypography?
     private var compact: Bool { presentation == .compact }
     init(_ s: String, expands: Bool = true, maxBlocks: Int? = nil, interactive: Bool = true,
-         presentation: NotePreviewPresentation? = nil, referenceSegments: [BereanNotes.NoteReferencePreview.Segment]? = nil) {
+         presentation: NotePreviewPresentation? = nil, referenceSegments: [BereanNotes.NoteReferencePreview.Segment]? = nil,
+         typography: NotePreviewTypography? = nil) {
         source = s
         self.expands = expands
         self.maxBlocks = maxBlocks
         self.interactive = interactive
         self.presentation = presentation ?? (interactive ? .document : .compact)
         self.referenceSegments = referenceSegments
+        self.typography = typography
     }
 
     private enum RenderedBlock {
@@ -2031,7 +2113,7 @@ struct MarkdownText: View {
                 referenceHeading(card)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            MarkdownText(card.body, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation)
+            MarkdownText(card.body, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation, typography: typography)
         }
         .padding(compact ? 8 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2074,7 +2156,7 @@ struct MarkdownText: View {
                 if !title.isEmpty { inline(title, semibold: true) }
             }
             .accessibilityAddTraits(interactive ? .isHeader : [])
-            if !body.isEmpty { MarkdownText(body, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation) }
+            if !body.isEmpty { MarkdownText(body, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation, typography: typography) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2188,7 +2270,7 @@ struct MarkdownText: View {
                 if !image.alt.isEmpty { Text(image.alt).font(.caption).foregroundStyle(.secondary) }
                 if let remainder = leading?.remainder, !remainder.trimmingCharacters(in: .whitespaces).isEmpty {
                     if NoteImages.leadingImage(in: remainder.trimmingCharacters(in: .whitespaces)) != nil {
-                        MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation)
+                        MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation, typography: typography)
                     } else {
                         inline(remainder)
                     }
@@ -2206,7 +2288,7 @@ struct MarkdownText: View {
                 if !image.alt.isEmpty { Text(image.alt).font(.caption).foregroundStyle(.secondary) }
                 if let remainder = leading?.remainder, !remainder.trimmingCharacters(in: .whitespaces).isEmpty {
                     if NoteImages.leadingImage(in: remainder.trimmingCharacters(in: .whitespaces)) != nil {
-                        MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation)
+                        MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation, typography: typography)
                     } else {
                         inline(remainder)
                     }
@@ -2226,8 +2308,8 @@ struct MarkdownText: View {
             .accessibilityLabel("Open \(passage.label) in Scripture")
             #endif
         } else if let heading = notePreviewHeading(t) {
-            let font: Font = compact ? .subheadline
-                : (heading.level == 1 ? .title2 : heading.level == 2 ? .title3 : .headline)
+            let font: Font = typography?.headingFont(heading.level) ?? (compact ? .subheadline
+                : (heading.level == 1 ? .title2 : heading.level == 2 ? .title3 : .headline))
             inline(heading.text).font(font.weight(.semibold))
                 .padding(.top, compact ? 0 : (heading.level <= 2 ? 6 : 2))
                 .accessibilityAddTraits(.isHeader)
