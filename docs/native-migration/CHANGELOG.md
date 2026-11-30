@@ -2335,3 +2335,8 @@ fd4f1eb2 compiles canonical translation-independent membership, preventing BAR6/
 - Real UI found AX recursion on selectable rich tables; containment fixes labels and allows selection to remain enabled (a178 temporary removal superseded by38a/9418). Phone initial anchor38a, clear/clipped safe edge6396 and captured font/rotation anchor3468 tested. Binding-onlyb51 failed; retained as evidence.
 - Final3468 all3 owner builds/signatures pass, unchanged signing/Dev identities/no cloud groups. Actual Mac rich zoom/Pause/reference settings and phone selection/return/Notes/LXX/background/rotation tested; original synthetic notes/history/version data retained. Shared484tests/118suites source unchanged; exact d9 hosted native+legacy SUCCESS, later exact-head checks distinct.
 - Manual scroll precision, genuine VoiceOver/large text, external audience display/live draft/iPhone Compare and broader legacy Presenter controls remain open. No physical install or PR merge. HANDOFF/CURRENT, parity and ready Claude packets updated.
+
+
+## November30 — Search/Notes refinement
+
+Implemented546f Search scope redesign/result ellipsis removal/validated saved scopes and c58c Notes draft-history/table deletion guards. Shared485/119 PASS; actual Mac filter and context actions PASS. Remaining app/UI evidence: SEARCH-NOTES-REFINEMENT-2026-11-30.md.

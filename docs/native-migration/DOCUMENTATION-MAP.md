@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+- [Search filter refinement and Notes safety](SEARCH-NOTES-REFINEMENT-2026-11-30.md): current filter redesign, saved-scope recovery guards, exact tests/build/UI boundaries.
+
 - [iPhone Presenter implementation packet](IOS-PRESENTER-PLAN-2026-11-29.md): actual missing mobile capability, first-level access after a working read-only preview, routing/data guards and acceptance.
 
 - [Focused Mac sidebar shortcut](FOCUSED-SIDEBAR-2026-11-29.md): actual two-window reproduction/fix, Presenter/Messages command guards and wider DX05 boundary.

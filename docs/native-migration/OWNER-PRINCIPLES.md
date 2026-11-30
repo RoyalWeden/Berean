@@ -111,3 +111,5 @@ Presenter follow is ephemeral source-scoped viewport sampling, independent of id
 - Presenter bottom-button highlight must match Study Trail/Messages; enlarge glyphs a little without increasing bar height. Shared target/background, not a separate icon-only hover patch.
 - Floating-search footer buttons need visible, quiet hover feedback. Retain the existing glass, pleasant keycaps and comfortable height; keep action labels visible.
 - Passage-picker books should be3columns on iPhone when they remain readable and2on desktop; apply shared logic where appropriate. Wrap long names and use fewer columns for constrained/large-type layouts rather than shrinking or clipping.
+
+- 2026-11-30: Advanced Search text filtering must feel simpler and look better on both iPhone and Mac. Remove three-dot action buttons from result rows; retain useful actions through the row's native context menu. Improve other related elements thoughtfully and research native patterns; do not reduce scope correctness or hide installed texts to make the interface appear simpler.

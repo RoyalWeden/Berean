@@ -874,3 +874,8 @@ Private mutable layout helpers must not silently alter a view's synthesized init
 ### November30 — Presenter snapshot, accessibility and phone reflow decisions
 
 Implemented within the owner's native UX scope: iPhone Presenter is a guarded read-only full-screen preview, independently owned by the shell, not a new study tab. Saved Notes are explicitly saved snapshots; live drafts/external display/Compare remain separate. Mac audience note configuration and verified segments are immutable together so Pause freezes appearance as well as content. Rich typography scales headings consistently, code retains monospace, and passive links/images never trigger navigation/remote fetch. Native text selection is retained after explicit table child containment resolves the reproduced AX recursion; do not restore the temporary selection removal as the final fix. Phone status area is clear/clipped without a broad blur. On width/font changes a viewport captures and restores its current heading/verse; original selection is only the opening target, not a resize reset. Reproduced rotation case is accepted; manual arbitrary anchor/true VoiceOver still require acceptance. No storage/schema/identity/sync changes. Evidence PRESENTER-ACCEPTANCE-2026-11-30.md.
+
+
+## November30 — Search/Notes refinement
+
+Search text presets change only text choices; Reset is the explicit whole-scope reset. Invalid persisted chapter scope must block/warn, never silently widen results. Standard verse row actions use contextual menus without visible ellipses.
