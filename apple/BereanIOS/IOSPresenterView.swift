@@ -46,9 +46,18 @@ struct IOSPresenterView: View {
     @AppStorage("showVerseNumbers") private var showVerseNumbers = true
     @ScaledMetric(relativeTo: .body) private var scaledBodySize = 16.0
     @State private var verses: [PresentedVerse]?
-    @State private var didPositionScripture = false
-    @State private var visibleVerse: Int?
+    @State private var scripturePosition: ScriptureScrollTarget = .heading
     @State private var textSize: Double
+
+    private enum ScriptureScrollTarget: Hashable {
+        case heading
+        case verse(Int)
+    }
+
+    private struct ScriptureViewportMetrics: Hashable {
+        let width, height: CGFloat
+        let fontSize: Double
+    }
 
     private struct PresentedVerse: Identifiable {
         let id: Int
@@ -114,12 +123,14 @@ struct IOSPresenterView: View {
     }
 
     private func loadedScripture(_ verses: [PresentedVerse], source: IOSPresenterRequest.Scripture) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
+        GeometryReader { geometry in
+            let metrics = ScriptureViewportMetrics(width: geometry.size.width.rounded(),
+                                                    height: geometry.size.height.rounded(), fontSize: scriptureFontSize)
+            ScriptureViewport(position: $scripturePosition, isCurrent: isCurrent) {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    scriptureHeader(source.edition)
+                    scriptureHeader(source.edition).id(ScriptureScrollTarget.heading)
                     ForEach(verses) { verse in
-                        scriptureVerse(verse, source: source).id(verse.id)
+                        scriptureVerse(verse, source: source).id(ScriptureScrollTarget.verse(verse.id))
                     }
                 }
                 .scrollTargetLayout()
@@ -130,17 +141,42 @@ struct IOSPresenterView: View {
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
             }
-            // Keep the live reading position by verse as font metrics or viewport size change.
-            .scrollPosition(id: $visibleVerse, anchor: .top)
-            .task(id: request.id) {
-                guard !didPositionScripture,
-                      let target = verses.lazy.map(\.id).filter({ source.selected.contains($0) }).min() else { return }
-                // Wait for the loaded scroll view to mount before looking up its verse IDs.
-                await Task.yield()
-                guard !Task.isCancelled, isCurrent(), !didPositionScripture else { return }
-                proxy.scrollTo(target, anchor: .top)
-                visibleVerse = target
-                didPositionScripture = true
+            .id(metrics)
+        }
+    }
+
+    private struct ScriptureViewport<Content: View>: View {
+        @Binding private var position: ScriptureScrollTarget
+        @State private var openingPosition: ScriptureScrollTarget
+        @State private var visiblePosition: ScriptureScrollTarget?
+        @State private var isTracking = false
+        private let isCurrent: () -> Bool
+        private let content: Content
+
+        init(position: Binding<ScriptureScrollTarget>, isCurrent: @escaping () -> Bool,
+             @ViewBuilder content: () -> Content) {
+            _position = position
+            _openingPosition = State(initialValue: position.wrappedValue)
+            self.isCurrent = isCurrent
+            self.content = content()
+        }
+
+        var body: some View {
+            ScrollViewReader { proxy in
+                ScrollView { content }
+                    .scrollPosition(id: $visiblePosition, anchor: .top)
+                    .onChange(of: visiblePosition) { _, target in
+                        guard isTracking, isCurrent(), let target else { return }
+                        position = target
+                    }
+                    .task {
+                        // The new viewport can report its default position before it has laid out the targets.
+                        await Task.yield()
+                        guard !Task.isCancelled, isCurrent(), !isTracking else { return }
+                        if openingPosition != .heading { proxy.scrollTo(openingPosition, anchor: .top) }
+                        visiblePosition = openingPosition
+                        isTracking = true
+                    }
             }
         }
     }
@@ -157,9 +193,11 @@ struct IOSPresenterView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    private var scriptureFontSize: Double { scaledBodySize * textSize / ScriptureTextSize.standard }
+
     private func scriptureVerse(_ verse: PresentedVerse, source: IOSPresenterRequest.Scripture) -> some View {
         let selected = source.selected.contains(verse.id)
-        let size = scaledBodySize * textSize / ScriptureTextSize.standard
+        let size = scriptureFontSize
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             if showVerseNumbers {
                 Text(verse.number).font(.caption.monospacedDigit()).foregroundStyle(secondaryText)
@@ -238,6 +276,9 @@ struct IOSPresenterView: View {
                                   text: VerseDisplay.text(visible.text, tagged: visible.textTagged, textId: source.edition.text,
                                                           replacerEnabled: source.replacerEnabled, rules: source.rules,
                                                           hideSuppliedWords: source.hiddenAnnotations.contains(AnnotationFilters.kjvaSuppliedWords)))
+        }
+        if let first = rows.lazy.map(\.id).filter({ source.selected.contains($0) }).min() {
+            scripturePosition = .verse(first)
         }
         verses = rows
     }
