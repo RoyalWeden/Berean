@@ -280,7 +280,6 @@ struct PresenterView: View {
                                     interactive: false, configuration: configuration, bodySize: 18 * scale,
                                     preparedSegments: segments)
                         .lineSpacing(5 * scale)
-                        .textSelection(.enabled)
                 }
                 .padding(40).padding(.bottom, 16)
                 .frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
