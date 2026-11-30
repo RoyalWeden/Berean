@@ -489,7 +489,7 @@ struct ScriptureSearchView: View {
             .frame(minHeight: headerControlSize + 6)
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
             FlowLayout(spacing: 6) { activeSearchFilters }
-            if query.utf16.count >= 2 { summaryRow }
+            if chapterStatus == .ready, query.utf16.count >= 2 { summaryRow }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -1697,7 +1697,7 @@ private struct ScriptureSearchScopePicker: View {
                     Spacer(minLength: 8)
                     Button("Any chapter") { onChapter(nil) }.buttonStyle(OptionButtonStyle())
                 } else {
-                    Text(isAllTexts ? "All texts · \(books.isEmpty ? "All books" : "\(books.count) selected books")" : "\(texts.count) text\(texts.count == 1 ? "" : "s") · \(books.isEmpty ? "All books" : "\(books.count) selected books")")
+                    Text("\(isAllTexts ? "All texts" : "\(texts.count) text\(texts.count == 1 ? "" : "s")") · \(booksSummary)")
                     Spacer(minLength: 0)
                 }
             }
@@ -1766,6 +1766,10 @@ private struct ScriptureSearchScopePicker: View {
     }
 
     private var isAllTexts: Bool { Set(texts) == Set(availableTexts.map(\.id)) }
+
+    private var booksSummary: String {
+        books.isEmpty ? "All books" : "\(books.count) selected book\(books.count == 1 ? "" : "s")"
+    }
 
     private func preset(_ title: String, ids: [String], all: Bool = false) -> some View {
         let selected = all ? isAllTexts : Set(texts) == Set(ids)
