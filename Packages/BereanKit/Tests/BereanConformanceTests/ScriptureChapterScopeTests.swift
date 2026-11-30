@@ -97,3 +97,73 @@ struct ScriptureChapterScopeSearchTests {
         #expect(await ScriptureSearch.strongs("H3068", lexicon: lexicon, chapterScope: unavailable)?.isEmpty == true)
     }
 }
+
+struct SavedScriptureChapterRecoveryTests {
+    @Test func corruptSavedScopesRemainDistinctFromNoChapter() throws {
+        #expect(ScriptureChapterScope.Saved(nil) == .absent)
+        #expect(ScriptureChapterScope.Saved(.null) == .absent)
+        let malformed: [JSValue] = ["John 3", .array([]), 7,
+            ["textId": "kjva", "bookId": "JHN", "chapter": 3.5],
+            ["textId": "kjva", "bookId": "JHN", "chapter": "3"],
+            ["textId": "kjva", "bookId": "JHN", "chapter": .null]]
+        for raw in malformed { #expect(ScriptureChapterScope.Saved(raw) == .malformed) }
+        let chapter = try #require(ScriptureChapterScope(textId: "kjva", bookId: "JHN", chapter: 3))
+        #expect(ScriptureChapterScope.Saved(chapter.value) == .chapter(chapter))
+    }
+
+    @Test func malformedScopeSurvivesHistoryAndColdStorageUntilExplicitRecovery() throws {
+        var state = try #require((try JSON.parse(#"{"query":"love","scopeTexts":["kjva"],"bookIds":["JHN"],"nativeSearchChapter":{"textId":"kjva","bookId":"JHN","chapter":3.5}}"#)).objectValue)
+        let before = SearchViewports.configuration(in: state)
+        let stored = SearchOptionsStore.capturing(state)
+        let split = TabFields.split(type: .search, state: stored)
+        #expect(split.sync[ScriptureChapterScope.stateKey] == nil)
+        let cold = SearchOptionsStore.restoring(TabFields.merge(type: .search, sync: split.sync, local: split.local))
+        #expect(cold[ScriptureChapterScope.stateKey] == state[ScriptureChapterScope.stateKey])
+        #expect(ScriptureChapterScope.Saved(cold[ScriptureChapterScope.stateKey]) == .malformed)
+        #expect(SearchViewports.configuration(in: cold) == before)
+        state.remove(JSString(ScriptureChapterScope.stateKey))
+        let cleared = SearchOptionsStore.restoring(SearchOptionsStore.capturing(state))
+        #expect(ScriptureChapterScope.Saved(cleared[ScriptureChapterScope.stateKey]) == .absent)
+        #expect(cleared["scopeTexts"] == cold["scopeTexts"] && cleared["bookIds"] == cold["bookIds"])
+        #expect(SearchViewports.configuration(in: cleared) != before)
+    }
+
+    @Test func tagCandidatesCannotOverrideAnExcludedEditionOrFocus() throws {
+        let chapter = try #require(ScriptureChapterScope(textId: "kjva", bookId: "GEN", chapter: 1))
+        let excluded = ScriptureChapterScope.Filters(texts: ["lxx"], books: ["GEN"], testament: "all", focus: nil)
+        #expect(excluded.candidateTexts(for: chapter).isEmpty)
+        let focusedElsewhere = ScriptureChapterScope.Filters(texts: ["kjva", "lxx"], books: [], testament: "all", focus: "lxx")
+        #expect(focusedElsewhere.candidateTexts(for: chapter).isEmpty)
+        #expect(focusedElsewhere.candidateTexts(for: nil) == ["lxx"])
+        let allowed = ScriptureChapterScope.Filters(texts: ["lxx", "kjva"], books: [], testament: "all", focus: nil)
+        #expect(allowed.candidateTexts(for: chapter) == ["kjva"])
+        #expect(allowed.candidateTexts(for: nil) == ["lxx", "kjva"])
+    }
+}
+
+@Suite("saved chapter availability", .enabled(if: bibleDataPresent))
+struct SavedScriptureChapterAvailabilityTests {
+    private var bible: BibleService { BibleService(resolvePath: { dataFile($0 == "lxx" ? "lxx_brenton" : $0) }) }
+
+    @Test func missingChaptersAndContradictoryFiltersFailClosed() async throws {
+        let source = try #require(ScriptureChapterScope(textId: "kjva", bookId: "GEN", chapter: 1))
+        let allowed = ScriptureChapterScope.Filters(texts: ["kjva"], books: ["GEN"], testament: "OT", focus: nil)
+        #expect(await source.isAvailable(in: allowed, bible: bible))
+        let stale = try #require(ScriptureChapterScope(textId: "kjva", bookId: "GEN", chapter: 999))
+        #expect(await stale.isAvailable(in: allowed, bible: bible) == false)
+        let wrong: [ScriptureChapterScope.Filters] = [
+            .init(texts: ["lxx"], books: ["GEN"], testament: "all", focus: nil),
+            .init(texts: ["kjva"], books: ["JHN"], testament: "all", focus: nil),
+            .init(texts: ["kjva"], books: ["GEN"], testament: "NT", focus: nil),
+            .init(texts: ["kjva", "lxx"], books: ["GEN"], testament: "all", focus: "lxx")]
+        for filters in wrong { #expect(await source.isAvailable(in: filters, bible: bible) == false) }
+    }
+
+    @Test func actualProloguesAndLetterAliasesRemainAvailable() async throws {
+        for (text, book, chapter) in [("kjva", "SIR", 0), ("kjva", "LJE", 1), ("lxx", "BAR", 6)] {
+            let source = try #require(ScriptureChapterScope(textId: text, bookId: book, chapter: chapter))
+            let filters = ScriptureChapterScope.Filters(texts: [text], books: [source.bookId], testament: "all", focus: nil)
+            #expect(await source.isAvailable(in: filters, bible: bible))
+        }
+    }
+}

@@ -270,6 +270,19 @@ struct ScriptureSearchView: View {
     @FocusState private var fieldFocused: Bool
 
     @State private var completedRequest: ScriptureSearchRequest?
+    @State private var chapterValidation: ChapterValidation?
+
+    private struct ChapterValidationInput: Hashable {
+        let chapter: ScriptureChapterScope
+        let filters: ScriptureChapterScope.Filters
+    }
+
+    private struct ChapterValidation {
+        let input: ChapterValidationInput
+        let available: Bool
+    }
+
+    private enum ChapterStatus: Equatable { case ready, checking, unavailable }
 
     @State private var verseTags: [VerseTagSummary] = []
     @State private var loadedTagIDs: [String] = []
@@ -319,20 +332,52 @@ struct ScriptureSearchView: View {
     var grouping: String { state["grouping"]?.stringValue?.string ?? "text" }     // text | book | none
     var bookFilter: [String] { state["bookIds"]?.arrayValue?.compactMap { $0.stringValue?.string } ?? [] }
 
-    private var chapterScope: ScriptureChapterScope? { ScriptureChapterScope(state[ScriptureChapterScope.stateKey]) }
+    private var savedChapter: ScriptureChapterScope.Saved { .init(state[ScriptureChapterScope.stateKey]) }
+
+    private var chapterScope: ScriptureChapterScope? {
+        guard case .chapter(let chapter) = savedChapter else { return nil }
+        return chapter
+    }
 
     private var focusText: String? { state["nativeSearchFocusText"]?.stringValue?.string }
 
+    private var chapterFilters: ScriptureChapterScope.Filters {
+        .init(texts: targets, books: bookFilter, testament: testament, focus: focusText)
+    }
+
+    private var chapterValidationInput: ChapterValidationInput? {
+        chapterScope.map { ChapterValidationInput(chapter: $0, filters: chapterFilters) }
+    }
+
+    private var chapterStatus: ChapterStatus {
+        switch savedChapter {
+        case .absent: return .ready
+        case .malformed: return .unavailable
+        case .chapter:
+            guard let checked = chapterValidation, checked.input == chapterValidationInput else { return .checking }
+            return checked.available ? .ready : .unavailable
+        }
+    }
+
+    private func checkChapter(_ input: ChapterValidationInput?) async {
+        guard let input else { return }
+        let available = await input.chapter.isAvailable(in: input.filters, bible: app.bible)
+        guard !Task.isCancelled, chapterValidationInput == input else { return }
+        chapterValidation = ChapterValidation(input: input, available: available)
+    }
+
     func set(_ key: String, _ v: JSValue?) {
         // Capture derived scope before taking exclusive inout access to the tab.
-        let previousChapter = chapterScope
+        let previousChapter = savedChapter
         app.update(tabId, recordHistory: false) { tab in
             tab.state[key] = v
-            if let previousChapter {
+            if case .chapter(let previousChapter) = previousChapter {
                 let incompatible = (key == "scopeTexts" && v?.arrayValue != [.string(JSString(previousChapter.textId))])
                     || (key == "bookIds" && v?.arrayValue != [.string(JSString(previousChapter.bookId))])
                     || key == "testament"
                 if incompatible { tab.state.remove(JSString(ScriptureChapterScope.stateKey)) }
+            } else if previousChapter == .malformed, ["scopeTexts", "bookIds", "testament"].contains(key) {
+                tab.state.remove(JSString(ScriptureChapterScope.stateKey))
             }
             if key == "scopeTexts" { tab.state.remove("nativeSearchFocusText") }
         }
@@ -352,30 +397,14 @@ struct ScriptureSearchView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            SwiftUI.Group {
-                if let target = crossRefTarget {
-                    crossRefMode(target)
-                } else if query.utf16.count < 2, !tagSelection.ids.isEmpty {
-                    taggedResults
-                } else if query.isEmpty {
-                    historyView
-                } else {
-                    resultsView
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            searchContent.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .navigationTitle(query.isEmpty ? "Search" : "Search: \(query)")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showScope) {
-            NavigationStack {
-                scopePicker
-                    .navigationTitle("Search Scope")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showScope = false } } }
-            }
-            .presentationDetents([.large])
+            scopePicker
+                .presentationDetents([.large])
         }
         .sheet(isPresented: $showOptions) {
             NavigationStack {
@@ -396,10 +425,37 @@ struct ScriptureSearchView: View {
         #endif
         .onAppear { field = query; if query.isEmpty { fieldFocused = true } }
         .onChange(of: query) { _, newQuery in field = newQuery }
-        .task(id: request) { [request] in await runSearch(request) }
+        .task(id: chapterValidationInput) { [chapterValidationInput] in await checkChapter(chapterValidationInput) }
+        .task(id: activeSearchRequest) { [activeSearchRequest] in
+            if let activeSearchRequest { await runSearch(activeSearchRequest) }
+        }
         .task(id: tagSelection.ids) { refreshTags() }
         .onChange(of: app.tagsRevision) { refreshTags() }
     }
+
+    private var activeSearchRequest: ScriptureSearchRequest? { chapterStatus == .ready ? request : nil }
+
+    @ViewBuilder private var searchContent: some View {
+        switch chapterStatus {
+        case .checking:
+            ProgressView("Checking Saved Chapter…").padding()
+        case .unavailable:
+            ContentUnavailableView {
+                Label("Saved Chapter Unavailable", systemImage: "book")
+            } description: {
+                Text("Choose a different chapter or clear the saved chapter filter.")
+            } actions: {
+                Button("Clear Chapter", action: clearChapter)
+            }
+        case .ready:
+            if let target = crossRefTarget { crossRefMode(target) }
+            else if query.utf16.count < 2, !tagSelection.ids.isEmpty { taggedResults }
+            else if query.isEmpty { historyView }
+            else { resultsView }
+        }
+    }
+
+    private func clearChapter() { set(ScriptureChapterScope.stateKey, nil) }
 
     // MARK: header — field, scope, options
 
@@ -477,9 +533,7 @@ struct ScriptureSearchView: View {
             searchFilterChip(title, kind: "books", symbol: "books.vertical") { set("bookIds", nil) }
         }
         if let chapterScope {
-            searchFilterChip(chapterLabel(chapterScope), kind: "chapter", symbol: "book") {
-                set(ScriptureChapterScope.stateKey, nil)
-            }
+            searchFilterChip(chapterLabel(chapterScope), kind: "chapter", symbol: "book", clear: clearChapter)
         }
         let selection = tagSelection
         if !selection.ids.isEmpty {
@@ -547,7 +601,7 @@ struct ScriptureSearchView: View {
         .help("Choose texts, books or a chapter")
         #if os(macOS)
         .popover(isPresented: $showScope, arrowEdge: .bottom) {
-            scopePicker.frame(width: 500, height: 540)
+            scopePicker.frame(width: 560, height: 580)
         }
         #endif
     }
@@ -677,7 +731,7 @@ struct ScriptureSearchView: View {
 
     private var taggedResults: some View {
         let filter = tagSelection
-        let editions = chapterScope.map { [$0.textId] } ?? focusText.map { [$0] } ?? targets
+        let editions = chapterFilters.candidateTexts(for: chapterScope)
         let preferredEditions = editions.contains(app.defaultText)
             ? [app.defaultText] + editions.filter { $0 != app.defaultText } : editions
         let allowedBooks = Set(bookFilter)
@@ -761,11 +815,15 @@ struct ScriptureSearchView: View {
             tab.state.remove("nativeSearchFocusText")
             if let edition {
                 tab.state["scopeTexts"] = .array([.string(JSString(edition))])
-                if let chapter = ScriptureChapterScope(tab.state[ScriptureChapterScope.stateKey]), chapter.textId != edition {
+                switch ScriptureChapterScope.Saved(tab.state[ScriptureChapterScope.stateKey]) {
+                case .malformed:
+                    tab.state.remove(JSString(ScriptureChapterScope.stateKey))
+                case .chapter(let chapter) where chapter.textId != edition:
                     tab.state.remove(JSString(ScriptureChapterScope.stateKey))
                     // The previous chapter's book was chosen as part of that
                     // chapter scope, and may not exist in this explicit edition.
                     tab.state.remove("bookIds")
+                default: break
                 }
             }
             tab.title = q.isEmpty ? "Search" : "Search: \(q)"
@@ -773,6 +831,7 @@ struct ScriptureSearchView: View {
     }
 
     private func runSearch(_ request: ScriptureSearchRequest) async {
+        guard isCurrentSearch(request) else { return }
         let q = request.query
         guard q.utf16.count >= 2 else {
             loading = false
@@ -791,11 +850,11 @@ struct ScriptureSearchView: View {
             }
         }
         loading = true
-        defer { if !Task.isCancelled { loading = false } }
+        defer { if isCurrentSearch(request) { loading = false } }
         let targetTexts = Set(request.texts)
         let books = Set(request.books)
         if let strongs = await ScriptureSearch.strongs(q, lexicon: app.lexicon, chapterScope: request.chapter) {
-            guard !Task.isCancelled else { return }
+            guard isCurrentSearch(request) else { return }
             let hits = strongs.filter {
                 targetTexts.contains($0.textId) && (books.isEmpty || books.contains($0.bookId))
                     && (passageFilter?($0.bookId, $0.chapter, $0.verseNum) ?? true)
@@ -806,13 +865,17 @@ struct ScriptureSearchView: View {
         }
         var text = q, m = request.mode
         if text.hasPrefix("\""), text.hasSuffix("\""), text.count > 2 { text = String(text.dropFirst().dropLast()); m = .phrase }
-        guard !Task.isCancelled else { return }
+        guard isCurrentSearch(request) else { return }
         let found = await ScriptureSearch.run(text, in: request.texts, mode: m, bookIds: request.books.isEmpty ? nil : request.books,
                                               testament: request.testament == "all" ? nil : request.testament,
                                               replacer: request.replacer, rules: request.rules, bible: app.bible, lexicon: app.lexicon, chapterScope: request.chapter, matching: passageFilter)
-        guard !Task.isCancelled else { return }
+        guard isCurrentSearch(request) else { return }
         result = found
         completedRequest = request
+    }
+
+    private func isCurrentSearch(_ request: ScriptureSearchRequest) -> Bool {
+        !Task.isCancelled && activeSearchRequest == request
     }
 
     // MARK: results
@@ -1182,9 +1245,6 @@ struct ScriptureSearchView: View {
                 .contextMenu {
                     resultActions(h, passage: passage, marks: marks)
                 }
-                VerseActionsMenu(label: "Actions for \(passage.label), \(edition.name)") {
-                    resultActions(h, passage: passage, marks: marks)
-                }
             }
         }
     }
@@ -1523,6 +1583,7 @@ extension View {
 /// a chapter is clicked; it must not silently change a multi-text search.
 private struct ScriptureSearchScopePicker: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     private var bookLayout = BookPickerColumns()
     let texts: [String]
     let books: [String]
@@ -1589,11 +1650,18 @@ private struct ScriptureSearchScopePicker: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack {
-                Text("Search in").font(.headline)
+            HStack(spacing: 12) {
+                Text("Search in").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("All Texts", action: onReset).buttonStyle(OptionButtonStyle())
-                    .accessibilityLabel("Reset search scope to all texts")
+                Button("Reset", action: onReset)
+                    .buttonStyle(OptionButtonStyle())
+                    .disabled(isAllTexts && books.isEmpty && testament == "all" && chapter == nil)
+                    .accessibilityLabel("Reset search scope to all texts and books")
+                #if os(iOS)
+                Button("Done") { dismiss() }
+                    .fontWeight(.semibold)
+                    .buttonStyle(OptionButtonStyle())
+                #endif
             }
             Picker("Choose scope", selection: $page) {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -1607,12 +1675,13 @@ private struct ScriptureSearchScopePicker: View {
                         .buttonStyle(.interactivePlain).accessibilityLabel("Clear scope search")
                 }
             }
-            .padding(10).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(Color.secondary.opacity(0.08), in: .capsule)
             GeometryReader { geometry in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         switch page {
-                        case .texts: textChoices
+                        case .texts: textChoices(width: geometry.size.width)
                         case .books: bookChoices(columns: bookLayout.items(for: geometry.size.width))
                         case .chapter: chapterChoices(bookColumns: bookLayout.items(for: geometry.size.width))
                         }
@@ -1628,7 +1697,7 @@ private struct ScriptureSearchScopePicker: View {
                     Spacer(minLength: 8)
                     Button("Any chapter") { onChapter(nil) }.buttonStyle(OptionButtonStyle())
                 } else {
-                    Text("\(texts.count) text\(texts.count == 1 ? "" : "s") · \(books.isEmpty ? "All books" : "\(books.count) selected books")")
+                    Text(isAllTexts ? "All texts · \(books.isEmpty ? "All books" : "\(books.count) selected books")" : "\(texts.count) text\(texts.count == 1 ? "" : "s") · \(books.isEmpty ? "All books" : "\(books.count) selected books")")
                     Spacer(minLength: 0)
                 }
             }
@@ -1671,10 +1740,15 @@ private struct ScriptureSearchScopePicker: View {
                 Image(systemName: "checkmark").font(.caption.weight(.semibold))
                     .opacity(selected ? 1 : 0).accessibilityHidden(true)
             }
-            .padding(.horizontal, 9).frame(minHeight: rowHeight)
-            .contentShape(.rect(cornerRadius: 8))
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(minHeight: rowHeight)
+            .background(selected ? Color.accentColor.opacity(0.06) : Color.secondary.opacity(0.04),
+                        in: .rect(cornerRadius: 7))
+            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? Color.accentColor.opacity(0.3) : Color.secondary.opacity(0.12)) }
+            .contentShape(.rect(cornerRadius: 7))
         }
-        .buttonStyle(OptionButtonStyle(active: selected))
+        .buttonStyle(SearchResultButtonStyle())
+        .clickableCursor()
         .accessibilityValue(selected ? "Selected" : "Not selected")
     }
 
@@ -1691,32 +1765,60 @@ private struct ScriptureSearchScopePicker: View {
         #endif
     }
 
-    private var textChoices: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private var isAllTexts: Bool { Set(texts) == Set(availableTexts.map(\.id)) }
+
+    private func preset(_ title: String, ids: [String], all: Bool = false) -> some View {
+        let selected = all ? isAllTexts : Set(texts) == Set(ids)
+        return Button {
+            finding = false
+            onTexts(ids)
+        } label: {
+            Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
+                .lineLimit(2).frame(maxWidth: .infinity, minHeight: rowHeight)
+        }
+        .buttonStyle(OptionButtonStyle(active: selected))
+        .accessibilityValue(selected ? "Selected" : "Not selected")
+    }
+
+    private func textChoices(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
             if query.isEmpty {
-                FlowLayout(spacing: 8) {
-                    if let current = app.orderedTabs.first(where: { $0.tabType == .bible }).map({ BibleState($0.state).translation }),
-                       availableTexts.contains(where: { $0.id == current }) {
-                        Button(textInfo(current).short) { onTexts([current]) }.buttonStyle(OptionButtonStyle())
-                            .accessibilityLabel("Search current text: \(textInfo(current).name)")
-                    }
-                    Button("Bible") { onTexts(availableTexts.filter { $0.section == "Bible" }.map(\.id)) }
-                        .buttonStyle(OptionButtonStyle())
-                    Button("Other Writings") { onTexts(availableTexts.filter { $0.section != "Bible" }.map(\.id)) }
-                        .buttonStyle(OptionButtonStyle())
+                HStack(spacing: 6) {
+                    preset("All Texts", ids: availableTexts.map(\.id), all: true)
+                    preset("Bible", ids: availableTexts.filter { $0.section == "Bible" }.map(\.id))
+                    preset("Other Writings", ids: availableTexts.filter { $0.section != "Bible" }.map(\.id))
                 }
-                Text("Choose a text; select more to combine them.").font(.caption).foregroundStyle(.secondary)
             }
-            let matches = availableTexts.filter { query.isEmpty || $0.name.localizedStandardContains(query) || $0.short.localizedStandardContains(query) }
-            if matches.isEmpty { Text("No matching texts").foregroundStyle(.secondary) }
-            ForEach(matches) { text in
-                choice(text.name, selected: texts.count != availableTexts.count && texts.contains(text.id)) {
-                    let next = Set(texts) == Set(availableTexts.map(\.id)) ? [text.id]
-                        : texts.contains(text.id) ? texts.filter { $0 != text.id } : texts + [text.id]
-                    if !next.isEmpty { onTexts(availableTexts.map(\.id).filter { next.contains($0) }) }
+            let matching = availableTexts.filter { query.isEmpty || $0.name.localizedStandardContains(query) || $0.short.localizedStandardContains(query) }
+            if matching.isEmpty { Text("No matching texts").foregroundStyle(.secondary) }
+            ForEach(["Bible", "Other writings"], id: \.self) { section in
+                let entries = matching.filter { section == "Bible" ? $0.section == "Bible" : $0.section != "Bible" }
+                if !entries.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(section).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                        LazyVGrid(columns: textColumns(width: width), spacing: 8) {
+                            ForEach(entries) { text in
+                                choice(text.name, selected: !isAllTexts && texts.contains(text.id)) {
+                                    let next = isAllTexts ? [text.id]
+                                        : texts.contains(text.id) ? texts.filter { $0 != text.id } : texts + [text.id]
+                                    if !next.isEmpty { onTexts(availableTexts.map(\.id).filter { next.contains($0) }) }
+                                }
+                                .accessibilityValue(isAllTexts ? "Included in all texts" : texts.contains(text.id) ? "Selected" : "Not selected")
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private func textColumns(width: CGFloat) -> [GridItem] {
+        #if os(macOS)
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: width >= 420 ? 2 : 1)
+        #else
+        [GridItem(.flexible())]
+        #endif
     }
 
     private func bookChoices(columns: [GridItem]) -> some View {
