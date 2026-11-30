@@ -230,7 +230,7 @@ struct PresenterView: View {
                 }
                 .accessibilityLabel("Increase text size")
                 .disabled(scale >= PresenterZoom.range.upperBound)
-                .help("Larger text (⌘+)")
+                .help("Larger text (⌘=)")
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, 4)
@@ -280,6 +280,7 @@ struct PresenterView: View {
                                     interactive: false, configuration: configuration, bodySize: 18 * scale,
                                     preparedSegments: segments)
                         .lineSpacing(5 * scale)
+                        .textSelection(.enabled)
                 }
                 .padding(40).padding(.bottom, 16)
                 .frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)

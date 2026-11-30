@@ -73,6 +73,7 @@ struct IOSPresenterView: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .presenterClearTopEdge()
             .background(pageBackground.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) { controls.padding(16) }
             .accessibilityAction(.escape) { dismiss() }
@@ -233,5 +234,12 @@ struct IOSPresenterView: View {
                                                           hideSuppliedWords: source.hiddenAnnotations.contains(AnnotationFilters.kjvaSuppliedWords)))
         }
         verses = rows
+    }
+}
+
+private extension View {
+    @ViewBuilder func presenterClearTopEdge() -> some View {
+        if #available(iOS 26.0, *) { self.scrollEdgeEffectHidden(true, for: .top) }
+        else { self }
     }
 }
