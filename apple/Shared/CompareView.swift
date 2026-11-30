@@ -13,7 +13,7 @@ import AppKit
 
 
 private enum CompareIndependentScrollOrigin: Equatable {
-    case restore, jump, peer, user
+    case restore, jump, peer, user, selection
 }
 
 private struct CompareIndependentScrollCommand: Equatable {
@@ -56,7 +56,7 @@ private struct CompareSelectionRevealViewport: ViewModifier {
     let obstacle: CGRect?
     @Binding var position: ScrollPosition
     let isCurrent: () -> Bool
-    let beforeScroll: () -> Void
+    let beforeScroll: (CGFloat) -> Void
     let consumed: (UUID) -> Void
     @State private var viewport = CGRect.zero
     @State private var row: CompareSelectionRevealRow?
@@ -65,7 +65,7 @@ private struct CompareSelectionRevealViewport: ViewModifier {
 
     init(request: CompareSelectionRevealRequest?, coordinate: UUID, obstacle: CGRect?,
          position: Binding<ScrollPosition>, isCurrent: @escaping () -> Bool,
-         beforeScroll: @escaping () -> Void, consumed: @escaping (UUID) -> Void) {
+         beforeScroll: @escaping (CGFloat) -> Void, consumed: @escaping (UUID) -> Void) {
         self.request = request
         self.coordinate = coordinate
         self.obstacle = obstacle
@@ -146,7 +146,7 @@ private struct CompareSelectionRevealViewport: ViewModifier {
                 guard destination.isFinite else { return }
                 reading.handled = measured.request.id
                 if abs(destination - reading.offset) > 0.5 {
-                    beforeScroll()
+                    beforeScroll(destination)
                     position.scrollTo(y: destination)
                 }
                 consumed(measured.request.id)
@@ -262,6 +262,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
         var acknowledgedCorrection: UUID?
         var lastJump: UUID?
         var lastAnchor: CompareBookmarkAnchor?
+        var selectionOffset: CGFloat?
         var fingerprint: (key: String, width: CGFloat, scale: CGFloat, value: String)?
     }
 
@@ -300,10 +301,13 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
         .scrollPosition($position, anchor: .top)
         .modifier(CompareSelectionRevealViewport(request: selectionReveal, coordinate: selectionCoordinate,
             obstacle: selectionObstacle, position: $position, isCurrent: { reading.current && isCurrent() },
-            beforeScroll: beginUserScroll, consumed: consumedSelectionReveal))
+            beforeScroll: { destination in
+                beginUserScroll()
+                reading.selectionOffset = destination
+            }, consumed: consumedSelectionReveal))
         .onScrollGeometryChange(for: NativeViewport.self) { NativeViewport($0) } action: { _, viewport in
             reading.nativeViewport = viewport
-            if pending != nil, let measured = reading.latestMeasurement {
+            if pending != nil || reading.selectionOffset != nil, let measured = reading.latestMeasurement {
                 didMeasure(measured)
             }
         }
@@ -357,6 +361,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
         .task(id: scope) {
             reading.current = false
             reading.lastAnchor = nil
+            reading.selectionOffset = nil
             reading.latestMeasurement = nil
             reading.settledStamp = nil
             reading.acknowledgedCorrection = nil
@@ -420,6 +425,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
     }
 
     private func beginUserScroll() {
+        reading.selectionOffset = nil
         if pending != nil { pending = nil }
         reading.settledStamp = nil
         reading.acknowledgedCorrection = nil
@@ -499,6 +505,13 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
             return
         }
         guard let row = measured.top, origin.minY <= 1 / displayScale else { return }
+        if let destination = reading.selectionOffset, let native = reading.nativeViewport,
+           abs(native.offset - destination) <= max(1, 1 / displayScale),
+           abs(origin.minY + native.offset) <= max(1, 1 / displayScale) {
+            reading.selectionOffset = nil
+            publish(row, fingerprint: fingerprint, origin: .selection)
+            return
+        }
         if reading.user || position.isPositionedByUser
             || ProcessInfo.processInfo.systemUptime <= reading.wheelUntil {
             publish(row, fingerprint: fingerprint, origin: .user)
@@ -511,7 +524,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
         let crop = (-row.minY * displayScale).rounded() / displayScale
         let precision = CompareBookmarkPrecision(crop: Double(crop), rowHeight: Double(row.height), layout: fingerprint)
         guard let anchor = CompareBookmarkAnchor(verse: row.verse, precision: precision),
-              anchor != reading.lastAnchor || origin == .peer else { return }
+              anchor != reading.lastAnchor || origin == .peer || origin == .selection else { return }
         reading.lastAnchor = anchor
         observe(anchor, origin)
     }
@@ -900,6 +913,7 @@ struct CompareView: View {
         var native: SharedNativeSample?
         var measured: SharedMeasurements?
         var userOffset: CGFloat?
+        var selectionDestination: (scope: SharedViewportScope, offset: CGFloat)?
         var acknowledgedStamp: UUID?
         var fingerprint: (key: String, value: String)?
     }
@@ -1689,7 +1703,7 @@ struct CompareView: View {
             if origin != .restore {
                 app.recordCompareActiveVisitPane(anchor, for: tabId, column: visit.column)
             }
-            if origin == .user || origin == .peer {
+            if origin == .user || origin == .peer || origin == .selection {
                 app.recordCompareBookmark(for: tabId, scope: .independent(visit.column), anchor: anchor)
             }
         }
@@ -2060,7 +2074,10 @@ struct CompareView: View {
             .modifier(CompareSelectionRevealViewport(request: currentSelectionReveal, coordinate: selectionRevealCoordinate,
                 obstacle: selectionBarFrame, position: $sharedScrollPosition,
                 isCurrent: { isCurrentSharedViewport(scope) && restoredSharedScroll == scope },
-                beforeScroll: resetSharedScrollDrivers, consumed: consumeSelectionReveal))
+                beforeScroll: { destination in
+                    resetSharedScrollDrivers()
+                    sharedPrecision.selectionDestination = (scope, destination)
+                }, consumed: consumeSelectionReveal))
             .onScrollGeometryChange(for: SharedNativeSample.self) {
                 SharedNativeSample(scope: scope, viewport: SharedNativeViewport($0))
             } action: { _, sample in
@@ -2075,11 +2092,13 @@ struct CompareView: View {
                     saveSharedBookmark(scope)
                 }
                 correctSharedCrop(scope)
+                saveSelectionRevealBookmark(scope)
             }
             .onPreferenceChange(SharedMeasurementKey.self) { measurement in
                 guard isCurrentSharedViewport(scope), measurement.content?.scope == scope else { return }
                 sharedPrecision.measured = measurement
                 correctSharedCrop(scope)
+                saveSelectionRevealBookmark(scope)
                 if let userOffset = sharedPrecision.userOffset, userOffset == sharedPrecision.native?.viewport.offset,
                    coherentSharedGeometry(scope) != nil {
                     saveSharedBookmark(scope)
@@ -2089,6 +2108,7 @@ struct CompareView: View {
             .background {
                 CompareWheelRegion {
                     guard restoredSharedScroll == scope, isCurrentSharedViewport(scope) else { return }
+                    sharedPrecision.selectionDestination = nil
                     sharedPrecisionPlacement = nil
                     sharedWheelDriver = (scope, ProcessInfo.processInfo.systemUptime + 0.25)
                 }
@@ -2098,6 +2118,7 @@ struct CompareView: View {
             .onScrollPhaseChange { _, phase in
                 guard restoredSharedScroll == scope, isCurrentSharedViewport(scope) else { return }
                 if phase == .interacting || phase == .decelerating {
+                    sharedPrecision.selectionDestination = nil
                     sharedPrecisionPlacement = nil
                     sharedUserScroll = scope
                 } else if phase == .idle, sharedUserScroll == scope {
@@ -2126,7 +2147,20 @@ struct CompareView: View {
             }
     }
 
+    /// A selection reveal is a deliberate new reading location even though it
+    /// has no native wheel/drag phase. Persist only its settled, coherent sample.
+    private func saveSelectionRevealBookmark(_ scope: SharedViewportScope) {
+        guard let destination = sharedPrecision.selectionDestination, destination.scope == scope,
+              restoredSharedScroll == scope, isCurrentSharedViewport(scope), app.activeTab?.id == tabId,
+              let (native, _) = coherentSharedGeometry(scope),
+              abs(native.offset - destination.offset) <= max(1, 1 / displayScale),
+              native.offset <= 1 || measuredSharedAnchor(scope) != nil else { return }
+        saveSharedBookmark(scope)
+        sharedPrecision.selectionDestination = nil
+    }
+
     private func resetSharedScrollDrivers() {
+        sharedPrecision.selectionDestination = nil
         sharedUserScroll = nil
         sharedPrecisionPlacement = nil
         sharedPrecision.userOffset = nil
