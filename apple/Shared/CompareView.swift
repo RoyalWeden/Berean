@@ -22,6 +22,138 @@ private struct CompareIndependentScrollCommand: Equatable {
     let origin: CompareIndependentScrollOrigin
 }
 
+/// One explicit selection addition, scoped to its current column destination.
+private struct CompareSelectionRevealRequest: Equatable {
+    var id = UUID()
+    let target: CompareSelectedPassage
+    let verse: Int
+}
+
+private struct CompareSelectionRevealRow: Equatable {
+    let requestID: UUID
+    let frame: CGRect
+}
+
+private struct CompareSelectionRevealRowKey: PreferenceKey {
+    static let defaultValue: CompareSelectionRevealRow? = nil
+    static func reduce(value: inout CompareSelectionRevealRow?, nextValue: () -> CompareSelectionRevealRow?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+private struct CompareSelectionBarFrameKey: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+/// Measure only the newly selected endpoint. Floating chrome stays above flowing
+/// text, while the owning viewport adds the smallest scroll needed to read it.
+private struct CompareSelectionRevealViewport: ViewModifier {
+    let request: CompareSelectionRevealRequest?
+    let coordinate: UUID
+    let obstacle: CGRect?
+    @Binding var position: ScrollPosition
+    let isCurrent: () -> Bool
+    let beforeScroll: () -> Void
+    let consumed: (UUID) -> Void
+    @State private var viewport = CGRect.zero
+    @State private var row: CompareSelectionRevealRow?
+    @State private var reading = Reading()
+    @State private var measuredNative: NativeSample?
+
+    init(request: CompareSelectionRevealRequest?, coordinate: UUID, obstacle: CGRect?,
+         position: Binding<ScrollPosition>, isCurrent: @escaping () -> Bool,
+         beforeScroll: @escaping () -> Void, consumed: @escaping (UUID) -> Void) {
+        self.request = request
+        self.coordinate = coordinate
+        self.obstacle = obstacle
+        _position = position
+        self.isCurrent = isCurrent
+        self.beforeScroll = beforeScroll
+        self.consumed = consumed
+    }
+
+    @MainActor private final class Reading {
+        var offset: CGFloat = 0
+        var end: CGFloat = 0
+        var sampled = false
+        var handled: UUID?
+    }
+    private struct NativeSample: Equatable {
+        let offset: CGFloat
+        let end: CGFloat
+        init(_ geometry: ScrollGeometry) {
+            offset = geometry.contentOffset.y + geometry.contentInsets.top
+            end = max(0, geometry.contentSize.height + geometry.contentInsets.top
+                      + geometry.contentInsets.bottom - geometry.containerSize.height)
+        }
+    }
+    private struct Measurement: Equatable {
+        let request: CompareSelectionRevealRequest
+        let row: CGRect
+        let viewport: CGRect
+        let obstacle: CGRect
+        let native: NativeSample?
+    }
+    private var measurement: Measurement? {
+        guard let request, let row, row.requestID == request.id,
+              let obstacle, viewport.width > 0, viewport.height > 0 else { return nil }
+        return Measurement(request: request, row: row.frame, viewport: viewport, obstacle: obstacle, native: measuredNative)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(coordinate)) } action: { viewport = $0 }
+            .onPreferenceChange(CompareSelectionRevealRowKey.self) { row = $0 }
+            .onScrollGeometryChange(for: NativeSample.self) { NativeSample($0) } action: { _, sample in
+                reading.offset = sample.offset
+                reading.end = sample.end
+                reading.sampled = true
+                if request != nil { measuredNative = sample }
+            }
+            .onChange(of: request?.id) { _, _ in measuredNative = nil }
+            .task(id: measurement) {
+                guard let measured = measurement else { return }
+                // Let the newly mounted capsule and scroll clearance share a layout pass.
+                await Task.yield()
+                guard !Task.isCancelled, measurement == measured, isCurrent(), reading.sampled,
+                      request?.id == measured.request.id, reading.handled != measured.request.id else { return }
+                let gap = ReaderFloatingControls.readingGap
+                let top = measured.viewport.minY + gap
+                var bottom = measured.viewport.maxY - gap
+                if measured.obstacle.intersects(measured.viewport),
+                   measured.obstacle.minX < measured.row.maxX, measured.row.minX < measured.obstacle.maxX {
+                    bottom = min(bottom, measured.obstacle.minY - gap)
+                }
+                guard bottom > top else { return }
+                let delta: CGFloat
+                if measured.row.height > bottom - top {
+                    // A whole tall verse cannot fit. Keep its opening readable instead
+                    // of chasing the bottom and hiding the beginning above the viewport.
+                    delta = measured.row.minY < top || measured.row.minY >= bottom ? measured.row.minY - top : 0
+                } else if measured.row.minY < top {
+                    delta = measured.row.minY - top
+                } else {
+                    delta = max(0, measured.row.maxY - bottom)
+                }
+                let proposed = max(0, reading.offset + delta)
+                // Wait for the capsule's measured bottom clearance to reach this
+                // viewport before consuming an end-of-chapter selection.
+                if delta > 0, proposed > reading.end + 0.5 { return }
+                let destination = min(reading.end, proposed)
+                guard destination.isFinite else { return }
+                reading.handled = measured.request.id
+                if abs(destination - reading.offset) > 0.5 {
+                    beforeScroll()
+                    position.scrollTo(y: destination)
+                }
+                consumed(measured.request.id)
+            }
+    }
+}
+
 private struct CompareIndependentRowFrame: Equatable {
     let verse: Int
     let minY: CGFloat
@@ -79,6 +211,10 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
     let jumpRevision: UUID?
     let currentJump: () -> CompareIndependentScrollCommand?
     let peer: CompareIndependentScrollCommand?
+    let selectionReveal: CompareSelectionRevealRequest?
+    let selectionCoordinate: UUID
+    let selectionObstacle: CGRect?
+    let consumedSelectionReveal: (UUID) -> Void
     let isCurrent: () -> Bool
     let initialAnchor: () -> CompareBookmarkAnchor?
     let observe: (CompareBookmarkAnchor, CompareIndependentScrollOrigin) -> Void
@@ -162,6 +298,9 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
         .coordinateSpace(name: coordinate)
         .contentMargins(.bottom, bottomMargin, for: .scrollContent)
         .scrollPosition($position, anchor: .top)
+        .modifier(CompareSelectionRevealViewport(request: selectionReveal, coordinate: selectionCoordinate,
+            obstacle: selectionObstacle, position: $position, isCurrent: { reading.current && isCurrent() },
+            beforeScroll: beginUserScroll, consumed: consumedSelectionReveal))
         .onScrollGeometryChange(for: NativeViewport.self) { NativeViewport($0) } action: { _, viewport in
             reading.nativeViewport = viewport
             if pending != nil, let measured = reading.latestMeasurement {
@@ -619,6 +758,9 @@ struct CompareView: View {
     @State private var compareWidth: CGFloat = 0
     @State private var compareHeight: CGFloat = 0
     @State private var compareSelection = ReaderVerseSelection()
+    @State private var selectionReveal: CompareSelectionRevealRequest?
+    @State private var selectionRevealCoordinate = UUID()
+    @State private var selectionBarFrame: CGRect?
     @State private var selectedPassage: CompareSelectedPassage?
     @State private var copiedSelection = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -942,6 +1084,7 @@ struct CompareView: View {
         #endif
         .onChange(of: app.activeTab?.id == tabId, initial: true) { _, active in
             if active { materializeBookmarkColumns() }
+            else { selectionReveal = nil }
         }
         .onChange(of: app.findTab(tabId)?.state["compareColumns"]) {
             materializeBookmarkColumns()
@@ -980,6 +1123,8 @@ struct CompareView: View {
                 }
             }
         }
+        .coordinateSpace(name: selectionRevealCoordinate)
+        .onPreferenceChange(CompareSelectionBarFrameKey.self) { selectionBarFrame = $0 }
         .onChange(of: CompareReaderSelectionIntent(edition: ChapterEdition(st), verse: st.verse,
                                                   selection: selectedVerses(in: st), historyRevision: historyRevision(for: passage))) { _, _ in
             guard let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible, loadedPassage == passage else { return }
@@ -1007,6 +1152,7 @@ struct CompareView: View {
             rememberComparisonSelection()
         }
         .onChange(of: viewportScope(passage)) { previous, current in
+            selectionReveal = nil
             comparisonViewportChanged(from: previous, to: current, passage: passage)
         }
         .onChange(of: loadedComparisonLayout) { _, layout in
@@ -1911,6 +2057,10 @@ struct CompareView: View {
             .coordinateSpace(name: sharedCoordinateSpace)
             .contentMargins(.bottom, comparisonActionClearance, for: .scrollContent)
             .scrollPosition($sharedScrollPosition)
+            .modifier(CompareSelectionRevealViewport(request: currentSelectionReveal, coordinate: selectionRevealCoordinate,
+                obstacle: selectionBarFrame, position: $sharedScrollPosition,
+                isCurrent: { isCurrentSharedViewport(scope) && restoredSharedScroll == scope },
+                beforeScroll: resetSharedScrollDrivers, consumed: consumeSelectionReveal))
             .onScrollGeometryChange(for: SharedNativeSample.self) {
                 SharedNativeSample(scope: scope, viewport: SharedNativeViewport($0))
             } action: { _, sample in
@@ -2045,6 +2195,9 @@ struct CompareView: View {
                             return .init(id: request.revision, anchor: anchor, origin: .jump)
                         },
                         peer: independentScrollCommands[column.id],
+                        selectionReveal: currentSelectionReveal.flatMap { $0.target.column == column.id ? $0 : nil },
+                        selectionCoordinate: selectionRevealCoordinate, selectionObstacle: selectionBarFrame,
+                        consumedSelectionReveal: consumeSelectionReveal,
                         isCurrent: { ownsIndependentColumn(column, scope: scope) },
                         initialAnchor: { initialIndependentAnchor(column, scope: scope) },
                         observe: { observeIndependentAnchor($0, column: column, scope: scope, origin: $1) },
@@ -2574,6 +2727,18 @@ struct CompareView: View {
         .anchorPreference(key: CompareSelectionBounds.self, value: .bounds) { anchor in
             [CompareSelectionCell(column: column.id, book: row.bookId, chapter: row.chapter, verse: row.verseNum): [anchor]]
         }
+        .background {
+            if let reveal = currentSelectionReveal, reveal.target.column == column.id,
+               reveal.target.edition.book == row.bookId, reveal.target.edition.chapter == row.chapter,
+               reveal.verse == row.verseNum {
+                GeometryReader { geometry in
+                    Color.clear.preference(key: CompareSelectionRevealRowKey.self,
+                        value: CompareSelectionRevealRow(requestID: reveal.id,
+                            frame: geometry.frame(in: .named(selectionRevealCoordinate))))
+                }
+                .allowsHitTesting(false)
+            }
+        }
     }
 
     @ViewBuilder private func comparisonVerseControls(_ row: ChapterVerseRow, column: CompareColumn) -> some View {
@@ -2780,9 +2945,12 @@ struct CompareView: View {
         #else
         let extend = false
         #endif
+        let previouslySelected = selectedPassage == target ? compareSelection.verses : []
         compareSelection.toggle(row.verseNum, scope: target.scope,
                                 ordered: selectionRows(in: column, chapter: row.chapter).map(\.verseNum), extend: extend)
         selectedPassage = target
+        selectionReveal = compareSelection.verses.subtracting(previouslySelected).contains(row.verseNum)
+            ? CompareSelectionRevealRequest(target: target, verse: row.verseNum) : nil
         copiedSelection = false
         #if os(macOS)
         selectionHasKeyboardFocus = true
@@ -2792,8 +2960,24 @@ struct CompareView: View {
         rememberComparisonSelection()
     }
 
+    private var currentSelectionReveal: CompareSelectionRevealRequest? {
+        guard let request = selectionReveal, selectedPassage == request.target,
+              compareSelection.verses.contains(request.verse),
+              app.activeTab?.id == tabId, state.compareMode,
+              loadedPassage == passageKey(state, columns),
+              columns.contains(where: { $0.id == request.target.column && $0.historyKey == request.target.destination }) else { return nil }
+        return request
+    }
+
+    private func consumeSelectionReveal(_ id: UUID) {
+        if selectionReveal?.id == id { selectionReveal = nil }
+    }
+
     private var comparisonActionClearance: CGFloat {
-        comparisonSelectedRows.isEmpty ? 0 : ReaderFloatingControls.selectionHeight + 12
+        guard !comparisonSelectedRows.isEmpty else { return 0 }
+        let fallback = ReaderFloatingControls.selectionHeight + 12
+        guard let frame = selectionBarFrame, frame.minY.isFinite, compareHeight > 0 else { return fallback }
+        return max(fallback, compareHeight - frame.minY + ReaderFloatingControls.readingGap)
     }
 
     private var comparisonSelectionLabel: String {
@@ -2977,6 +3161,13 @@ struct CompareView: View {
         .tint(.primary)
         .glassEffectCompat(interactive: true, backingOpacity: ReaderFloatingControls.dockBackingOpacity)
         #endif
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: CompareSelectionBarFrameKey.self,
+                    value: geometry.frame(in: .named(selectionRevealCoordinate)))
+            }
+            .allowsHitTesting(false)
+        }
         .padding(.horizontal, 8)
         .padding(.bottom, ReaderFloatingControls.bottomPadding)
         #if os(macOS)
