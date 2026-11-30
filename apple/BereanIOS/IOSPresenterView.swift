@@ -47,6 +47,7 @@ struct IOSPresenterView: View {
     @ScaledMetric(relativeTo: .body) private var scaledBodySize = 16.0
     @State private var verses: [PresentedVerse]?
     @State private var didPositionScripture = false
+    @State private var visibleVerse: Int?
     @State private var textSize: Double
 
     private struct PresentedVerse: Identifiable {
@@ -121,6 +122,7 @@ struct IOSPresenterView: View {
                         scriptureVerse(verse, source: source).id(verse.id)
                     }
                 }
+                .scrollTargetLayout()
                 .foregroundStyle(pageText)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
@@ -128,6 +130,8 @@ struct IOSPresenterView: View {
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
             }
+            // Keep the live reading position by verse as font metrics or viewport size change.
+            .scrollPosition(id: $visibleVerse, anchor: .top)
             .task(id: request.id) {
                 guard !didPositionScripture,
                       let target = verses.lazy.map(\.id).filter({ source.selected.contains($0) }).min() else { return }
@@ -135,6 +139,7 @@ struct IOSPresenterView: View {
                 await Task.yield()
                 guard !Task.isCancelled, isCurrent(), !didPositionScripture else { return }
                 proxy.scrollTo(target, anchor: .top)
+                visibleVerse = target
                 didPositionScripture = true
             }
         }
