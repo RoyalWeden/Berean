@@ -2201,6 +2201,7 @@ struct MarkdownText: View {
         .background(.background)
         .clipShape(.rect(cornerRadius: 8))
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary) }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Table")
     }
 

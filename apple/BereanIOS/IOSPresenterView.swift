@@ -46,7 +46,7 @@ struct IOSPresenterView: View {
     @AppStorage("showVerseNumbers") private var showVerseNumbers = true
     @ScaledMetric(relativeTo: .body) private var scaledBodySize = 16.0
     @State private var verses: [PresentedVerse]?
-    @State private var versePosition: Int?
+    @State private var didPositionScripture = false
     @State private var textSize: Double
 
     private struct PresentedVerse: Identifiable {
@@ -103,25 +103,38 @@ struct IOSPresenterView: View {
             if verses.isEmpty {
                 ContentUnavailableView("Chapter Unavailable", systemImage: "book")
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        scriptureHeader(source.edition)
-                        ForEach(verses) { verse in
-                            scriptureVerse(verse, source: source)
-                        }
-                    }
-                    .scrollTargetLayout()
-                    .foregroundStyle(pageText)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 20)
-                    .padding(.bottom, 76)
-                    .frame(maxWidth: 720)
-                    .frame(maxWidth: .infinity)
-                }
-                .scrollPosition(id: $versePosition, anchor: .top)
+                loadedScripture(verses, source: source)
             }
         } else {
             ProgressView("Loading Chapter")
+        }
+    }
+
+    private func loadedScripture(_ verses: [PresentedVerse], source: IOSPresenterRequest.Scripture) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    scriptureHeader(source.edition)
+                    ForEach(verses) { verse in
+                        scriptureVerse(verse, source: source).id(verse.id)
+                    }
+                }
+                .foregroundStyle(pageText)
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+                .padding(.bottom, 76)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+            }
+            .task(id: request.id) {
+                guard !didPositionScripture,
+                      let target = verses.lazy.map(\.id).filter({ source.selected.contains($0) }).min() else { return }
+                // Wait for the loaded scroll view to mount before looking up its verse IDs.
+                await Task.yield()
+                guard !Task.isCancelled, isCurrent(), !didPositionScripture else { return }
+                proxy.scrollTo(target, anchor: .top)
+                didPositionScripture = true
+            }
         }
     }
 
@@ -220,6 +233,5 @@ struct IOSPresenterView: View {
                                                           hideSuppliedWords: source.hiddenAnnotations.contains(AnnotationFilters.kjvaSuppliedWords)))
         }
         verses = rows
-        versePosition = rows.first { source.selected.contains($0.id) }?.id
     }
 }
