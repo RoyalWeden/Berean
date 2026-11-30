@@ -305,17 +305,40 @@ struct RichNoteEditorIOS: UIViewRepresentable {
                 }
                 completion([UIMenu(options: .displayInline, children: actions)])
             }
+            let deletion = UIDeferredMenuElement.uncached { [weak self] completion in
+                guard let self, let tv = self.textView else { completion([]); return }
+                let source = (tv.text ?? "") as NSString
+                let selection = tv.selectedRange
+                let canEdit = tv.markedTextRange == nil
+                let choices: [(symbol: String, title: String, enabled: Bool, run: (NoteUITextView) -> Void)] = [
+                    ("minus.rectangle", "Delete Row",
+                     canEdit && noteTableDeletion(in: source, selection: selection, columnOnly: false) != nil,
+                     { $0.deleteTablePart(columnOnly: false) }),
+                    ("minus.rectangle.portrait", "Delete Column",
+                     canEdit && noteTableDeletion(in: source, selection: selection, columnOnly: true) != nil,
+                     { $0.deleteTablePart(columnOnly: true) }),
+                    ("trash", "Delete Table",
+                     canEdit && noteWholeTableDeletion(in: source, selection: selection) != nil,
+                     { $0.deleteTable() })
+                ]
+                let actions = choices.map { choice in
+                    UIAction(title: choice.title, image: UIImage(systemName: choice.symbol),
+                             attributes: choice.enabled ? .destructive : [.destructive, .disabled]) { [weak self] _ in
+                        guard let self, let editor = self.textView, editor.markedTextRange == nil else { return }
+                        choice.run(editor)
+                        readerNavigationFeedback()
+                        self.updateTableNavigation()
+                    }
+                }
+                completion([UIMenu(options: .displayInline, children: actions)])
+            }
             let table = UIMenu(children: [
                 navigation,
                 UIMenu(options: .displayInline, children: [
                     action("rectangle.split.1x2", "Add Row Below") { $0.addTableRow() },
                     action("rectangle.split.2x1", "Add Column After") { $0.addTableColumn() }
                 ]),
-                UIMenu(options: .displayInline, children: [
-                    action("minus.rectangle", "Delete Row", attributes: .destructive) { $0.deleteTablePart(columnOnly: false) },
-                    action("minus.rectangle.portrait", "Delete Column", attributes: .destructive) { $0.deleteTablePart(columnOnly: true) },
-                    action("trash", "Delete Table", attributes: .destructive) { $0.deleteTable() }
-                ])
+                deletion
             ])
             cellItems = grouped([
                 [undo, redo],

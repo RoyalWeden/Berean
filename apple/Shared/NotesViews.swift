@@ -1047,7 +1047,7 @@ struct NoteDetailView: View {
                     } label: { Label("Note Details", systemImage: "info.circle") }
                     .menuIndicator(.hidden)
                     .help("Status, folder and statistics")
-                    Button { saveNow(); showingHistory = true } label: { Label("Version History", systemImage: "clock.arrow.circlepath") }
+                    Button(action: openVersionHistory) { Label("Version History", systemImage: "clock.arrow.circlepath") }
                     Menu {
                         Button("Export as Markdown File…") { saveNow(); app.exportNote(noteId) }
                         Button("Copy as Markdown") { copyMarkdown() }
@@ -1814,11 +1814,19 @@ struct NoteDetailView: View {
         snapshotTask = Task { try? await Task.sleep(for: .seconds(120)); if !Task.isCancelled { saveNow(); snapshot() } }
     }
 
+    private func openVersionHistory() {
+        // A restore must never replace a draft that failed to reach its note.
+        guard saveNow() != nil else { return }
+        saveTask?.cancel()
+        showingHistory = true
+    }
+
     func snapshot(kind: String = "auto") {
         snapshotTask?.cancel()
-        guard let note, lastSnapshot != content else { return }
+        guard let note, lastSnapshot != content, let service = app.notes else { return }
+        // Keep this content eligible for a later retry if the version write fails.
+        guard (try? service.createVersion(noteId: note.id, title: title, content: content, kind: kind)) != nil else { return }
         lastSnapshot = content
-        try? app.notes?.createVersion(noteId: note.id, title: title, content: content, kind: kind)
     }
 
     func reload() {
