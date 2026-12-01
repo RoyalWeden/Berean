@@ -162,7 +162,7 @@ private struct ComparePickedColumnReference {
     func selection(for column: CompareColumn) -> JSValue {
         var metadata = JSObject()
         metadata["version"] = 1
-        metadata["columnID"] = .string(JSString(CompareViewports.columnID(in: column.record) ?? ""))
+        metadata["columnID"] = .string(JSString(CompareViewports.columnID(in: column.record)?.uuidString ?? ""))
         metadata["destination"] = .string(JSString(column.historyKey))
         metadata["textId"] = .string(JSString(column.text))
         metadata["bookId"] = .string(JSString(column.book))
@@ -1178,10 +1178,10 @@ struct CompareView: View {
         .coordinateSpace(name: selectionRevealCoordinate)
         .onPreferenceChange(CompareSelectionBarFrameKey.self) { selectionBarFrame = $0 }
         .task(id: readyPickedColumnJump?.id) {
-            guard let jump = readyPickedColumnJump else { return }
+            guard let jump = readyPickedColumnJump, let passage = loadedPassage else { return }
             await Task.yield()
             guard !Task.isCancelled, readyPickedColumnJump == jump else { return }
-            restoreComparisonSelection(state, columns: columns, passage: loadedPassage)
+            restoreComparisonSelection(state, columns: columns, passage: passage)
         }
         .onChange(of: CompareReaderSelectionIntent(edition: ChapterEdition(st), verse: st.verse,
                                                   selection: selectedVerses(in: st), historyRevision: historyRevision(for: passage),
@@ -3491,12 +3491,13 @@ struct CompareView: View {
     }
 
     private func pickColumnReference(_ passage: ResolvedPassage, in column: CompareColumn) {
+        let requestID = UUID()
+        pickedReferenceRequestID = requestID
+        pickedColumnJump = nil
         guard let first = passage.verse else {
             changePassage(for: column.id, text: passage.textId, book: passage.bookId, chapter: passage.chapter)
             return
         }
-        let requestID = UUID()
-        pickedReferenceRequestID = requestID
         let sourcePassage = passageKey(state, columns)
         Task { @MainActor in
             let edition = ChapterEdition(book: passage.bookId, chapter: passage.chapter, text: passage.textId)
@@ -3518,7 +3519,8 @@ struct CompareView: View {
             changePassage(for: column.id, text: passage.textId, book: passage.bookId, chapter: passage.chapter,
                           pickedReference: reference)
             guard let value = app.findTab(tabId)?.state["nativeSelectedVerses"],
-                  let stableID = value["compareColumn"]?["columnID"]?.stringValue?.string,
+                  let stableString = value["compareColumn"]?["columnID"]?.stringValue?.string,
+                  let stableID = UUID(uuidString: stableString),
                   let selected = columns.first(where: { CompareViewports.columnID(in: $0.record) == stableID
                     && ChapterEdition(book: $0.book, chapter: $0.chapter, text: $0.text) == edition }) else { return }
             let target = CompareSelectedPassage(column: selected.id, destination: selected.historyKey, edition: edition)
@@ -3544,7 +3546,8 @@ struct CompareView: View {
         guard let value = app.findTab(tabId)?.state["nativeSelectedVerses"],
               let metadata = value["compareColumn"]?.objectValue,
               metadata["version"]?.numberValue == 1,
-              let id = metadata["columnID"]?.stringValue?.string, !id.isEmpty,
+              let columnString = metadata["columnID"]?.stringValue?.string,
+              let id = UUID(uuidString: columnString),
               let column = cols.first(where: { CompareViewports.columnID(in: $0.record) == id
                   && $0.historyKey == metadata["destination"]?.stringValue?.string }),
               column.text == metadata["textId"]?.stringValue?.string,
