@@ -1773,10 +1773,14 @@ struct CompareView: View {
         guard native.size.width > 0, native.size.width.isFinite, native.size.height > 0, native.size.height.isFinite,
               native.topInset.isFinite, native.bottomInset.isFinite, displayScale > 0, displayScale.isFinite,
               let rendering = sharedRenderingKey(scope) else { return nil }
+        // Floating selection controls add scroll room without changing the rows.
+        // A cold launch may have no selection capsule, so its transient clearance
+        // must not invalidate an otherwise identical saved text crop.
+        let persistentBottomInset = max(0, native.bottomInset - comparisonActionClearance)
         let key = JSON.stableJSON([
             "compare-shared-crop-1", .string(JSString(scope.layout.rawValue)), .string(JSString(rendering)),
             .number(Double(native.size.width)), .number(Double(native.size.height)),
-            .number(Double(native.topInset)), .number(Double(native.bottomInset)), .number(Double(displayScale)),
+            .number(Double(native.topInset)), .number(Double(persistentBottomInset)), .number(Double(displayScale)),
         ])
         if let fingerprint = sharedPrecision.fingerprint, fingerprint.key == key { return fingerprint.value }
         let fingerprint = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
