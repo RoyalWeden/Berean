@@ -154,6 +154,35 @@ private struct CompareSelectionRevealViewport: ViewModifier {
     }
 }
 
+private struct ComparePickedColumnReference {
+    let columnID: Int
+    let passage: ResolvedPassage
+    let verses: Set<Int>
+
+    func selection(for column: CompareColumn) -> JSValue {
+        var metadata = JSObject()
+        metadata["version"] = 1
+        metadata["columnID"] = .string(JSString(CompareViewports.columnID(in: column.record) ?? ""))
+        metadata["destination"] = .string(JSString(column.historyKey))
+        metadata["textId"] = .string(JSString(column.text))
+        metadata["bookId"] = .string(JSString(column.book))
+        metadata["chapter"] = .number(Double(column.chapter))
+        var value = JSObject()
+        value["passage"] = .string(JSString("\(column.text)|\(column.book)|\(column.chapter)"))
+        value["activeVerse"] = .number(Double(passage.verse!))
+        value["verses"] = .array(verses.sorted().map { .number(Double($0)) })
+        value["compareColumn"] = .object(metadata)
+        return .object(value)
+    }
+}
+
+private struct ComparePickedColumnJump: Equatable {
+    var id = UUID()
+    let selection: JSValue
+    let target: CompareSelectedPassage
+    let verse: Int
+}
+
 private struct CompareIndependentRowFrame: Equatable {
     let verse: Int
     let minY: CGFloat
@@ -685,12 +714,14 @@ private struct CompareReaderSelectionIntent: Equatable {
     let verse: Int?
     let selection: Set<Int>
     let historyRevision: UUID?
+    let savedSelection: JSValue?
 }
 
 struct CompareSelectionSnapshot: Equatable {
     let passage: String
     let readerVerse: Int?
     let readerSelection: Set<Int>
+    let readerSavedSelection: JSValue?
     let target: CompareSelectedPassage?
     let selection: ReaderVerseSelection
 }
@@ -771,6 +802,9 @@ struct CompareView: View {
     @State private var compareWidth: CGFloat = 0
     @State private var compareHeight: CGFloat = 0
     @State private var compareSelection = ReaderVerseSelection()
+    @State private var pickedReferenceRequestID = UUID()
+    @State private var pickedColumnJump: ComparePickedColumnJump?
+    @State private var handledPickedColumnJump: UUID?
     @State private var selectionReveal: CompareSelectionRevealRequest?
     @State private var selectionRevealCoordinate = UUID()
     @State private var selectionBarFrame: CGRect?
@@ -1098,7 +1132,11 @@ struct CompareView: View {
         #endif
         .onChange(of: app.activeTab?.id == tabId, initial: true) { _, active in
             if active { materializeBookmarkColumns() }
-            else { selectionReveal = nil }
+            else {
+                selectionReveal = nil
+                pickedReferenceRequestID = UUID()
+                pickedColumnJump = nil
+            }
         }
         .onChange(of: app.findTab(tabId)?.state["compareColumns"]) {
             materializeBookmarkColumns()
@@ -1139,8 +1177,15 @@ struct CompareView: View {
         }
         .coordinateSpace(name: selectionRevealCoordinate)
         .onPreferenceChange(CompareSelectionBarFrameKey.self) { selectionBarFrame = $0 }
+        .task(id: readyPickedColumnJump?.id) {
+            guard let jump = readyPickedColumnJump else { return }
+            await Task.yield()
+            guard !Task.isCancelled, readyPickedColumnJump == jump else { return }
+            restoreComparisonSelection(state, columns: columns, passage: loadedPassage)
+        }
         .onChange(of: CompareReaderSelectionIntent(edition: ChapterEdition(st), verse: st.verse,
-                                                  selection: selectedVerses(in: st), historyRevision: historyRevision(for: passage))) { _, _ in
+                                                  selection: selectedVerses(in: st), historyRevision: historyRevision(for: passage),
+                                                  savedSelection: app.findTab(tabId)?.state["nativeSelectedVerses"])) { _, _ in
             guard let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible, loadedPassage == passage else { return }
             let current = BibleState(tab.state)
             let columns = CompareColumn.resolved(in: tab.state)
@@ -1218,7 +1263,7 @@ struct CompareView: View {
         .sheet(item: $editingColumn) { column in
             NavigationStack {
                 PassagePicker(textId: column.text, currentBook: column.book, currentChapter: column.chapter, onPick: { passage in
-                    changePassage(for: column.id, text: passage.textId, book: passage.bookId, chapter: passage.chapter)
+                    pickColumnReference(passage, in: column)
                     editingColumn = nil
                 }, compact: true)
                 .navigationTitle("Choose Column Chapter")
@@ -1693,6 +1738,8 @@ struct CompareView: View {
         if origin == .user, app.scriptureJumpRequest?.tabID == tabId {
             app.scriptureJumpRequest = nil
         }
+        let pickedJump = origin == .jump ? pendingPickedColumnJump.flatMap { $0.target.column == column.id ? $0 : nil } : nil
+        if let pickedJump { handledPickedColumnJump = pickedJump.id }
         let verse = anchor.verse
         let previous = independentVisibleVerses[column.id]
         if previous != verse { independentVisibleVerses[column.id] = verse }
@@ -1703,7 +1750,7 @@ struct CompareView: View {
             if origin != .restore {
                 app.recordCompareActiveVisitPane(anchor, for: tabId, column: visit.column)
             }
-            if origin == .user || origin == .peer || origin == .selection {
+            if origin == .user || origin == .peer || origin == .selection || pickedJump != nil {
                 app.recordCompareBookmark(for: tabId, scope: .independent(visit.column), anchor: anchor)
             }
         }
@@ -1978,6 +2025,7 @@ struct CompareView: View {
             Divider()
             ScrollViewReader { proxy in
             restoredCompareScroll(scope, initialJump: {
+                if placePickedColumnJump(scope, proxy: proxy) { return }
                 if placeSelectedSharedVisit(scope, proxy: proxy) {
                     arrivingAlignedAnchor = nil
                     arrivingAlignedOffset = nil
@@ -2020,6 +2068,10 @@ struct CompareView: View {
                     comparisonGrid(state, columns, passage: passage)
                 }
                 #endif
+            }
+            .onChange(of: pendingPickedColumnJump?.id) {
+                guard restoredSharedScroll == scope, isCurrentSharedViewport(scope) else { return }
+                _ = placePickedColumnJump(scope, proxy: proxy)
             }
             .onChange(of: app.scriptureJumpRequest?.revision) {
                 guard restoredSharedScroll == scope, isCurrentSharedViewport(scope), isCurrentCompareJump(self.state),
@@ -2223,8 +2275,13 @@ struct CompareView: View {
                     CompareIndependentViewport(
                         rows: independentRows[column.id] ?? [], compact: compact, bottomMargin: comparisonActionClearance,
                         renderingKey: renderingKey, scope: taskScope,
-                        jumpRevision: app.scriptureJumpRequest?.revision,
+                        jumpRevision: pendingPickedColumnJump.flatMap { $0.target.column == column.id ? $0.id : nil }
+                            ?? app.scriptureJumpRequest?.revision,
                         currentJump: {
+                            if let jump = pendingPickedColumnJump, jump.target.column == column.id,
+                               let anchor = CompareBookmarkAnchor(verse: jump.verse) {
+                                return .init(id: jump.id, anchor: anchor, origin: .jump)
+                            }
                             let source = self.state
                             guard let request = app.scriptureJumpRequest, isCurrentCompareJump(source) else { return nil }
                             app.resolveIndependentCompareJump(for: tabId)
@@ -2333,6 +2390,7 @@ struct CompareView: View {
         let scope = sharedViewportScope(passage, layout: .stacked)
         return ScrollViewReader { proxy in
             restoredCompareScroll(scope, initialJump: {
+                if placePickedColumnJump(scope, proxy: proxy) { return }
                 if placeSelectedSharedVisit(scope, proxy: proxy) {
                     arrivingStackedAnchor = nil
                 } else if let bookmark = arrivingStackedAnchor, bookmark.passage == passage,
@@ -2356,6 +2414,10 @@ struct CompareView: View {
                 }
             }) {
                 independentComparison(columns, scope: scope)
+            }
+            .onChange(of: pendingPickedColumnJump?.id) {
+                guard restoredSharedScroll == scope, isCurrentSharedViewport(scope) else { return }
+                _ = placePickedColumnJump(scope, proxy: proxy)
             }
             .onChange(of: app.scriptureJumpRequest?.revision) {
                 guard restoredSharedScroll == scope, isCurrentSharedViewport(scope), isCurrentCompareJump(self.state),
@@ -3107,6 +3169,7 @@ struct CompareView: View {
         guard source.compareMode, loadedPassage == passage else { return }
         app.compareSelections[tabId] = CompareSelectionSnapshot(passage: passage, readerVerse: source.verse,
                                                                readerSelection: selectedVerses(in: source),
+                                                               readerSavedSelection: app.findTab(tabId)?.state["nativeSelectedVerses"],
                                                                target: selectedPassage, selection: compareSelection)
     }
 
@@ -3354,8 +3417,12 @@ struct CompareView: View {
         compareSelection = ReaderVerseSelection()
         selectedPassage = nil
         var restoredSelection = false
-        if let saved = app.compareSelections[tabId], saved.passage == passage,
-           saved.readerVerse == arrival.verse, saved.readerSelection == selectedVerses(in: arrival) {
+        if readyPickedColumnJump != nil {
+            restoredSelection = seedPickedColumnSelection(arrival, columns: cols)
+        }
+        if !restoredSelection, let saved = app.compareSelections[tabId], saved.passage == passage,
+           saved.readerVerse == arrival.verse, saved.readerSelection == selectedVerses(in: arrival),
+           saved.readerSavedSelection == app.findTab(tabId)?.state["nativeSelectedVerses"] {
             if let target = saved.target,
                let column = cols.first(where: { $0.id == target.column && $0.historyKey == target.destination
                    && $0.text == target.edition.text && $0.book == target.edition.book }) {
@@ -3372,6 +3439,10 @@ struct CompareView: View {
     }
 
     private func seedComparisonSelection(_ st: BibleState, columns cols: [CompareColumn]) {
+        if app.findTab(tabId)?.state["nativeSelectedVerses"]?["compareColumn"] != nil {
+            _ = seedPickedColumnSelection(st, columns: cols)
+            return
+        }
         let source = ChapterEdition(st)
         if let column = cols.first(where: { $0.text == st.translation && $0.address == source.address }) {
             let available = selectionRows(in: column, chapter: source.address.chapter)
@@ -3419,7 +3490,108 @@ struct CompareView: View {
         #endif
     }
 
-    private func changePassage(for id: Int, text: String, book: String, chapter: Int) {
+    private func pickColumnReference(_ passage: ResolvedPassage, in column: CompareColumn) {
+        guard let first = passage.verse else {
+            changePassage(for: column.id, text: passage.textId, book: passage.bookId, chapter: passage.chapter)
+            return
+        }
+        let requestID = UUID()
+        pickedReferenceRequestID = requestID
+        let sourcePassage = passageKey(state, columns)
+        Task { @MainActor in
+            let edition = ChapterEdition(book: passage.bookId, chapter: passage.chapter, text: passage.textId)
+            let chapter = await app.readerChapter(edition)
+            guard !Task.isCancelled, pickedReferenceRequestID == requestID, app.activeTab?.id == tabId,
+                  state.compareMode, passageKey(state, columns) == sourcePassage,
+                  columns.contains(where: { $0.id == column.id && $0.historyKey == column.historyKey }) else { return }
+            let end = passage.endVerse ?? first
+            guard (0...999).contains(first), (first...999).contains(end),
+                  passage.verseGroups.allSatisfy({ $0.lowerBound >= 0 && $0.upperBound <= 999 }) else { return }
+            let groups = passage.verseGroups.isEmpty ? [first...end] : passage.verseGroups
+            let numbers = Set(groups.flatMap { $0 })
+            let available = Set(chapter.rows.map(\.verseNum))
+            guard !numbers.isEmpty, numbers.count <= 999, numbers.contains(first), numbers.isSubset(of: available) else {
+                app.userMessage = "The selected reference is not available in this column’s text."
+                return
+            }
+            let reference = ComparePickedColumnReference(columnID: column.id, passage: passage, verses: numbers)
+            changePassage(for: column.id, text: passage.textId, book: passage.bookId, chapter: passage.chapter,
+                          pickedReference: reference)
+            guard let value = app.findTab(tabId)?.state["nativeSelectedVerses"],
+                  let stableID = value["compareColumn"]?["columnID"]?.stringValue?.string,
+                  let selected = columns.first(where: { CompareViewports.columnID(in: $0.record) == stableID
+                    && ChapterEdition(book: $0.book, chapter: $0.chapter, text: $0.text) == edition }) else { return }
+            let target = CompareSelectedPassage(column: selected.id, destination: selected.historyKey, edition: edition)
+            pickedColumnJump = ComparePickedColumnJump(selection: value, target: target, verse: first)
+        }
+    }
+
+    private var pendingPickedColumnJump: ComparePickedColumnJump? {
+        guard let jump = readyPickedColumnJump, handledPickedColumnJump != jump.id else { return nil }
+        return jump
+    }
+
+    private var readyPickedColumnJump: ComparePickedColumnJump? {
+        guard let jump = pickedColumnJump, app.activeTab?.id == tabId, state.compareMode,
+              loadedPassage == passageKey(state, columns),
+              app.findTab(tabId)?.state["nativeSelectedVerses"] == jump.selection,
+              columns.contains(where: { $0.id == jump.target.column && $0.historyKey == jump.target.destination
+                  && ChapterEdition(book: $0.book, chapter: $0.chapter, text: $0.text) == jump.target.edition }) else { return nil }
+        return jump
+    }
+
+    @discardableResult private func seedPickedColumnSelection(_ st: BibleState, columns cols: [CompareColumn]) -> Bool {
+        guard let value = app.findTab(tabId)?.state["nativeSelectedVerses"],
+              let metadata = value["compareColumn"]?.objectValue,
+              metadata["version"]?.numberValue == 1,
+              let id = metadata["columnID"]?.stringValue?.string, !id.isEmpty,
+              let column = cols.first(where: { CompareViewports.columnID(in: $0.record) == id
+                  && $0.historyKey == metadata["destination"]?.stringValue?.string }),
+              column.text == metadata["textId"]?.stringValue?.string,
+              column.book == metadata["bookId"]?.stringValue?.string,
+              Double(column.chapter) == metadata["chapter"]?.numberValue,
+              value["passage"]?.stringValue?.string == "\(column.text)|\(column.book)|\(column.chapter)",
+              let focus = value["activeVerse"]?.numberValue.flatMap(Int.init(exactly:)),
+              let stored = value["verses"]?.arrayValue, !stored.isEmpty, stored.count <= 999 else { return false }
+        let numbers = stored.compactMap { $0.numberValue.flatMap(Int.init(exactly:)) }
+        let available = selectionRows(in: column, chapter: column.chapter).map(\.verseNum)
+        let verses = Set(numbers)
+        guard numbers.count == stored.count, verses.count == stored.count, verses.contains(focus),
+              verses.isSubset(of: Set(available)) else { return false }
+        let target = CompareSelectedPassage(column: column.id, destination: column.historyKey,
+            edition: ChapterEdition(book: column.book, chapter: column.chapter, text: column.text))
+        selectedPassage = target
+        compareSelection.replace(scope: target.scope, verses: verses, focus: focus, ordered: available)
+        return true
+    }
+
+    private func placePickedColumnJump(_ scope: SharedViewportScope, proxy: ScrollViewProxy) -> Bool {
+        guard let jump = pendingPickedColumnJump else { return false }
+        let anchor: CompareBookmarkAnchor?
+        switch scope.layout {
+        case .aligned:
+            let key = rows.keys.sorted().first { key in
+                guard let row = rows[key]?[jump.target.column] else { return false }
+                return row.bookId == jump.target.edition.book && row.chapter == jump.target.edition.chapter
+                    && row.verseNum == jump.verse
+            }
+            anchor = key.flatMap { CompareBookmarkAnchor(verse: $0) }
+        case .stacked:
+            anchor = stackedBookmark(.init(columnID: jump.target.column, verse: jump.verse))
+        case .independent: return false
+        }
+        guard let anchor else { return false }
+        resetSharedScrollDrivers()
+        guard placeSharedAnchor(anchor, scope: scope, proxy: proxy, updateActive: true) else { return false }
+        handledPickedColumnJump = jump.id
+        if let bookmarkScope = scope.configuration?.sharedBookmarkScope {
+            app.recordCompareBookmark(for: tabId, scope: bookmarkScope, anchor: anchor)
+        }
+        return true
+    }
+
+    private func changePassage(for id: Int, text: String, book: String, chapter: Int,
+                               pickedReference: ComparePickedColumnReference? = nil) {
         let anchor = state
         if !columns.contains(where: { $0.id == id }) {
             var record = JSObject()
@@ -3427,7 +3599,9 @@ struct CompareView: View {
             record["bookId"] = .string(JSString(book))
             record["chapter"] = .number(Double(chapter))
             record["nativePinnedPassage"] = .bool(true)
-            if let column = CompareColumn(id: id, record: record, anchor: anchor) { setColumns(columns + [column]) }
+            if let column = CompareColumn(id: id, record: record, anchor: anchor) {
+                setColumns(columns + [column], pickedReference: pickedReference)
+            }
             return
         }
         let updated = columns.compactMap { column -> CompareColumn? in
@@ -3446,7 +3620,7 @@ struct CompareView: View {
             }
             return CompareColumn(id: id, record: record, anchor: anchor)
         }
-        setColumns(updated)
+        setColumns(updated, pickedReference: pickedReference)
     }
 
     private func readerPassage(for column: CompareColumn, source: BibleState) -> ResolvedPassage {
@@ -3552,7 +3726,7 @@ struct CompareView: View {
     }
     #endif
 
-    func setColumns(_ cols: [CompareColumn]) {
+    private func setColumns(_ cols: [CompareColumn], pickedReference: ComparePickedColumnReference? = nil) {
         #if os(macOS)
         columnWeights = Dictionary(uniqueKeysWithValues: cols.enumerated().map { ($0.offset, columnWeights[$0.element.id] ?? 1) })
         resizeStart = nil
@@ -3564,7 +3738,7 @@ struct CompareView: View {
             }
             return
         }
-        if cols.count == 1, let column = cols.first {
+        if cols.count == 1, pickedReference == nil, let column = cols.first {
             if selectedPassage?.column == column.id, selectedPassage?.destination == column.historyKey,
                !comparisonSelectedRows.isEmpty {
                 openComparisonSelection()
@@ -3581,6 +3755,11 @@ struct CompareView: View {
         app.update(tabId) { tab in
             let records = CompareViewports.repairColumnIDs(in: cols.map(\.record))
             tab.state["compareColumns"] = .array(records.map(JSValue.object))
+            if let pickedReference,
+               let index = cols.firstIndex(where: { $0.id == pickedReference.columnID }),
+               let column = CompareColumn(id: index, record: records[index], anchor: BibleState(tab.state)) {
+                tab.state["nativeSelectedVerses"] = pickedReference.selection(for: column)
+            }
         }
         // update records the outgoing history entry from the old selection.
         if let remappedSelection { app.compareSelections[tabId] = remappedSelection }
@@ -3613,10 +3792,12 @@ struct CompareView: View {
             let target = CompareSelectedPassage(column: column.id, destination: column.historyKey, edition: selection.edition)
             remappedSelection = CompareSelectionSnapshot(passage: newPassage, readerVerse: anchor.verse,
                                                          readerSelection: selectedVerses(in: anchor),
+                                                         readerSavedSelection: app.findTab(tabId)?.state["nativeSelectedVerses"],
                                                          target: target, selection: compareSelection)
         } else if selectedPassage != nil {
             remappedSelection = CompareSelectionSnapshot(passage: newPassage, readerVerse: anchor.verse,
                                                          readerSelection: selectedVerses(in: anchor),
+                                                         readerSavedSelection: app.findTab(tabId)?.state["nativeSelectedVerses"],
                                                          target: nil, selection: ReaderVerseSelection())
         }
 
