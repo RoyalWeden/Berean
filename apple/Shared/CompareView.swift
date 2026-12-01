@@ -41,6 +41,19 @@ private struct CompareSelectionRevealRowKey: PreferenceKey {
     }
 }
 
+private enum CompareSelectionViewportScope: Hashable {
+    case shared
+    case column(Int)
+}
+
+private struct CompareSelectionViewportFrames: PreferenceKey {
+    static let defaultValue: [CompareSelectionViewportScope: CGRect] = [:]
+    static func reduce(value: inout [CompareSelectionViewportScope: CGRect],
+                       nextValue: () -> [CompareSelectionViewportScope: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
 private struct CompareSelectionBarFrameKey: PreferenceKey {
     static let defaultValue: CGRect? = nil
     static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
@@ -54,6 +67,7 @@ private struct CompareSelectionRevealViewport: ViewModifier {
     let request: CompareSelectionRevealRequest?
     let coordinate: UUID
     let obstacle: CGRect?
+    let clippingScope: CompareSelectionViewportScope
     @Binding var position: ScrollPosition
     let isCurrent: () -> Bool
     let beforeScroll: (CGFloat) -> Void
@@ -64,11 +78,12 @@ private struct CompareSelectionRevealViewport: ViewModifier {
     @State private var measuredNative: NativeSample?
 
     init(request: CompareSelectionRevealRequest?, coordinate: UUID, obstacle: CGRect?,
-         position: Binding<ScrollPosition>, isCurrent: @escaping () -> Bool,
+         clippingScope: CompareSelectionViewportScope = .shared, position: Binding<ScrollPosition>, isCurrent: @escaping () -> Bool,
          beforeScroll: @escaping (CGFloat) -> Void, consumed: @escaping (UUID) -> Void) {
         self.request = request
         self.coordinate = coordinate
         self.obstacle = obstacle
+        self.clippingScope = clippingScope
         _position = position
         self.isCurrent = isCurrent
         self.beforeScroll = beforeScroll
@@ -106,6 +121,8 @@ private struct CompareSelectionRevealViewport: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(coordinate)) } action: { viewport = $0 }
+            .preference(key: CompareSelectionViewportFrames.self,
+                        value: viewport.width > 0 && viewport.height > 0 ? [clippingScope: viewport] : [:])
             .onPreferenceChange(CompareSelectionRevealRowKey.self) { row = $0 }
             .onScrollGeometryChange(for: NativeSample.self) { NativeSample($0) } action: { _, sample in
                 reading.offset = sample.offset
@@ -242,6 +259,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
     let peer: CompareIndependentScrollCommand?
     let selectionReveal: CompareSelectionRevealRequest?
     let selectionCoordinate: UUID
+    let selectionColumn: Int
     let selectionObstacle: CGRect?
     let consumedSelectionReveal: (UUID) -> Void
     let isCurrent: () -> Bool
@@ -329,7 +347,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
         .contentMargins(.bottom, bottomMargin, for: .scrollContent)
         .scrollPosition($position, anchor: .top)
         .modifier(CompareSelectionRevealViewport(request: selectionReveal, coordinate: selectionCoordinate,
-            obstacle: selectionObstacle, position: $position, isCurrent: { reading.current && isCurrent() },
+            obstacle: selectionObstacle, clippingScope: .column(selectionColumn), position: $position, isCurrent: { reading.current && isCurrent() },
             beforeScroll: { destination in
                 beginUserScroll()
                 reading.selectionOffset = destination
@@ -808,6 +826,7 @@ struct CompareView: View {
     @State private var selectionReveal: CompareSelectionRevealRequest?
     @State private var selectionRevealCoordinate = UUID()
     @State private var selectionBarFrame: CGRect?
+    @State private var selectionViewportFrames: [CompareSelectionViewportScope: CGRect] = [:]
     @State private var selectedPassage: CompareSelectedPassage?
     @State private var copiedSelection = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1177,6 +1196,7 @@ struct CompareView: View {
         }
         .coordinateSpace(name: selectionRevealCoordinate)
         .onPreferenceChange(CompareSelectionBarFrameKey.self) { selectionBarFrame = $0 }
+        .onPreferenceChange(CompareSelectionViewportFrames.self) { selectionViewportFrames = $0 }
         .task(id: readyPickedColumnJump?.id) {
             guard let jump = readyPickedColumnJump, let passage = loadedPassage else { return }
             await Task.yield()
@@ -2290,7 +2310,8 @@ struct CompareView: View {
                         },
                         peer: independentScrollCommands[column.id],
                         selectionReveal: currentSelectionReveal.flatMap { $0.target.column == column.id ? $0 : nil },
-                        selectionCoordinate: selectionRevealCoordinate, selectionObstacle: selectionBarFrame,
+                        selectionCoordinate: selectionRevealCoordinate, selectionColumn: column.id,
+                        selectionObstacle: selectionBarFrame,
                         consumedSelectionReveal: consumeSelectionReveal,
                         isCurrent: { ownsIndependentColumn(column, scope: scope) },
                         initialAnchor: { initialIndependentAnchor(column, scope: scope) },
@@ -3307,6 +3328,11 @@ struct CompareView: View {
     private func selectionOutlines(_ bounds: [CompareSelectionCell: [Anchor<CGRect>]]) -> some View {
         GeometryReader { geometry in
             let rectangles = selectionRectangles(bounds, geometry: geometry)
+            let viewport = selectedPassage.flatMap {
+                selectionViewportFrames[.column($0.column)] ?? selectionViewportFrames[.shared]
+            }
+            let origin = geometry.frame(in: .named(selectionRevealCoordinate)).origin
+            let clip = viewport?.offsetBy(dx: -origin.x, dy: -origin.y) ?? .zero
             TimelineView(.animation(minimumInterval: 1.0 / 15, paused: reduceMotion || rectangles.isEmpty)) { clock in
                 let phase = reduceMotion ? 0 : -clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7)
                 ForEach(Array(rectangles.enumerated()), id: \.offset) { _, rect in
@@ -3321,6 +3347,9 @@ struct CompareView: View {
                         .position(x: rect.midX, y: rect.midY)
                 }
             }
+            // Selection indicators belong to the scrolling reading pane, not
+            // the column's floating header or neighbouring panes.
+            .mask { Path(clip).fill(.white) }
         }
         .clipped()
         .allowsHitTesting(false)
