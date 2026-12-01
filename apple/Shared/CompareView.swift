@@ -1783,7 +1783,7 @@ struct CompareView: View {
         return JSON.stableJSON(properties)
     }
 
-    private func sharedRenderingKey(_ scope: SharedViewportScope) -> String? {
+    private func sharedRenderingKey(_ scope: SharedViewportScope, includingViewportHeight: Bool = true) -> String? {
         guard compareWidth.isFinite, compareHeight.isFinite, compareWidth > 0, compareHeight > 0 else { return nil }
         let available = columns.filter { availableColumnIDs.contains($0.id) }
         #if os(macOS)
@@ -1795,7 +1795,7 @@ struct CompareView: View {
         #endif
         return JSON.stableJSON([
             .string(JSString(independentRenderingKey(compact: compact))),
-            .number(Double(compareWidth)), .number(Double(compareHeight)),
+            .number(Double(compareWidth)), .number(includingViewportHeight ? Double(compareHeight) : 0),
             .array(available.map { .number(Double($0.id)) }), .array(weights),
         ])
     }
@@ -1819,15 +1819,14 @@ struct CompareView: View {
     private func sharedLayoutFingerprint(_ scope: SharedViewportScope, native: SharedNativeViewport) -> String? {
         guard native.size.width > 0, native.size.width.isFinite, native.size.height > 0, native.size.height.isFinite,
               native.topInset.isFinite, native.bottomInset.isFinite, displayScale > 0, displayScale.isFinite,
-              let rendering = sharedRenderingKey(scope) else { return nil }
-        // Floating selection controls add scroll room without changing the rows.
-        // A cold launch may have no selection capsule, so its transient clearance
-        // must not invalidate an otherwise identical saved text crop.
-        let persistentBottomInset = max(0, native.bottomInset - comparisonActionClearance)
+              let rendering = sharedRenderingKey(scope, includingViewportHeight: false) else { return nil }
+        // A crop is relative to its row, whose text layout depends on width and
+        // rendering inputs. Floating controls and viewport height affect scroll
+        // limits, not that row's layout. The measured row height is also checked
+        // before a saved crop is applied; destinations remain clamped to the end.
         let key = JSON.stableJSON([
-            "compare-shared-crop-1", .string(JSString(scope.layout.rawValue)), .string(JSString(rendering)),
-            .number(Double(native.size.width)), .number(Double(native.size.height)),
-            .number(Double(native.topInset)), .number(Double(persistentBottomInset)), .number(Double(displayScale)),
+            "compare-shared-row-crop-2", .string(JSString(scope.layout.rawValue)), .string(JSString(rendering)),
+            .number(Double(native.size.width)), .number(Double(displayScale)),
         ])
         if let fingerprint = sharedPrecision.fingerprint, fingerprint.key == key { return fingerprint.value }
         let fingerprint = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -3548,6 +3547,7 @@ struct CompareView: View {
               metadata["version"]?.numberValue == 1,
               let columnString = metadata["columnID"]?.stringValue?.string,
               let id = UUID(uuidString: columnString),
+              cols.filter({ CompareViewports.columnID(in: $0.record) == id }).count == 1,
               let column = cols.first(where: { CompareViewports.columnID(in: $0.record) == id
                   && $0.historyKey == metadata["destination"]?.stringValue?.string }),
               column.text == metadata["textId"]?.stringValue?.string,
