@@ -299,10 +299,10 @@ struct PresenterView: View {
                     .font(.system(size: 14, weight: .medium))
                     .frame(width: Self.controlSize, height: Self.controlSize)
                     .contentShape(.circle)
-                    .modifier(PresenterCircularGlass(interactive: true))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden)
-            .fixedSize()
+            .frame(width: Self.controlSize, height: Self.controlSize)
+            .modifier(PresenterCircularGlass(interactive: true))
             .accessibilityLabel("Presenter options")
             .help("Selection mirror and full screen")
         }
