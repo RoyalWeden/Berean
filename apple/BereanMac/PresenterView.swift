@@ -151,15 +151,15 @@ struct PresenterView: View {
     var body: some View {
         ZStack {
             pageBackground.ignoresSafeArea()
-            if outputHidden {
-                pageBackground.ignoresSafeArea()
-                    .accessibilityLabel("Presenter output hidden")
-            } else if !paused && loadedSource != source {
+            if !paused && loadedSource != source {
                 ProgressView().controlSize(.small)
             } else {
                 audienceContent
                     .id(loadedSource)
                     .presenterClearScrollEdge()
+                    .opacity(outputHidden ? 0 : 1)
+                    .allowsHitTesting(!outputHidden)
+                    .accessibilityHidden(outputHidden)
             }
         }
         .overlay(alignment: .top) {
