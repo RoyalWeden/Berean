@@ -163,8 +163,6 @@ struct IOSChapterTextView: UIViewRepresentable {
         return view
     }
 
-    private static let chapterEndTolerance: CGFloat = 8
-
     static func dismantleUIView(_ view: ReaderTextView, coordinator: Coordinator) {
         guard let position = coordinator.readingPosition(in: view) else { return }
         coordinator.parent.savePosition(position)

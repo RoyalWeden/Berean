@@ -15,6 +15,8 @@ struct PresenterView: View {
     @AppStorage("presenter.scale") private var scale = 1.6
     private static let controlSize: CGFloat = 36
     @State private var paused = false
+    @State private var outputHidden = false
+    @State private var mirrorsSelection = true
     @State private var snapshot: Snapshot = .idle
     @State private var loadedSource: Source = .idle
     @State private var loading = false
@@ -149,7 +151,10 @@ struct PresenterView: View {
     var body: some View {
         ZStack {
             pageBackground.ignoresSafeArea()
-            if !paused && loadedSource != source {
+            if outputHidden {
+                pageBackground.ignoresSafeArea()
+                    .accessibilityLabel("Presenter output hidden")
+            } else if !paused && loadedSource != source {
                 ProgressView().controlSize(.small)
             } else {
                 audienceContent
@@ -167,6 +172,23 @@ struct PresenterView: View {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea(edges: .top)
                 .accessibilityHidden(true)
+        }
+        .overlay(alignment: .top) {
+            if !outputHidden, case .scripture(let edition, _) = snapshot {
+                HStack(spacing: 8) {
+                    Text(Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text))
+                        .lineLimit(1).truncationMode(.middle)
+                    if edition.text == "lxx" {
+                        Text("LXX").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 16).padding(.vertical, 9)
+                .glassEffectCompat()
+                .padding(.horizontal, 100).padding(.top, 8)
+                .allowsHitTesting(false)
+                .accessibilityAddTraits(.isHeader)
+            }
         }
         .overlay(alignment: .bottomTrailing) {
             presenterControls.padding(16)
@@ -239,6 +261,17 @@ struct PresenterView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Presenter text size")
 
+            Button { outputHidden.toggle() } label: {
+                Image(systemName: outputHidden ? "eye.slash" : "eye")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: Self.controlSize, height: Self.controlSize)
+                    .contentShape(.circle)
+                    .modifier(PresenterCircularGlass(interactive: true))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(outputHidden ? "Show output" : "Hide output")
+            .help(outputHidden ? "Show the current document" : "Temporarily hide the audience document")
+
             Button {
                 if !paused { frozenSelection = selected }
                 paused.toggle()
@@ -254,6 +287,24 @@ struct PresenterView: View {
             .accessibilityValue(paused ? "Paused" : "Following main window")
             .disabled(!paused && (loading || loadedSource != source))
             .help(paused ? "Follow the main window again" : "Keep this document and reading position on screen")
+
+            Menu {
+                Toggle("Mirror selected verses", isOn: $mirrorsSelection)
+                Divider()
+                Button("Enter or Exit Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+                    NSApp.keyWindow?.toggleFullScreen(nil)
+                }
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: Self.controlSize, height: Self.controlSize)
+                    .contentShape(.circle)
+                    .modifier(PresenterCircularGlass(interactive: true))
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Presenter options")
+            .help("Selection mirror and full screen")
         }
     }
 
@@ -309,16 +360,9 @@ struct PresenterView: View {
     }
 
     private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse]) -> some View {
-        let highlights = paused ? frozenSelection : selected
+        let highlights: Set<Int> = mirrorsSelection ? (paused ? frozenSelection : selected) : []
         return PresenterScriptureViewport(follow: scriptureFollow) {
             VStack(alignment: .leading, spacing: 7 * scale) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text))
-                        .font(.system(size: 18 * scale, weight: .medium))
-                    if edition.text == "lxx" { Text("LXX").font(.system(size: 12 * scale, weight: .medium)).foregroundStyle(.secondary) }
-                }
-                .padding(.leading, renderedAppearance.numbers ? 34 * scale : 10 * scale)
-                .padding(.bottom, 14 * scale)
                 ForEach(verses, id: \.id) { verse in
                     HStack(alignment: .firstTextBaseline, spacing: 12 * scale) {
                         if renderedAppearance.numbers {
