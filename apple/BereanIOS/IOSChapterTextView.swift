@@ -82,8 +82,6 @@ struct IOSChapterTextView: UIViewRepresentable {
     var onChapterPullCommit: (Int) -> Void = { _ in }
     var onPinchPreview: (Double?) -> Void
     var onPinchCommit: (Double) -> Void
-    /// Scrolling down hides the reader chrome (passage capsule, dock); scrolling up or reaching the top shows it.
-    var onChromeHidden: (Bool) -> Void = { _ in }
     /// "Search for …" / "Look Up in Lexicon" from a text selection (Mac reader parity).
     var onSearchText: (String) -> Void = { _ in }
     var onLexiconSearch: (String) -> Void = { _ in }
@@ -190,18 +188,13 @@ struct IOSChapterTextView: UIViewRepresentable {
         let revealSelection = samePassage && !selectedVerses.subtracting(previousSelection).isEmpty
         if view.contentInset.bottom != actionClearance {
             let previousOffset = view.contentOffset
-            let previousInset = view.adjustedContentInset
-            let previousBottom = view.contentSize.height + previousInset.bottom - view.bounds.height
-            let wasAtChapterEnd = samePassage
-                && previousBottom > -previousInset.top + 1
-                && previousOffset.y >= previousBottom - Self.chapterEndTolerance
-            // At the end, keep the last line above the dock as it reappears.
-            // Elsewhere, retain the reading offset and clamp if clearance shrinks.
+            // New floating controls add scroll room, but must not snap an
+            // end-aligned page before the targeted selection reveal runs.
             view.contentInset.bottom = actionClearance
             view.verticalScrollIndicatorInsets.bottom = actionClearance
             let inset = view.adjustedContentInset
             let bottom = max(-inset.top, view.contentSize.height + inset.bottom - view.bounds.height)
-            let y = wasAtChapterEnd ? bottom : min(max(previousOffset.y, -inset.top), bottom)
+            let y = min(max(previousOffset.y, -inset.top), bottom)
             view.setContentOffset(CGPoint(x: previousOffset.x, y: y), animated: false)
         }
         if rerender {
@@ -774,9 +767,6 @@ struct IOSChapterTextView: UIViewRepresentable {
         private let selectionFeedback = UISelectionFeedbackGenerator()
         var parent: IOSChapterTextView
         var key: Key?
-        private var lastScrollY: CGFloat = 0
-        private var scrollTravel: CGFloat = 0
-        private var chromeHidden = false
 
         private var chapterPull: ChapterPullCue?
         private var chapterPullIntent = ChapterPullIntent(armDistance: 112, disarmDistance: 88)
@@ -890,29 +880,11 @@ struct IOSChapterTextView: UIViewRepresentable {
             chapterPullActive = false
             chapterPullOrigin = nil
             chapterPullIntent.cancel()
-            lastScrollY = 0
-            scrollTravel = 0
-            chromeHidden = false
             chapterPull = nil
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             (scrollView as? ReaderTextView)?.rememberViewportPosition()
-            let inset = scrollView.adjustedContentInset
-            let y = scrollView.contentOffset.y + inset.top
-            defer { lastScrollY = y }
-            // Only user scrolling moves the chrome; programmatic jumps and restores leave it alone.
-            guard scrollView.isTracking || scrollView.isDecelerating else { scrollTravel = 0; return }
-            let delta = y - lastScrollY
-            scrollTravel = (delta > 0) == (scrollTravel > 0) ? scrollTravel + delta : delta   // hysteresis per direction
-            let atTop = y < 40
-            let bottom = max(-inset.top, scrollView.contentSize.height + inset.bottom - scrollView.bounds.height)
-            let atBottom = scrollView.contentOffset.y >= bottom - IOSChapterTextView.chapterEndTolerance
-            let hide: Bool
-            if atTop || atBottom { hide = false } else if scrollTravel > 36 { hide = true } else if scrollTravel < -24 { hide = false } else { return }
-            guard hide != chromeHidden else { return }
-            chromeHidden = hide
-            parent.onChromeHidden(hide)
         }
 
         var passageId: String?

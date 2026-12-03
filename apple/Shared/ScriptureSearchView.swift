@@ -1602,6 +1602,7 @@ private struct ScriptureSearchScopePicker: View {
     @State private var draftBook = ""
     @State private var chapters: [Int] = []
     @State private var loadingChapters = false
+    @State private var otherTextsExpanded = false
     @FocusState private var finding: Bool
 
     init(texts: [String], books: [String], testament: String, chapter: ScriptureChapterScope?,
@@ -1617,6 +1618,7 @@ private struct ScriptureSearchScopePicker: View {
         self.onTestament = onTestament
         self.onChapter = onChapter
         self.onReset = onReset
+        _otherTextsExpanded = State(initialValue: texts.contains { textInfo($0).section != "Bible" })
     }
 
     private var catalog: [CatalogBook] { app.bookCatalog.filter { texts.contains($0.textId) } }
@@ -1799,8 +1801,24 @@ private struct ScriptureSearchScopePicker: View {
                 let entries = matching.filter { section == "Bible" ? $0.section == "Bible" : $0.section != "Bible" }
                 if !entries.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(section).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                        if section == "Other writings", query.isEmpty {
+                            Button { otherTextsExpanded.toggle() } label: {
+                                HStack {
+                                    Text("Other Writings").font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Text("\(entries.count) texts").font(.caption).foregroundStyle(.secondary)
+                                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                                        .rotationEffect(.degrees(otherTextsExpanded ? 90 : 0))
+                                }
+                                .padding(10).frame(minHeight: rowHeight).contentShape(.rect)
+                            }
+                            .buttonStyle(SearchResultButtonStyle())
+                            .accessibilityValue(otherTextsExpanded ? "Expanded" : "Collapsed")
+                        } else {
+                            Text(section).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                        }
+                        if section == "Bible" || !query.isEmpty || otherTextsExpanded {
                         LazyVGrid(columns: textColumns(width: width), spacing: 8) {
                             ForEach(entries) { text in
                                 choice(text.name, selected: !isAllTexts && texts.contains(text.id)) {
@@ -1810,6 +1828,7 @@ private struct ScriptureSearchScopePicker: View {
                                 }
                                 .accessibilityValue(isAllTexts ? "Included in all texts" : texts.contains(text.id) ? "Selected" : "Not selected")
                             }
+                        }
                         }
                     }
                 }

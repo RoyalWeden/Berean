@@ -134,6 +134,7 @@ private struct AdjacentChapters {
 struct PreparedReaderChapter: Sendable {
     let rawRows: [ChapterVerseRow]
     let rows: [ChapterVerseRow]
+    let hasStrongs: Bool
 }
 
 /// A complete, revision-scoped reader input. No annotation work arrives a frame
@@ -172,7 +173,18 @@ extension AppModel {
                     let kjv = await bible.queryReaderChapter(edition.book, edition.chapter, textId: "kjva")
                     rows = MissingLxxVerses.annotate(rows, comparingTo: kjv)
                 }
-                return PreparedReaderChapter(rawRows: rawRows, rows: rows)
+                let hasStrongs = rows.contains { row in
+                    guard let tagged = row.textTagged, !tagged.isEmpty else { return false }
+                    return VerseDisplay.renderTokens(row.text, tagged: tagged, textId: edition.text,
+                        replacerEnabled: false, rules: []).contains { token in
+                            switch token.strongs {
+                            case .none: return false
+                            case .one(let number): return !number.isEmpty
+                            case .many(let numbers): return numbers.contains { !$0.isEmpty }
+                            }
+                        }
+                }
+                return PreparedReaderChapter(rawRows: rawRows, rows: rows, hasStrongs: hasStrongs)
             }
             readerChapterLoads[edition] = pending
         }
@@ -197,6 +209,11 @@ extension AppModel {
             readerChapterRevision += 1
         }
         return chapter
+    }
+
+    func readerHasStrongs(in editions: [ChapterEdition]) -> Bool {
+        _ = readerChapterRevision
+        return editions.contains { readerChapterCache[$0]?.hasStrongs == true }
     }
 
     private func touchReaderChapter(_ edition: ChapterEdition) {
@@ -745,6 +762,15 @@ struct ScriptureView: View {
         return chapterNeighbors?.destination(direction)
     }
 
+    private var strongsEditions: [ChapterEdition] {
+        if state.compareMode, let tab = app.findTab(tabId) {
+            return CompareColumn.resolved(in: tab.state).map {
+                ChapterEdition(book: $0.book, chapter: $0.chapter, text: $0.text)
+            }
+        }
+        return [ChapterEdition(state)]
+    }
+
     var state: BibleState { BibleState(app.findTab(tabId)?.state ?? JSObject()) }
 
     /// "‹ Note title" back to the note whose link opened this passage (original note-back pill). Disappears when the reader
@@ -794,6 +820,7 @@ struct ScriptureView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .readerClearTopEdge()
+        .onAppear { app.readerChromeHidden = false }
         .onChange(of: editionFlipRequest) {
             guard !st.compareMode, let target = ChapterEdition(st).counterpart else { return }
             flipEdition(st, to: target)
@@ -831,6 +858,12 @@ struct ScriptureView: View {
             guard phase != .active, !st.compareMode, let position = positionReader.capture(nil) else { return }
             app.saveScripturePosition(tabId: tabId, edition: ChapterEdition(st), position: position)
             app.saveNow()
+        }
+        .task(id: strongsEditions) {
+            for edition in strongsEditions {
+                guard !Task.isCancelled else { return }
+                _ = await app.readerChapter(edition)
+            }
         }
         .task(id: st.compareMode ? nil : ChapterEdition(st)) {
             guard !st.compareMode else { return }
@@ -1667,9 +1700,6 @@ struct ScriptureView: View {
                 if app.fontSize != size { app.fontSize = size }
                 pinchFontSize = nil
             },
-            onChromeHidden: { hidden in
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { app.readerChromeHidden = hidden }
-            },
             onSearchText: { app.openSearch($0, returningTo: tabId) },
             onLexiconSearch: { app.openLexiconSearch($0, newTab: true) },
             onBookSearch: { app.openBookSearch($0, bookId: st.bookId, textId: st.translation, returningTo: tabId) },
@@ -1828,10 +1858,12 @@ struct ScriptureView: View {
             Toggle(isOn: Binding(get: { st.compareMode }, set: { app.setReaderCompareMode($0, in: tabId) })) { Label("Compare", systemImage: "rectangle.split.2x1") }
                 .clickableCursor()
                 .help("Compare texts side by side (⌥⌘C)")
+            if app.readerHasStrongs(in: strongsEditions) {
             Toggle(isOn: Binding(get: { st.showStrongs }, set: { v in StrongsTip().invalidate(reason: .actionPerformed); mutate { $0.showStrongs = v } })) { Label("Strong's Numbers", systemImage: "number") }
                 .clickableCursor()
                 .help("Show Strong's numbers")
                 .popoverTip(StrongsTip())
+            }
             Toggle(isOn: Binding(get: { st.rightPanelOpen }, set: { app.setReaderStudyPanelOpen($0, in: tabId) })) { Label("Study Panel", systemImage: "sidebar.trailing") }
                 .clickableCursor()
                 .help("Study panel: notes, lexicon, cross references (⌥⌘I)")
@@ -2562,6 +2594,7 @@ extension ScriptureView {
     }
 
     @ViewBuilder func strongsBarButton(_ st: BibleState) -> some View {
+        if app.readerHasStrongs(in: strongsEditions) {
             Button {
                 guard let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible else { return }
                 let enabled = !BibleState(tab.state).showStrongs
@@ -2583,6 +2616,8 @@ extension ScriptureView {
             .accessibilityAddTraits(st.showStrongs ? .isSelected : [])
             .help("Show or hide Strong's numbers in the Scripture text")
     }
+
+        }
 
     @ViewBuilder func trailingBarButtons(_ st: BibleState) -> some View {
         if !st.compareMode {

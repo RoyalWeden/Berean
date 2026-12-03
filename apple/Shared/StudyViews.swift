@@ -61,6 +61,7 @@ struct LexiconEntryView: View {
     var compact = false
     var compactBack: (returnsToVerses: Bool, action: () -> Void)?
     @State private var entry: LexiconEntry?
+    @State private var entryViewportWidth: CGFloat = 0
     @State private var related: [LexiconRelated] = []
     @State private var relatedNotes: [Note] = []
     @State private var relatedNotesEntry = ""
@@ -452,9 +453,10 @@ struct LexiconEntryView: View {
                         ProgressView().frame(maxWidth: .infinity)
                     }
                 }
-                .padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(width: entryViewportWidth > 0 ? max(1, entryViewportWidth - 32) : nil, alignment: .leading)
+                .padding(16)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { entryViewportWidth = $0 }
             .scrollPosition($scrollPosition)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)

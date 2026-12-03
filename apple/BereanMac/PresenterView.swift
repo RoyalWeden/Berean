@@ -423,6 +423,10 @@ private struct PresenterScriptureViewport<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var position = ScrollPosition(edge: .top)
     @State private var frames: [Int: CGRect] = [:]
+    @State private var lastCommand: ScrollCommand?
+    private enum ScrollCommand: Equatable {
+        case top, bottom, offset(CGFloat)
+    }
 
     var body: some View {
         ScrollView {
@@ -442,21 +446,28 @@ private struct PresenterScriptureViewport<Content: View>: View {
     }
 
     private func apply(_ follow: AppModel.PresenterAnchor.Position?, frames: [Int: CGRect]) {
+        let command: ScrollCommand?
         switch follow {
-        case .opening:
-            position.scrollTo(edge: .top)
-        case .end:
-            position.scrollTo(edge: .bottom)
+        case .opening: command = .top
+        case .end: command = .bottom
         case .verse(let verse, let fraction):
             if let frame = frames[verse] {
-                // The source and audience wrap independently. Map through the
-                // same verse in this layout and keep the readable edge below the drag strip.
-                position.scrollTo(y: max(0, frame.minY + frame.height * fraction - 40))
+                command = .offset(max(0, frame.minY + frame.height * fraction - 40))
             } else if let first = frames.keys.min(), verse < first {
-                position.scrollTo(edge: .top)
-            }
+                command = .top
+            } else { command = nil }
         case nil:
-            break
+            lastCommand = nil
+            return
+        }
+        // Preferences can update while the audience scrolls. Reapplying an
+        // unchanged source target interrupts that scroll and creates stutter.
+        guard let command, command != lastCommand else { return }
+        lastCommand = command
+        switch command {
+        case .top: position.scrollTo(edge: .top)
+        case .bottom: position.scrollTo(edge: .bottom)
+        case .offset(let y): position.scrollTo(y: y)
         }
     }
 }

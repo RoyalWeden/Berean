@@ -44,7 +44,7 @@ struct MacRootView: View {
                             }
                     }
                 }
-                .transaction(value: app.activeTab?.id) { transaction in
+                .transaction(value: "\(app.activeTab?.id ?? "")|\(inspectorBinding.wrappedValue)") { transaction in
                     transaction.animation = nil
                     transaction.disablesAnimations = true
                 }
