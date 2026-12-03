@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December3: reachable iPhone reader controls, selection clearance stabilization, actual-tag Strong’s buttons, Presenter scroll deduplication/compact controls/floating label, constrained lexicon definitions and compact Search text catalog implemented. [Exact tested boundaries, build evidence and remaining tasks](READING-UX-2026-12-03.md); HANDOFF/CURRENT govern readiness. Audience outline, physical gestures, normal phone selection and final cosmetic checks remain open.
+
 November28 priorities: finish exact-source owner artifacts/publication and native UI matrix (DX15), then CC13 combined Advanced Search scope/chapters and CC14 rich Notes reference block parity. Tab-history/MRU/destination and study-tool changes are implemented, package-tested and pending runtime acceptance. See OWNER-QUEUE-2026-11-28, TAB-NAVIGATION-2026-11-28 and AI-WORK-QUEUE; latest direct owner rules supersede older cross-tab Back/reuse preferences.
 
 

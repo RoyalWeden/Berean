@@ -239,3 +239,13 @@ Exact af4264e5 hosted46308976198 finished SUCCESS (iPhone app, both native suite
 - CC16: claim iPhone rich editor only; genuine VoiceOver/marked-input settings changes, stale labels versus callback validity separately. Never recreate the editor or reset selection/Undo merely to clear cached labels; retain original Hi note hash.
 
 Presenter legacy-source scan now exposes ShowOutput, LiveSync, LaserPointer, SelectionMirror and Re-sync controls in src/components/shell/PresenterControls.tsx. This supersedes an older source-audit suspicion that Laser was absent, but behavior still needs real original UI acceptance (Electron selection tooling stalls). Native output/laser/partial-selection/full-multicolumn parity remains queued; don't add clutter to the minimal launcher.
+
+### CC19 — Compare gesture ownership and selection-reveal matrix (ready, not dispatched)
+
+Read SEARCH-NOTES-REFINEMENT-2026-11-30.md and latest HANDOFF/CURRENT. Source828a adds measured endpoint reveal; actual Mac aligned end73 and stationary visible70/group70–73 accepted, phone acceptance pending. Do not reimplement overlay/reveal. First reproduce (1) ordinary single-click text drag vs whole-column reorder: CompareColumnDrag claims movement after5pt while content advertises text selection; design deliberate arbitration retaining whole-block drag and real selection, not global cursors; (2) iPhone Strong’s link taps inside simultaneous body-tap selection: determine whether link opens AND verse toggles, then fix hit ownership only if reproduced. Follow with independent/stacked, long endpoint/range, rapid additions/deselection, history/reorder and tab-change cancellation. Claim CompareView/CompareColumnDrag with Codex before edits. No AppModel/data/signing changes; preserve actual native cursor policy and source-specific state/viewport ownership. Return real Mac/phone evidence, source commit, all3build results and explicit remaining cases.
+
+## December3 ready follow-up packets (not externally dispatched)
+
+- Presenter: compare original controls, design minimal chapter label/control cluster and main-reader audience viewport outline. Preserve Pause/follow/source identity, measure real scrolling; no production data.
+- Short-chapter pull: reproduce both edges in native Mac/phone, inspect actual event boundaries, add meaningful pure-intent cases only when behavior changes.
+- Reading acceptance: exact source and ordered matrix in READING-UX-2026-12-03.md; keep Compare cold crop/clip and saved picker history visible.

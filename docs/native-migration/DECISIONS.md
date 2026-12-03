@@ -879,3 +879,7 @@ Implemented within the owner's native UX scope: iPhone Presenter is a guarded re
 ## November30 — Search/Notes refinement
 
 Search text presets change only text choices; Reset is the explicit whole-scope reset. Invalid persisted chapter scope must block/warn, never silently widen results. Standard verse row actions use contextual menus without visible ellipses.
+
+### December3 — reachable reader controls and audience output
+
+Keep iPhone floating navigation available while scrolling. Scroll-direction opacity animations must not change content clearance during momentum; selection reveal preserves the current offset before making the minimum necessary correction. Preserve desktop Scripture margins. Strong’s availability comes from actual chapter tokens, and does not reset the saved preference on untagged chapters. Presenter temporary blanking keeps its viewport mounted; Pause remains independent. A main-reader audience outline must use measured audience coverage, never a guessed selected-verse range.

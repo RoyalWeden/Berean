@@ -2340,3 +2340,12 @@ fd4f1eb2 compiles canonical translation-independent membership, preventing BAR6/
 ## November30 — Search/Notes refinement
 
 Implemented546f Search scope redesign/result ellipsis removal/validated saved scopes and c58c Notes draft-history/table deletion guards. Shared485/119 PASS; actual Mac filter and context actions PASS. Remaining app/UI evidence: SEARCH-NOTES-REFINEMENT-2026-11-30.md.
+
+
+## November30 — Compare selection visibility and recovery acceptance
+
+deba10d5 removes false Searching summary during unavailable saved chapter scope and corrects singular book summary.828a1cf8 adds measured selected-endpoint reveal above floating Compare capsule, with current viewport/column ownership and actual capsule clearance. Actual Mac aligned last73, stationary visible70 and grouped70–73 accepted; iPhone verification/builds underway. Actual failed-save History guard/safe restore and140sec failed automatic-version retry accepted at546f; owned note recoverably trashed, both failure triggers removed. See SEARCH-NOTES-REFINEMENT-2026-11-30.md; broader gesture/accessibility/independent/stacked matrix remains.
+
+- December3 cbf70c8f: persistent iPhone floating reader controls; stable selection clearance; actual-tag Strong’s availability; deduplicated Presenter follow; inspector transition suppression; constrained lexicon wrapping; compact Other Writings disclosure. Build/UI acceptance pending; see READING-UX-2026-12-03.md.
+
+- December3 a5343764: one floating Presenter chapter capsule, temporary output hide with viewport retention, selection mirror/full-screen menu and consistent circular glass controls. Actual Pause/hide/show/mirror/glass checks pass; fullscreen transition/source audience outline remain open.
