@@ -1618,7 +1618,8 @@ private struct ScriptureSearchScopePicker: View {
         self.onTestament = onTestament
         self.onChapter = onChapter
         self.onReset = onReset
-        _otherTextsExpanded = State(initialValue: texts.contains { textInfo($0).section != "Bible" })
+        _otherTextsExpanded = State(initialValue: Set(texts) != Set(availableTexts.map(\.id))
+            && texts.contains { textInfo($0).section != "Bible" })
     }
 
     private var catalog: [CatalogBook] { app.bookCatalog.filter { texts.contains($0.textId) } }
