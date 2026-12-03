@@ -153,6 +153,8 @@ struct PresenterView: View {
             pageBackground.ignoresSafeArea()
             if !paused && loadedSource != source {
                 ProgressView().controlSize(.small)
+                    .opacity(outputHidden ? 0 : 1)
+                    .accessibilityHidden(outputHidden)
             } else {
                 audienceContent
                     .id(loadedSource)
