@@ -259,11 +259,11 @@ struct ReaderVerseSelection: Equatable {
     private(set) var anchor: Int?
     private(set) var focus: Int?
 
-    mutating func replace(scope: String, verses: Set<Int>, focus: Int?, ordered: [Int]) {
+    mutating func replace(scope: String, verses: Set<Int>, focus: Int?, anchor: Int? = nil, ordered: [Int]) {
         self.scope = scope
         self.verses = verses.intersection(ordered)
         self.focus = focus.flatMap { self.verses.contains($0) ? $0 : nil } ?? ordered.first(where: self.verses.contains)
-        anchor = self.focus
+        self.anchor = anchor.flatMap { self.verses.contains($0) ? $0 : nil } ?? self.focus
     }
 
     mutating func restore(_ saved: Self, scope: String, ordered: [Int]) {

@@ -144,3 +144,10 @@ expect(returnedRange.anchor == 4 && returnedRange.verses == [4, 6, 7, 8], "Tab r
 returnedRange.restore(originalRange, scope: "lxx115", ordered: [6, 7, 8])
 expect(returnedRange.anchor == 7 && returnedRange.verses == [6, 7], "Unavailable cached anchor falls back to surviving focus")
 print("Compare retention passed: original Shift anchor, focus, unavailable-row filtering")
+
+var coldRange = ReaderVerseSelection()
+coldRange.replace(scope: "mapped-JON", verses: [3, 4, 5, 6, 7], focus: 7, anchor: 3, ordered: Array(1...10))
+coldRange.toggle(5, scope: "mapped-JON", ordered: Array(1...10), extend: true)
+expect(coldRange.verses == [3, 4, 5] && coldRange.anchor == 3 && coldRange.focus == 5,
+       "A decoded cold range retains Shift's starting anchor independently of its focus")
+print("Compare cold Shift anchor passed")

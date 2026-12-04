@@ -74,4 +74,70 @@ struct CompareVerseSelectionTests {
             selectedChapter: 0, focus: 2, verses: [1, 3]) == nil)
     }
 
+    @Test func preservesShiftAnchorDistinctFromFocus() throws {
+        let base = try bookmark()
+        let saved = try #require(CompareVerseSelectionBookmark(column: base.column, pinned: false,
+            selectedChapter: 1, focus: 4, anchor: 1, verses: [1, 3, 4]))
+        #expect(saved.value["compareColumn"]?["version"] == 2)
+        #expect(saved.value["compareColumn"]?["selectionChapter"] == 1)
+        #expect(saved.value["compareColumn"]?["anchorVerse"] == 1)
+        #expect(CompareVerseSelectionBookmark(value: saved.value) == saved)
+    }
+
+    @Test func explicitEmptySelectionIsNotVerseZeroOrPrimaryReaderSelection() throws {
+        let base = try bookmark()
+        let empty = try #require(CompareVerseSelectionBookmark(column: base.column, pinned: true,
+            selectedChapter: 1, focus: nil, verses: []))
+        #expect(empty.value["compareColumn"]?["version"] == 2)
+        #expect(empty.value["compareColumn"]?["cleared"] == true)
+        #expect(empty.value["activeVerse"] == .null)
+        #expect(CompareVerseSelectionBookmark(value: empty.value) == empty)
+        let zero = try #require(CompareVerseSelectionBookmark(column: base.column, pinned: true,
+            selectedChapter: 1, focus: 0, verses: [0]))
+        #expect(zero.value["activeVerse"] == 0)
+        #expect(zero.value["compareColumn"]?["cleared"] == nil)
+        #expect(CompareVerseSelectionBookmark(value: zero.value) == zero)
+        for key in ["activeVerse", "verses"] {
+            var broken = try #require(empty.value.objectValue)
+            broken[key] = key == "activeVerse" ? 1 : [1]
+            #expect(CompareVerseSelectionBookmark(value: .object(broken)) == nil)
+        }
+    }
+
+    @Test func rejectsVersionFlagsThatWouldSilentlyChangeMeaning() throws {
+        let base = try bookmark()
+        for (key, value): (String, JSValue) in [("selectionChapter", 1), ("anchorVerse", 1), ("cleared", true)] {
+            var raw = try #require(base.value.objectValue)
+            var metadata = try #require(raw["compareColumn"]?.objectValue)
+            metadata[key] = value
+            raw["compareColumn"] = .object(metadata)
+            #expect(CompareVerseSelectionBookmark(value: .object(raw)) == nil)
+        }
+        var mapped = try #require(bookmark(selected: 2).value.objectValue)
+        var metadata = try #require(mapped["compareColumn"]?.objectValue)
+        metadata.remove("selectionChapter")
+        mapped["compareColumn"] = .object(metadata)
+        #expect(CompareVerseSelectionBookmark(value: .object(mapped)) == nil)
+        var redundant = try #require(base.value.objectValue)
+        metadata = try #require(redundant["compareColumn"]?.objectValue)
+        metadata["version"] = 2
+        metadata["selectionChapter"] = 1
+        redundant["compareColumn"] = .object(metadata)
+        #expect(CompareVerseSelectionBookmark(value: .object(redundant)) == nil)
+    }
+
+    @Test func selectionRecordIsLocalAndDoesNotReplacePrimaryReaderIntent() throws {
+        let manual = try bookmark(selected: 2)
+        let primary: JSValue = ["passage": "kjva|JON|1", "activeVerse": 2, "verses": [2, 5]]
+        var state = JSObject()
+        state["bookId"] = "JON"; state["chapter"] = 1; state["verse"] = 2
+        state["nativeSelectedVerses"] = primary
+        state[CompareVerseSelectionBookmark.field] = manual.value
+        let split = TabFields.split(type: .bible, state: state)
+        #expect(split.local[CompareVerseSelectionBookmark.field] == manual.value)
+        #expect(split.sync[CompareVerseSelectionBookmark.field] == nil)
+        #expect(split.local["nativeSelectedVerses"] == primary)
+        #expect(state["chapter"] == 1 && state["verse"] == 2)
+    }
+
 }

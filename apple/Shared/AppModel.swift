@@ -1132,6 +1132,17 @@ final class AppModel {
                     if moved != columns { sessions[sessionIndex].tabs[sp]![idx].state["compareColumns"] = moved }
                 }
             }
+            // Explicit primary passage/range changes supersede manual Compare
+            // intent. Presentation-only column reorder/pin operations retain it.
+            if before.tabType == .bible, let bookmark = before.state[CompareVerseSelectionBookmark.field],
+               sessions[sessionIndex].tabs[sp]![idx].tabType == .bible {
+                let candidate = sessions[sessionIndex].tabs[sp]![idx]
+                if candidate.state[CompareVerseSelectionBookmark.field] == bookmark,
+                   Self.selectionLocation(before) != Self.selectionLocation(candidate)
+                    || (candidate.state["nativeSelectedVerses"] ?? .null) != (before.state["nativeSelectedVerses"] ?? .null) {
+                    sessions[sessionIndex].tabs[sp]![idx].state.remove(CompareVerseSelectionBookmark.field)
+                }
+            }
             let after = sessions[sessionIndex].tabs[sp]![idx]
             let locationChanged = (recordHistory || studyVerseFocus[tabId] != nil)
                 && Self.location(before) != Self.location(after)
@@ -1673,6 +1684,7 @@ final class AppModel {
 
     /// Explicit verse commands jump to the requested selection. Ordinary Compare visits restore scrolling.
     func prepareCompareJump(in tabId: String, edition: ChapterEdition) {
+        update(tabId, recordHistory: false) { Self.clearSavedCompareSelection(in: &$0.state) }
         compareSelections.removeValue(forKey: tabId)
         if compareHistoryRestore?.tabID == tabId { compareHistoryRestore = nil }
         let prefix = edition.key + "|"
@@ -1805,8 +1817,15 @@ final class AppModel {
     @ObservationIgnored var searchVisibleRows: [String: [ScriptureSearchScrollContext: String]] = [:]
     private var navigationHistory = TabNavigationHistory<TabHistoryLocation>()
 
-    private static func selectionLocation(_ tab: BereanWorkspace.Tab) -> [JSValue?] {
-        ["bookId", "chapter", "translation", "verse", "endVerse", "endChapter"].map { tab.state[$0] }
+    private static func selectionLocation(_ tab: BereanWorkspace.Tab) -> [JSValue] {
+        ["bookId", "chapter", "translation", "verse", "endVerse", "endChapter"].map { tab.state[$0] ?? .null }
+    }
+
+    private static func clearSavedCompareSelection(in state: inout JSObject) {
+        state.remove(CompareVerseSelectionBookmark.field)
+        if state["nativeSelectedVerses"]?["compareColumn"] != nil {
+            state.remove("nativeSelectedVerses")
+        }
     }
 
     static func location(_ t: BereanWorkspace.Tab) -> String {
@@ -2618,6 +2637,7 @@ final class AppModel {
         if scriptureHistoryRestore?.tabID == tabID { scriptureHistoryRestore = nil }
         scriptureReadingPositions[tabID]?.removeValue(forKey: chapter.key)
         update(tabID, recordHistory: false) {
+            Self.clearSavedCompareSelection(in: &$0.state)
             $0.state = ReaderViewports.updating($0.state, chapter: chapter.key, position: nil)
         }
         stageCompareJump(in: tabID, to: chapter)

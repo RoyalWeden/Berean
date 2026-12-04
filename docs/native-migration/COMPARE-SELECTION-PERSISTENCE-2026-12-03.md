@@ -1,6 +1,14 @@
 # Compare selection persistence — December 3
 
-## Authoritative source findings
+## Current integration checkpoint (after 9:56 PM Pacific)
+
+Approval review recovered after its stated availability; the original blocked CI-log action was accepted, without reset or bypass. Normal SwiftPM now runs: nine CompareVerseSelectionTests PASS. Last verified owner app793f5644 remains the runtime baseline until new builds/UI pass.
+
+The original shared nativeSelectedVerses integration plan below is superseded: manual Compare selection uses separate **nativeCompareSelection**, added only to TabFields.local. It does not alter primary reader verse/range, legacy picker payload, sync or schema. Version2 additionally stores an independent Shift anchor and an explicit valid empty-selection tombstone; verse0 remains a real selectable verse. Validation still requires exact stable UUID, column origin/pin destination, selected chapter and an actually available nonempty chapter. Explicit picker/source intent overrides manual intent, including byte-identical repeated picker choices. Primary selection changes invalidate manual intent regardless of history-recording mode, normalizing absent/null. Explicit source jumps remove Compare-tagged legacy payloads while preserving plain reader disjoint selections.
+
+CompareView integration acknowledges its complete local write once (passage, metadata, history and jump revisions) to retain Shift/Presenter focus without scroll/reveal. Pin/reorder remaps metadata by stable identity and effective origin; unavailable/damaged saved selection cannot silently intersect away verses. Pending picker loads validate stable identity and source jump revision. No app compilation or actual warm/cold UI acceptance is claimed yet. Next: all package/regression checks, all3 owner builds/signatures, isolated Mac and synthetic-phone retention/empty/picker/Shift/column matrix, then owner-ready receipts/docs and exact-source hosted CI.
+
+## Historical preparatory findings
 
 Current apps verified793f5644 remain unchanged. Root preparatory core commit1ecc2bdf adds CompareVerseSelectionBookmark and five Swift Testing methods, but it is NOT wired into CompareView and does NOT fix the runtime persistence gap yet. Treat this as tested format groundwork, not shipped behavior.
 
