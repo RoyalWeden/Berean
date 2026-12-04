@@ -718,6 +718,57 @@ private struct CompareSelectionBounds: PreferenceKey {
     }
 }
 
+#if os(macOS)
+/// Keep the live audience measurement dependency in this small overlay, rather
+/// than rebuilding every Compare row for each audience scroll sample.
+private struct ComparePresenterCoverageOverlay: View {
+    @Environment(AppModel.self) private var app
+    let tabId: String
+    let columns: [CompareColumn]
+    let bounds: [CompareSelectionCell: [Anchor<CGRect>]]
+    let viewports: [CompareSelectionViewportScope: CGRect]
+    let coordinateSpace: UUID
+    let liftedColumn: Int?
+
+    var body: some View {
+        GeometryReader { geometry in
+            if app.presenterOpen, let coverage = app.presenterCoverage, coverage.tabId == tabId,
+               let identity = coverage.columnIdentity,
+               let column = columns.first(where: { $0.bookmarkColumn?.id == identity }),
+               liftedColumn != column.id, column.text == coverage.edition.text {
+                let pieces = bounds.filter {
+                    $0.key.column == column.id && $0.key.book == coverage.edition.book
+                        && $0.key.chapter == coverage.edition.chapter
+                }.flatMap { cell, anchors in
+                    anchors.compactMap { coverage.range.portion(of: cell.verse, in: geometry[$0]) }
+                }
+                let obstacles = bounds.filter { $0.key.column != column.id }.values
+                    .flatMap { $0.map { geometry[$0] } }
+                let rectangles = readerJoinedSelectionRectangles(pieces, obstacles: obstacles)
+                let origin = geometry.frame(in: .named(coordinateSpace)).origin
+                let viewport = viewports[.column(column.id)] ?? viewports[.shared] ?? .zero
+                let clip = viewport.offsetBy(dx: -origin.x, dy: -origin.y)
+                let tint: Color = coverage.paused ? .orange : .secondary
+                ZStack {
+                    ForEach(Array(rectangles.enumerated()), id: \.offset) { _, rect in
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(tint.opacity(0.025))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .strokeBorder(tint.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [7, 5]))
+                            }
+                            .frame(width: rect.width, height: rect.height)
+                            .position(x: rect.midX, y: rect.midY)
+                    }
+                }
+                .mask { Path(clip).fill(.white) }
+            }
+        }
+        .clipped().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+#endif
+
 struct CompareSelectedPassage: Equatable {
     let column: Int
     let destination: String
@@ -1180,6 +1231,10 @@ struct CompareView: View {
     private func comparisonSelection(_ st: BibleState, _ cols: [CompareColumn], passage: String) -> some View {
         comparisonLifecycle(st, cols, passage: passage)
         .overlayPreferenceValue(CompareSelectionBounds.self) { bounds in
+            #if os(macOS)
+            ComparePresenterCoverageOverlay(tabId: tabId, columns: cols, bounds: bounds,
+                viewports: selectionViewportFrames, coordinateSpace: selectionRevealCoordinate, liftedColumn: liftedColumn)
+            #endif
             selectionOutlines(bounds)
         }
         .overlay(alignment: .bottom) {

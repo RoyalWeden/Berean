@@ -34,7 +34,7 @@ struct PresenterView: View {
 
     private enum Source: Hashable {
         case scripture(tabID: String, edition: ChapterEdition)
-        case comparison(tabID: String, columnID: Int, edition: ChapterEdition)
+        case comparison(tabID: String, columnID: Int, identity: UUID?, edition: ChapterEdition)
         case comparisonUnavailable
         case note(String)
         case lexicon(String)
@@ -42,7 +42,7 @@ struct PresenterView: View {
 
         var edition: ChapterEdition? {
             switch self {
-            case .scripture(_, let edition), .comparison(_, _, let edition): return edition
+            case .scripture(_, let edition), .comparison(_, _, _, let edition): return edition
             default: return nil
             }
         }
@@ -87,7 +87,9 @@ struct PresenterView: View {
             let reader = BibleState(tab.state)
             if reader.compareMode {
                 guard let comparison else { return .comparisonUnavailable }
-                return .comparison(tabID: tab.id, columnID: comparison.columnID, edition: comparison.edition)
+                return .comparison(tabID: tab.id, columnID: comparison.columnID,
+                    identity: CompareColumn.resolved(in: tab.state).first { $0.id == comparison.columnID }?.bookmarkColumn?.id,
+                    edition: comparison.edition)
             }
             return .scripture(tabID: tab.id, edition: ChapterEdition(reader))
         case .note: return tab.state["noteId"]?.stringValue.map { .note($0.string) } ?? .idle
@@ -203,6 +205,7 @@ struct PresenterView: View {
         }
         .onDisappear {
             app.presenterOpen = false
+            app.presenterCoverage = nil
             app.presenterAnchor = nil
             app.presenterNoteViewport = nil
             app.presenterSelection = nil
@@ -363,7 +366,8 @@ struct PresenterView: View {
 
     private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse]) -> some View {
         let highlights: Set<Int> = mirrorsSelection ? (paused ? frozenSelection : selected) : []
-        return PresenterScriptureViewport(follow: scriptureFollow) {
+        return PresenterScriptureViewport(follow: scriptureFollow, isPaused: paused, isVisible: !outputHidden,
+            onCoverage: { publishCoverage($0, source: loadedSource) }) {
             VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(verses, id: \.id) { verse in
                     HStack(alignment: .firstTextBaseline, spacing: 12 * scale) {
@@ -399,12 +403,31 @@ struct PresenterView: View {
         }
     }
 
+    private func publishCoverage(_ range: PresenterVisibleRange?, source: Source) {
+        let target: (String, ChapterEdition, Int?, UUID?)
+        switch source {
+        case .scripture(let tab, let edition): target = (tab, edition, nil, nil)
+        case .comparison(let tab, let column, let identity, let edition): target = (tab, edition, column, identity)
+        default: return
+        }
+        guard app.presenterOpen else { return }
+        if let range, !outputHidden {
+            let coverage = AppModel.PresenterCoverage(tabId: target.0, edition: target.1,
+                columnID: target.2, columnIdentity: target.3, range: range, paused: paused)
+            if app.presenterCoverage != coverage { app.presenterCoverage = coverage }
+        } else if let old = app.presenterCoverage, old.tabId == target.0,
+                  old.edition == target.1, old.columnID == target.2, old.columnIdentity == target.3 {
+            app.presenterCoverage = nil
+        }
+    }
+
     @MainActor private func load(_ request: Request) async {
         guard !request.paused else { return }
         loading = true
+        app.presenterCoverage = nil
         let result: Snapshot
         switch request.source {
-        case .scripture(_, let edition), .comparison(_, _, let edition):
+        case .scripture(_, let edition), .comparison(_, _, _, let edition):
             let chapter = await app.readerChapter(edition)
             result = .scripture(edition, chapter.rows.filter { $0.verseNum > 0 || $0.title == nil }.map { row in
                 let visible = row.hidingTextAnnotations(request.hiddenAnnotations, textId: edition.text)
@@ -466,9 +489,15 @@ private struct PresenterVerseFrames: PreferenceKey {
 
 private struct PresenterScriptureViewport<Content: View>: View {
     let follow: AppModel.PresenterAnchor.Position?
+    let isPaused: Bool
+    let isVisible: Bool
+    let onCoverage: (PresenterVisibleRange?) -> Void
     @ViewBuilder let content: Content
     @State private var position = ScrollPosition(edge: .top)
     @State private var frames: [Int: CGRect] = [:]
+    @State private var viewport = CGRect.zero
+    @State private var pendingCoverage: PresenterVisibleRange?
+    @State private var reportingTask: Task<Void, Never>?
     @State private var lastCommand: ScrollCommand?
     private enum ScrollCommand: Equatable {
         case top, bottom, offset(CGFloat)
@@ -485,9 +514,39 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .onPreferenceChange(PresenterVerseFrames.self) { next in
             frames = next
             apply(follow, frames: next)
+            scheduleCoverage()
         }
         .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, _ in
             apply(follow, frames: frames)
+        }
+        .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, next in
+            viewport = next
+            scheduleCoverage()
+        }
+        .onChange(of: isPaused) { _, _ in scheduleCoverage() }
+        .onChange(of: isVisible) { _, visible in
+            reportingTask?.cancel()
+            reportingTask = nil
+            if visible { scheduleCoverage() } else { onCoverage(nil) }
+        }
+        .onDisappear {
+            reportingTask?.cancel()
+            reportingTask = nil
+            onCoverage(nil)
+        }
+    }
+
+    private func scheduleCoverage() {
+        guard isVisible else { return }
+        pendingCoverage = PresenterVisibleRange.measure(frames: frames, viewport: viewport)
+        guard reportingTask == nil else { return }
+        // Coalesce live audience measurements without waiting for scrolling to
+        // stop, and without publishing every subpixel into the main view tree.
+        reportingTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            onCoverage(pendingCoverage)
+            reportingTask = nil
         }
     }
 

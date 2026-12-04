@@ -109,6 +109,8 @@ jobs:
           /tmp/berean-chapter-pull
           xcrun swiftc apple/Shared/ReaderVerse.swift scripts/native/reader-taps/main.swift -o /tmp/berean-reader-taps
           /tmp/berean-reader-taps
+          xcrun swiftc apple/Shared/ReaderVerse.swift scripts/native/presenter-coverage/main.swift -o /tmp/berean-presenter-coverage
+          /tmp/berean-presenter-coverage
 
       - name: BereanKit conformance tests on an iOS Simulator (platform SQLite)
         run: npm run native:test:ios

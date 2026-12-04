@@ -321,6 +321,8 @@ struct ChapterTextView: NSViewRepresentable {
     var chapterStudy: ReaderChapterStudy?
     var style: ReaderStyle
     var selectedVerses: Set<Int> = []
+    var presenterRange: PresenterVisibleRange?
+    var presenterPaused = false
     var selectionFocus: Int?
     var scrollTarget: Int?
     var actionClearance: CGFloat = 0
@@ -423,6 +425,7 @@ struct ChapterTextView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let c = context.coordinator
+        let coverageChanged = c.parent?.presenterRange != presenterRange || c.parent?.presenterPaused != presenterPaused
         let startedPresenting = onPresenterViewport != nil && c.parent?.onPresenterViewport == nil
         if let previous = c.parent, previous.passageId != passageId,
            let position = c.readingPosition(in: scroll) {
@@ -431,6 +434,7 @@ struct ChapterTextView: NSViewRepresentable {
             DispatchQueue.main.async { previous.savePosition(position) }
         }
         c.parent = self
+        if coverageChanged { c.textView?.needsDisplay = true }
         if startedPresenting { (scroll as? ChapterPullScrollView)?.schedulePresenterViewportSample() }
         guard let tv = c.textView else { return }
         let wasAtOpening = (scroll as? ChapterPullScrollView)?.isAtChapterOpening == true
@@ -1313,6 +1317,7 @@ final class ReaderTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         defer { super.draw(dirtyRect) }
         drawStudyMarkerHover(in: dirtyRect)
+        drawPresenterCoverage(in: dirtyRect)
         guard let c = coordinator, !c.parent.selectedVerses.isEmpty,
               let layout = layoutManager, let container = textContainer else { return }
         NSGraphicsContext.saveGraphicsState()
@@ -1337,6 +1342,33 @@ final class ReaderTextView: NSTextView {
             path.fill()
             path.stroke()
         }
+    }
+
+    private func drawPresenterCoverage(in dirtyRect: NSRect) {
+        guard let c = coordinator, let coverage = c.parent.presenterRange,
+              let container = textContainer else { return }
+        var frames: [Int: CGRect] = [:]
+        for verse in Set([coverage.first.verse, coverage.last.verse]) {
+            guard let range = c.verseRanges[verse], let top = firstVerseLineTop(in: range),
+                  let bottom = lastVerseLineBottom(in: range), bottom > top else { return }
+            frames[verse] = CGRect(x: textContainerOrigin.x, y: top,
+                                   width: container.containerSize.width, height: bottom - top)
+        }
+        guard let vertical = coverage.projectedVerticalRange(in: frames) else { return }
+        let rect = CGRect(x: textContainerOrigin.x - 5, y: vertical.lowerBound - 3,
+                          width: container.containerSize.width + 10,
+                          height: vertical.upperBound - vertical.lowerBound + 6)
+        guard dirtyRect.intersects(rect) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        let tint = c.parent.presenterPaused ? NSColor.systemOrange : NSColor.secondaryLabelColor
+        tint.withAlphaComponent(0.45).setStroke()
+        tint.withAlphaComponent(0.025).setFill()
+        let path = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
+        path.lineWidth = 1
+        path.setLineDash([7, 5], count: 2, phase: 0)
+        path.fill()
+        path.stroke()
     }
 
     /// Attachment glyphs need a rounded control surface rather than a text

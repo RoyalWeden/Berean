@@ -1,4 +1,53 @@
 import Foundation
+
+/// Audience coverage uses verse-relative edges, so different fonts and window
+/// widths can map the visible region without sharing raw scroll coordinates.
+struct PresenterVisibleRange: Equatable, Sendable {
+    struct Edge: Equatable, Sendable {
+        let verse: Int
+        let fraction: CGFloat
+    }
+    let first: Edge
+    let last: Edge
+
+    static func measure(frames: [Int: CGRect], viewport: CGRect) -> Self? {
+        guard viewport.minY.isFinite, viewport.maxY.isFinite, viewport.height > 0 else { return nil }
+        let visible = frames.filter { _, frame in
+            frame.minY.isFinite && frame.maxY.isFinite && frame.height > 0
+                && frame.maxY > viewport.minY && frame.minY < viewport.maxY
+        }.sorted { $0.value.minY < $1.value.minY }
+        guard let first = visible.first, let last = visible.last else { return nil }
+        func edge(_ row: (key: Int, value: CGRect), at y: CGFloat) -> Edge {
+            let fraction = min(1, max(0, (y - row.value.minY) / row.value.height))
+            return Edge(verse: row.key, fraction: (fraction * 256).rounded() / 256)
+        }
+        return Self(first: edge(first, at: viewport.minY), last: edge(last, at: viewport.maxY))
+    }
+
+    /// Lazy Compare panes may only have interior rows mounted. Each visible
+    /// row can project its own portion without guessing offscreen row heights.
+    func portion(of verse: Int, in frame: CGRect) -> CGRect? {
+        guard first.verse <= verse, verse <= last.verse,
+              frame.minX.isFinite, frame.maxX.isFinite, frame.minY.isFinite, frame.maxY.isFinite, frame.width.isFinite,
+              frame.width > 0, frame.height > 0 else { return nil }
+        let start = verse == first.verse ? first.fraction : 0
+        let end = verse == last.verse ? last.fraction : 1
+        guard start.isFinite, end.isFinite, start >= 0, end <= 1, end > start else { return nil }
+        return CGRect(x: frame.minX, y: frame.minY + frame.height * start,
+                      width: frame.width, height: frame.height * (end - start))
+    }
+
+    func projectedVerticalRange(in frames: [Int: CGRect]) -> ClosedRange<CGFloat>? {
+        guard let start = frames[first.verse], let end = frames[last.verse],
+              first.fraction.isFinite, last.fraction.isFinite,
+              (0...1).contains(first.fraction), (0...1).contains(last.fraction),
+              start.minY.isFinite, end.maxY.isFinite, start.height > 0, end.height > 0 else { return nil }
+        let top = start.minY + start.height * first.fraction
+        let bottom = end.minY + end.height * last.fraction
+        guard top.isFinite, bottom.isFinite, bottom > top else { return nil }
+        return top...bottom
+    }
+}
 #if os(macOS)
 import AppKit
 typealias ReaderBackgroundColor = NSColor

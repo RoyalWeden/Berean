@@ -2898,6 +2898,13 @@ extension ScriptureView {
     }
 
     /// The continuous TextKit reader (cross-verse selection, clickable verse numbers / Strong's / tags).
+    private func presenterCoverage(_ st: BibleState) -> AppModel.PresenterCoverage? {
+        guard app.presenterOpen, let coverage = app.presenterCoverage,
+              coverage.tabId == tabId, coverage.edition == ChapterEdition(st),
+              coverage.columnID == nil, !st.compareMode else { return nil }
+        return coverage
+    }
+
     func macReader(_ st: BibleState, actionClearance: CGFloat, titleBarClearance: CGFloat) -> some View {
         let rv = readerVerses(st)
         let header = ChapterMap.readerNumberingSummary(st.bookId, st.chapter, textId: st.translation).map { [$0] } ?? []
@@ -2908,7 +2915,10 @@ extension ScriptureView {
             chapterTags: chapterTags.map { ($0.name, $0.color, $0.colorSlot) }, verses: rv,
             chapterStudy: chapterStudy,
             style: readerStyle(st),
-            selectedVerses: selection, selectionFocus: selectedVerse, scrollTarget: scrollTarget,
+            selectedVerses: selection,
+            presenterRange: presenterCoverage(st)?.range,
+            presenterPaused: presenterCoverage(st)?.paused == true,
+            selectionFocus: selectedVerse, scrollTarget: scrollTarget,
             actionClearance: actionClearance,
             animateOutline: !reduceMotion && scenePhase == .active,
             scrollRevision: scrollRevision,

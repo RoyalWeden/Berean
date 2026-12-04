@@ -418,6 +418,16 @@ final class AppModel {
 
     // MARK: presenter (Mac second window)
     var presenterOpen = false
+    struct PresenterCoverage: Equatable {
+        let tabId: String
+        let edition: ChapterEdition
+        let columnID: Int?
+        let columnIdentity: UUID?
+        let range: PresenterVisibleRange
+        let paused: Bool
+    }
+    /// Actual audience geometry, scoped to its rendered source; never saved or synced.
+    var presenterCoverage: PresenterCoverage?
     /// CC-05: where the main window's note editor is scrolled (0…1), for the Presenter to follow.
     /// Ephemeral — never persisted or synced; keyed by note so a switch never applies an old offset.
     var presenterNoteViewport: PresenterNoteViewport?
