@@ -115,6 +115,7 @@ struct PassagePicker: View {
     var onPreview: ((ResolvedPassage) -> Void)? = nil
     @State private var verseGrid: (edition: ChapterEdition, rows: [ChapterVerseRow])?
     @State private var chapterPreviewID: UUID?
+    @State private var versePickRequestID: UUID?
 
     @State private var showingTexts = false
     @State private var textQuery = ""
@@ -205,7 +206,8 @@ struct PassagePicker: View {
                 found = ScriptureSearchResult(hits: strongs.filter { request.texts.contains($0.textId) }, truncatedTexts: [])
             } else {
                 var words = request.query
-                let phrase = words.hasPrefix("\"") && words.hasSuffix("\"") && words.count > 2
+                let phrase = words.count > 2 && ((words.hasPrefix("\"") && words.hasSuffix("\""))
+                    || (words.hasPrefix("“") && words.hasSuffix("”")))
                 if phrase { words = String(words.dropFirst().dropLast()) }
                 found = await ScriptureSearch.run(words, in: request.texts, mode: phrase ? .phrase : .all,
                     replacer: request.replacer, rules: request.rules, bible: app.bible, lexicon: app.lexicon)
@@ -245,7 +247,7 @@ struct PassagePicker: View {
             chapters = newChapters
             openBook = newChapters.isEmpty || (newBooks.count > 1 && initial && choice == nil && newChapters.count == 1) ? nil : book
             loadedRequest = request
-            if choice?.textId == requestedText, let book, newChapters.count == 1, let chapter = newChapters.first {
+            if trimmed.isEmpty, choice?.textId == requestedText, let book, newChapters.count == 1, let chapter = newChapters.first {
                 pick(ResolvedPassage(textId: requestedText, bookId: book.id, chapter: chapter, verse: nil))
             }
         }
@@ -269,7 +271,11 @@ struct PassagePicker: View {
             guard !Task.isCancelled else { return }
             alternateEdition = target
         }
-        .onDisappear { chapterPreviewID = nil }
+        .onChange(of: verseRequest) {
+            chapterPreviewID = nil
+            versePickRequestID = nil
+        }
+        .onDisappear { chapterPreviewID = nil; versePickRequestID = nil }
     }
 
     private struct BrowseRequest: Equatable {
@@ -378,6 +384,31 @@ struct PassagePicker: View {
         ResolvedPassage(textId: hit.textId, bookId: hit.bookId, chapter: hit.chapter, verse: hit.verseNum)
     }
 
+    private func openVerseHit(_ hit: ScriptureHit, request: PickerVerseRequest) {
+        guard !didPick, completedVerseSearch == request, request == verseRequest, verseHits.contains(hit) else { return }
+        let token = UUID()
+        versePickRequestID = token
+        let edition = ChapterEdition(book: hit.bookId, chapter: hit.chapter, text: hit.textId)
+        Task { @MainActor in
+            let chapter = await app.readerChapter(edition)
+            guard !Task.isCancelled, versePickRequestID == token, !didPick,
+                  completedVerseSearch == request, request == verseRequest else { return }
+            let row = chapter.rows.first { $0.verseNum == hit.verseNum } ?? {
+                // Brenton title rows are folded into the first rendered body verse.
+                // Verify that the prepared chapter really performed that fold.
+                guard hit.textId == "lxx", hit.bookId == "PSA" else { return nil }
+                let displayed = PsalmSuperscription.readerVerseNum(hit.verseNum,
+                    bookId: hit.bookId, chapter: hit.chapter, textId: hit.textId)
+                return chapter.rows.first { $0.readerVerseNum == displayed && $0.title != nil }
+            }()
+            guard let row else {
+                app.userMessage = "This verse is not available in the installed text."
+                return
+            }
+            pick(ResolvedPassage(textId: hit.textId, bookId: row.bookId, chapter: row.chapter, verse: row.verseNum))
+        }
+    }
+
     private func verseSnippet(_ hit: ScriptureHit) -> AttributedString {
         let snippet = verseSnippetCache.snippet(for: hit, replacerEnabled: app.wordReplacerEnabled,
                                                 rules: app.wordReplacerRules)
@@ -392,7 +423,7 @@ struct PassagePicker: View {
             mark(word.startIndex..<word.endIndex)
         }
         if snippet.matchWordIndices.isEmpty {
-            let words = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).split(separator: " ")
+            let words = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”")).split(separator: " ")
             for word in words where word.count >= 2 {
                 var from = snippet.text.startIndex
                 while from < snippet.text.endIndex,
@@ -414,7 +445,8 @@ struct PassagePicker: View {
                 Text("No matching verses").foregroundStyle(.secondary)
             } else {
                 ForEach(verseHits, id: \.self) { hit in
-                    Button { pick(passage(for: hit)) } label: {
+                    let request = verseRequest
+                    Button { openVerseHit(hit, request: request) } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(passage(for: hit).label).font(.subheadline.weight(.medium))
@@ -541,7 +573,7 @@ struct PassagePicker: View {
     func submit() {
         if let p = resolved { pick(p) }
         else if let first = bookMatches.first { choose(first) }
-        else if completedVerseSearch == verseRequest, let hit = verseHits.first { pick(passage(for: hit)) }
+        else if completedVerseSearch == verseRequest, let hit = verseHits.first { openVerseHit(hit, request: verseRequest) }
     }
 
     func choose(_ match: CatalogBook) {
