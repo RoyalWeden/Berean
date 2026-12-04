@@ -61,7 +61,6 @@ struct LexiconEntryView: View {
     var compact = false
     var compactBack: (returnsToVerses: Bool, action: () -> Void)?
     @State private var entry: LexiconEntry?
-    @State private var entryViewportWidth: CGFloat = 0
     @State private var related: [LexiconRelated] = []
     @State private var relatedNotes: [Note] = []
     @State private var relatedNotesEntry = ""
@@ -306,6 +305,7 @@ struct LexiconEntryView: View {
         let sections = matches.sections
         let matchingDestinations = Set(sections)
         ScrollViewReader { proxy in
+            GeometryReader { viewport in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let e = entry, e.strongsNum == strongsId.uppercased() {
@@ -453,10 +453,9 @@ struct LexiconEntryView: View {
                         ProgressView().frame(maxWidth: .infinity)
                     }
                 }
-                .frame(width: entryViewportWidth > 0 ? max(1, entryViewportWidth - 32) : nil, alignment: .leading)
+                .frame(width: max(1, viewport.size.width - 32), alignment: .leading)
                 .padding(16)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { entryViewportWidth = $0 }
             .scrollPosition($scrollPosition)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)
@@ -545,6 +544,7 @@ struct LexiconEntryView: View {
                 guard !Task.isCancelled, pendingFindOccurrence == key else { return }
                 proxy.scrollTo(key, anchor: .top)
                 pendingFindOccurrence = nil
+            }
             }
         }
         .toolbar {
