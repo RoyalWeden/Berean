@@ -2349,3 +2349,5 @@ deba10d5 removes false Searching summary during unavailable saved chapter scope 
 - December3 cbf70c8f: persistent iPhone floating reader controls; stable selection clearance; actual-tag Strong’s availability; deduplicated Presenter follow; inspector transition suppression; constrained lexicon wrapping; compact Other Writings disclosure. Build/UI acceptance pending; see READING-UX-2026-12-03.md.
 
 - December3 a5343764: one floating Presenter chapter capsule, temporary output hide with viewport retention, selection mirror/full-screen menu and consistent circular glass controls. Actual Pause/hide/show/mirror/glass checks pass; fullscreen transition/source audience outline remain open.
+
+- December3: native iPhone install helper strictly verifies signatures, preserves/rebuilds a stale generated product once and refuses invalid rebuilt signatures. Five isolated stub cases PASS; no physical installation. Mac Presenter blank output also suppresses the preparation spinner.

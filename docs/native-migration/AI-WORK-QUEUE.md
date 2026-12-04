@@ -246,6 +246,6 @@ Read SEARCH-NOTES-REFINEMENT-2026-11-30.md and latest HANDOFF/CURRENT. Source828
 
 ## December3 ready follow-up packets (not externally dispatched)
 
-- Presenter: compare original controls, design minimal chapter label/control cluster and main-reader audience viewport outline. Preserve Pause/follow/source identity, measure real scrolling; no production data.
+- Presenter: chapter capsule/control cluster delivered and visually accepted at a5343764; do not reimplement. Next packet is the measured main-reader audience viewport outline, then original laser/sidebar parity. Preserve Pause/follow/source identity, clipped coverage and manual audience scrolling; no production data.
 - Short-chapter pull: reproduce both edges in native Mac/phone, inspect actual event boundaries, add meaningful pure-intent cases only when behavior changes.
 - Reading acceptance: exact source and ordered matrix in READING-UX-2026-12-03.md; keep Compare cold crop/clip and saved picker history visible.
