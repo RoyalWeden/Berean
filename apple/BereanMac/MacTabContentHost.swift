@@ -21,6 +21,9 @@ struct MacTabContentHost: View {
                     .navigationSubtitleCompat(st.compareMode ? "Compare" : textInfo(st.translation).name)
                     .toolbar {
                         if isActiveBibleTab {
+                            if st.compareMode, #available(macOS 26.0, *) {
+                                ToolbarSpacer(.flexible, placement: .primaryAction)
+                            }
                             ToolbarItem(placement: .primaryAction) {
                                 Menu {
                                     Picker("Layout", selection: Binding(get: { layout }, set: { v in
