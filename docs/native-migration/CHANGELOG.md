@@ -2351,3 +2351,5 @@ deba10d5 removes false Searching summary during unavailable saved chapter scope 
 - December3 a5343764: one floating Presenter chapter capsule, temporary output hide with viewport retention, selection mirror/full-screen menu and consistent circular glass controls. Actual Pause/hide/show/mirror/glass checks pass; fullscreen transition/source audience outline remain open.
 
 - December3: native iPhone install helper strictly verifies signatures, preserves/rebuilds a stale generated product once and refuses invalid rebuilt signatures. Five isolated stub cases PASS; no physical installation. Mac Presenter blank output also suppresses the preparation spinner.
+
+- December3 local793: measured Presenter audience outline for native Mac reader and Compare, paused/hidden/source identity handling, number-inclusive grouped Compare selection, and corrected parent-measured full/compact Lexicon wrapping. All3ownerbuilds/signatures and scoped actual Mac/phone checks PASS; new geometry regression harness wired to CI. New commits not yet published due approval-service quota failure; last published7dfCIbothjobsSUCCESS. See PRESENTER-COVERAGE-2026-12-03.md.

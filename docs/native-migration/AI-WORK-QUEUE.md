@@ -246,6 +246,12 @@ Read SEARCH-NOTES-REFINEMENT-2026-11-30.md and latest HANDOFF/CURRENT. Source828
 
 ## December3 ready follow-up packets (not externally dispatched)
 
-- Presenter: chapter capsule/control cluster delivered and visually accepted at a5343764; do not reimplement. Next packet is the measured main-reader audience viewport outline, then original laser/sidebar parity. Preserve Pause/follow/source identity, clipped coverage and manual audience scrolling; no production data.
+- Presenter: chapter capsule/control cluster delivered and visually accepted at a5343764; do not reimplement. Measured source/Compare audience outline delivered locally793 (see focused coverage report); next packet is duplicate-edition/stacked/drag/zoom acceptance, then original laser/sidebar parity. Preserve Pause/follow/source identity, clipped coverage and manual audience scrolling; no production data.
 - Short-chapter pull: reproduce both edges in native Mac/phone, inspect actual event boundaries, add meaningful pure-intent cases only when behavior changes.
 - Reading acceptance: exact source and ordered matrix in READING-UX-2026-12-03.md; keep Compare cold crop/clip and saved picker history visible.
+
+## Ready packets after local793 (not externally dispatched)
+
+- **CC22: coverage acceptance.** Read PRESENTER-COVERAGE-2026-12-03.md. Do not reimplement delivered normal/aligned/independent outline. Test duplicate editions with different stable UUIDs, actual drag reorder while paused, stacked mixed texts and independent zoom/window widths, clipping, hidden output/source change and no source scroll/history churn. Preserve per-column identity and coalescing; no schema/sync/signing work.
+- **CC23: Compare selection lifetime.** Reproduce manual LXX10 selection followed by warm navigation/cold launch reviving older picker-saved KJVA10–11. Compare original behavior and current device-local nativeSelectedVerses/history leases; distinguish intentional transient selection from stale picker metadata. Fix only with meaningful retention/history tests and actual UI proof; no corpus/schema reset.
+- **Publication/owner checkpoint:** local793 code and newer root docs need permitted owner fast-forward/receipt copy and github push once approval review is available. Review failed due its usage limit, not safety. Do not bypass/reset/replace workers.7dfCIbothjobsSUCCESS is historical baseline only. Root HANDOFF is newer than owner HANDOFF until synchronization.

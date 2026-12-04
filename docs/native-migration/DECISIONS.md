@@ -883,3 +883,7 @@ Search text presets change only text choices; Reset is the explicit whole-scope 
 ### December3 — reachable reader controls and audience output
 
 Keep iPhone floating navigation available while scrolling. Scroll-direction opacity animations must not change content clearance during momentum; selection reveal preserves the current offset before making the minimum necessary correction. Preserve desktop Scripture margins. Strong’s availability comes from actual chapter tokens, and does not reset the saved preference on untagged chapters. Presenter temporary blanking keeps its viewport mounted; Pause remains independent. A main-reader audience outline must use measured audience coverage, never a guessed selected-verse range.
+
+### December3 — audience geometry and constrained native text
+
+Audience outline must represent measured visible verse-relative edges, scoped to rendered tab/passage/stable Compare column identity. Never equate it with selection or copy raw audience pixel offsets into another layout. Coalesce transient samples, never persist/sync them, clear hidden/loading/closed output, and preserve paused source identity through column reorder. Keep Compare geometry observation in a small overlay. GeometryReader must obtain the parent's finite proposal for Lexicon wrapping; feeding a measured content width back into its own width collapsed full tabs and is rejected. Validate full tabs AND compact inspectors on both platforms after such changes.

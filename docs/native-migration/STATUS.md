@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December3 later: local793 delivers measured Presenter source/Compare outlines, full-row grouped Compare selection and repaired Lexicon wrapping. All3ownerbuilds/signatures and scoped actual Mac/phone checks pass; new source remains unpublished because approval service could not review a network action. [Exact evidence and remaining matrix](PRESENTER-COVERAGE-2026-12-03.md). HANDOFF/CURRENT are authoritative;7dfhostedbothjobsSUCCESS covers only7df.
+
 December3: reachable iPhone reader controls, selection clearance stabilization, actual-tag Strong’s buttons, Presenter scroll deduplication/compact controls/floating label, constrained lexicon definitions and compact Search text catalog implemented. [Exact tested boundaries, build evidence and remaining tasks](READING-UX-2026-12-03.md); HANDOFF/CURRENT govern readiness. Audience outline, physical gestures, normal phone selection and final cosmetic checks remain open.
 
 November30 Search/Notes: source546f grouped scope/presets/result-ellipsis removal and invalid-scope guards; c58c draft-history/table menu safety. Shared485/119 PASS, actual Mac+iPhone filters/context actions PASS, all3builds/signatures PASS; remaining evidence in [focused report](SEARCH-NOTES-REFINEMENT-2026-11-30.md). HANDOFF/CURRENT govern readiness.
