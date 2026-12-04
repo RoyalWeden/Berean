@@ -1502,6 +1502,23 @@ final class AppModel {
         return CompareViewports.activeVisit(in: state, context: context)
     }
 
+    func stageIndependentCompareVisit(_ anchors: [CompareBookmarkColumn: CompareBookmarkAnchor], for tabId: String,
+                                      context: CompareActiveVisitContext) {
+        // A missing pane in an active visit suppresses its ordinary bookmark fallback.
+        guard activeTab?.id == tabId, let tab = findTab(tabId), context.layout == .independent,
+              context == Self.compareVisitContext(in: tab), !anchors.isEmpty,
+              Set(anchors.keys) == Set(context.columns) else { return }
+        let state = compareBookmarkState(tab.state, for: tabId)
+        guard Self.pendingCompareJump(in: tab, state: state) == nil else { return }
+        let updated = CompareViewports.settingActiveVisit(in: state, context: context, anchors: anchors)
+        guard CompareViewports.activeVisit(in: updated, context: context) == anchors else { return }
+        compareVisitLayouts[tabId] = CompareVisitPresentation(context: context)
+        if updated != state {
+            cacheCompareBookmarkState(updated, for: tabId)
+            if saveTask == nil { scheduleSave() }
+        }
+    }
+
     func recordCompareActiveVisitPane(_ anchor: CompareBookmarkAnchor, for tabId: String, column: CompareBookmarkColumn) {
         guard activeTab?.id == tabId, let tab = findTab(tabId) else { return }
         let state = compareBookmarkState(tab.state, for: tabId)

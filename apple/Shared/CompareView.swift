@@ -3906,6 +3906,8 @@ struct CompareView: View {
             openReader(passage, readingVerse: anchor?.verse)
             return
         }
+        let previousColumns = columns
+        let previousAvailable = availableColumnIDs
         let remappedSelection = preserveReadingPositions(for: cols)
         app.update(tabId) { tab in
             let records = CompareViewports.repairColumnIDs(in: cols.map(\.record))
@@ -3948,10 +3950,38 @@ struct CompareView: View {
         let currentColumns = columns
         let source = state
         let passage = passageKey(source, currentColumns)
+        if pickedReference == nil, let arrival = columnViewportArrival,
+           arrival.viewport == viewportScope(passage),
+           comparisonLayout(currentColumns, source: source, width: compareWidth) == .independent,
+           let context = app.compareVisitContext(for: tabId, layout: .independent) {
+            stagePinnedColumnArrival(arrival, previous: previousColumns, available: previousAvailable,
+                                     current: currentColumns, context: context)
+        }
         if columnViewportArrival?.passage == passage, isCurrentLoadedPassage(passage) {
             applyColumnViewportArrival(for: passage, source: source, columns: currentColumns)
             if remappedSelection != nil { restoreComparisonSelection(source, columns: currentColumns, passage: passage) }
         }
+    }
+
+    private func stagePinnedColumnArrival(_ arrival: ColumnViewportArrival, previous: [CompareColumn],
+                                          available: Set<Int>, current: [CompareColumn], context: CompareActiveVisitContext) {
+        // Pinning changes the saved visit context before the destination panes mount.
+        // Stage only complete, same-origin transfers already validated by loaded rows.
+        guard previous.count == current.count,
+              previous.contains(where: { old in current.contains { $0.selectionBookmarkColumn == old.selectionBookmarkColumn
+                  && $0.isPinned != old.isPinned } }),
+              app.pendingCompareJump(for: tabId) == nil,
+              app.scriptureJumpRequest?.tabID != tabId else { return }
+        var anchors: [CompareBookmarkColumn: CompareBookmarkAnchor] = [:]
+        for column in current {
+            guard let identity = column.bookmarkColumn, let origin = column.selectionBookmarkColumn,
+                  let old = previous.first(where: { $0.selectionBookmarkColumn == origin }), available.contains(old.id),
+                  let verse = arrival.verses[column.id],
+                  selectionRows(in: old, chapter: column.chapter).contains(where: { $0.verseNum == verse }),
+                  let semantic = CompareBookmarkAnchor(verse: verse) else { return }
+            anchors[identity] = arrival.independent[column.id].flatMap { $0.verse == verse ? $0 : nil } ?? semantic
+        }
+        app.stageIndependentCompareVisit(anchors, for: tabId, context: context)
     }
 
     private func preserveReadingPositions(for next: [CompareColumn]) -> CompareSelectionSnapshot? {
