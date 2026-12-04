@@ -1,6 +1,7 @@
 import SwiftUI
 import BereanBible
 import BereanReference
+import BereanText
 
 /// One recently opened passage (picker History). Kept per device (UserDefaults), newest first.
 struct RecentPassage: Codable, Hashable, Identifiable {
@@ -123,6 +124,12 @@ struct PassagePicker: View {
     @State private var bookChoice: CatalogBook?
     @State private var didPick = false
     @State private var query = ""
+    @State private var searchAllTexts = true
+    @State private var verseHits: [ScriptureHit] = []
+    @State private var verseHitCount = 0
+    @State private var verseSearchTruncated = false
+    @State private var completedVerseSearch: PickerVerseRequest?
+    @State private var verseSnippetCache = ScriptureSearchSnippetCache()
     @State private var books: [BookRow] = []
     @State private var chosenBookSection: String?
     @State private var catalog: [CatalogBook] = []
@@ -186,6 +193,30 @@ struct PassagePicker: View {
         .task {
             searchFocused = !usesCompactLayout
             catalog = app.bookCatalog.isEmpty ? await app.catalog() : app.bookCatalog
+        }
+        .task(id: verseRequest) {
+            let request = verseRequest
+            completedVerseSearch = nil
+            guard request.query.utf16.count >= 2 else { return }
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled, request == verseRequest, !didPick else { return }
+            let found: ScriptureSearchResult
+            if let strongs = await ScriptureSearch.strongs(request.query, lexicon: app.lexicon) {
+                found = ScriptureSearchResult(hits: strongs.filter { request.texts.contains($0.textId) }, truncatedTexts: [])
+            } else {
+                var words = request.query
+                let phrase = words.hasPrefix("\"") && words.hasSuffix("\"") && words.count > 2
+                if phrase { words = String(words.dropFirst().dropLast()) }
+                found = await ScriptureSearch.run(words, in: request.texts, mode: phrase ? .phrase : .all,
+                    replacer: request.replacer, rules: request.rules, bible: app.bible, lexicon: app.lexicon)
+            }
+            guard !Task.isCancelled, request == verseRequest, !didPick else { return }
+            // Favor the chosen edition without hiding matches from other installed texts.
+            let ordered = found.hits.filter { $0.textId == text } + found.hits.filter { $0.textId != text }
+            verseHits = Array(ordered.prefix(24))
+            verseHitCount = found.hits.count
+            verseSearchTruncated = !found.truncatedTexts.isEmpty
+            completedVerseSearch = request
         }
         .task(id: BrowseRequest(text: text, choice: bookChoice)) {
             let request = BrowseRequest(text: text, choice: bookChoice)
@@ -255,12 +286,12 @@ struct PassagePicker: View {
     var leftColumn: some View {
         VStack(spacing: 0) {
             if !usesCompactLayout {
-                TextField("Book, reference or text", text: $query)
+                TextField("Book, reference or verse text", text: $query)
                     .textFieldStyle(.roundedBorder)
                     .focused($searchFocused)
                     .onSubmit(submit)
                     .padding(10)
-                    .accessibilityLabel("Search books and references in every text")
+                    .accessibilityLabel("Search books, references and verse text")
             }
             List {
                 if trimmed.isEmpty, let target = alternateEdition, target == sourceEdition.counterpart {
@@ -305,7 +336,8 @@ struct PassagePicker: View {
                         }
                     }
                 }
-                if trimmed.isEmpty || (resolved == nil && bookMatches.isEmpty) {
+                if trimmed.utf16.count >= 2 { verseSearchSection }
+                if trimmed.isEmpty {
                     Section("History") {
                         let recents = app.recentPassages
                         if recents.isEmpty { Text("Passages you open appear here.").foregroundStyle(.secondary) }
@@ -329,16 +361,108 @@ struct PassagePicker: View {
         }
     }
 
+    private struct PickerVerseRequest: Equatable {
+        let query: String
+        let texts: [String]
+        let preferredText: String
+        let replacer: Bool
+        let rules: [WordReplacerRule]
+    }
+
+    private var verseRequest: PickerVerseRequest {
+        PickerVerseRequest(query: trimmed, texts: searchAllTexts ? availableTexts.map(\.id) : [text], preferredText: text,
+                           replacer: app.wordReplacerEnabled, rules: app.wordReplacerRules)
+    }
+
+    private func passage(for hit: ScriptureHit) -> ResolvedPassage {
+        ResolvedPassage(textId: hit.textId, bookId: hit.bookId, chapter: hit.chapter, verse: hit.verseNum)
+    }
+
+    private func verseSnippet(_ hit: ScriptureHit) -> AttributedString {
+        let snippet = verseSnippetCache.snippet(for: hit, replacerEnabled: app.wordReplacerEnabled,
+                                                rules: app.wordReplacerRules)
+        var value = AttributedString(snippet.text)
+        func mark(_ range: Range<String.Index>) {
+            guard let start = AttributedString.Index(range.lowerBound, within: value),
+                  let end = AttributedString.Index(range.upperBound, within: value) else { return }
+            value[start..<end].font = .callout.weight(.semibold)
+            value[start..<end].foregroundColor = .primary
+        }
+        for (index, word) in snippet.text.split(separator: " ").enumerated() where snippet.matchWordIndices.contains(index) {
+            mark(word.startIndex..<word.endIndex)
+        }
+        if snippet.matchWordIndices.isEmpty {
+            let words = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).split(separator: " ")
+            for word in words where word.count >= 2 {
+                var from = snippet.text.startIndex
+                while from < snippet.text.endIndex,
+                      let match = snippet.text.range(of: String(word), options: [.caseInsensitive, .diacriticInsensitive],
+                          range: from..<snippet.text.endIndex) {
+                    mark(match)
+                    from = match.upperBound
+                }
+            }
+        }
+        return value
+    }
+
+    private var verseSearchSection: some View {
+        Section {
+            if completedVerseSearch != verseRequest {
+                HStack { ProgressView().controlSize(.small); Text("Searching verses…").foregroundStyle(.secondary) }
+            } else if verseHits.isEmpty {
+                Text("No matching verses").foregroundStyle(.secondary)
+            } else {
+                ForEach(verseHits, id: \.self) { hit in
+                    Button { pick(passage(for: hit)) } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(passage(for: hit).label).font(.subheadline.weight(.medium))
+                                Spacer(minLength: 6)
+                                Text(textInfo(hit.textId).short).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Text(verseSnippet(hit))
+                                .font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.interactivePlain)
+                    .help("Open this verse")
+                }
+            }
+        } header: {
+            HStack {
+                Text("Verses")
+                Spacer()
+                Menu {
+                    Button("All texts") { searchAllTexts = true }
+                    Button(textInfo(text).name) { searchAllTexts = false }
+                } label: {
+                    Text(searchAllTexts ? "All texts" : textInfo(text).short)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("Verse search scope")
+            }
+        } footer: {
+            if completedVerseSearch == verseRequest, verseHitCount > verseHits.count || verseSearchTruncated {
+                Text("Showing the first \(verseHits.count) matches. Add words to narrow your search.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var compactHeader: some View {
         VStack(spacing: 12) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Book or reference", text: $query)
+                TextField("Reference, words or Strong’s", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .onSubmit(submit)
                     .autocorrectionDisabled()
-                    .accessibilityLabel("Search books and references in every text")
+                    .accessibilityLabel("Search books, references and verse text")
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     .submitLabel(.go)
@@ -415,7 +539,9 @@ struct PassagePicker: View {
     }
 
     func submit() {
-        if let p = resolved { pick(p) } else if let first = bookMatches.first { choose(first) }
+        if let p = resolved { pick(p) }
+        else if let first = bookMatches.first { choose(first) }
+        else if completedVerseSearch == verseRequest, let hit = verseHits.first { pick(passage(for: hit)) }
     }
 
     func choose(_ match: CatalogBook) {
