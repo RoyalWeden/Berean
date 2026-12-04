@@ -43,6 +43,7 @@ struct BereanMacApp: App {
                 }
         }
         .windowResizability(.contentMinSize)
+        .windowBackgroundDragBehavior(.enabled)
         Window("Messages", id: "chat") {
             ChatView().environment(app).defaultAppStorage(UserLibrary.defaults).preferredColorScheme(app.colorScheme)
                 .focusedSceneValue(\.bereanStudyWindow, false)
@@ -56,6 +57,7 @@ struct BereanMacApp: App {
                 .frame(minWidth: 480, minHeight: 320)
         }
         .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
         .defaultSize(width: 1000, height: 700)
         .commandsRemoved()
         Settings {

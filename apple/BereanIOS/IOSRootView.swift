@@ -83,6 +83,10 @@ struct IOSRootView: View {
         @Bindable var app = app
         NavigationStack {
             content
+                .transaction(value: app.activeTab?.id) { transaction in
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
                 .overlay(alignment: .top) { CrashReportBanner() }
                 .sheet(isPresented: Binding(get: { app.gettingStartedShown }, set: { app.gettingStartedShown = $0 })) {
                     GettingStartedChecklist().environment(app)
@@ -214,7 +218,7 @@ struct IOSRootView: View {
 
     private func goBackFromEdge() {
         guard app.canGoBack, !keyboardUp else { return }
-        withAnimation(.snappy) { app.goBack() }
+        app.goBack()
         if UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
@@ -236,7 +240,7 @@ struct IOSRootView: View {
     }
 
     private var readerDockClearance: CGFloat {
-        guard !keyboardUp, !app.readerChromeHidden else { return 0 }
+        guard !keyboardUp else { return 0 }
         let noticeClearance = visibleArchiveUndo == nil ? 0 : max(44, archiveNoticeHeight)
         return ReaderFloatingControls.readerDockHeight + noticeClearance
     }
@@ -292,27 +296,22 @@ struct IOSRootView: View {
             DragGesture(minimumDistance: 24).onEnded { value in
                 let dx = value.translation.width, dy = value.translation.height
                 guard abs(dx) > 60, abs(dx) > abs(dy) * 1.5 else { return }
-                if withAnimation(.snappy, { app.stepTab(dx < 0 ? 1 : -1) }),
+                if app.stepTab(dx < 0 ? 1 : -1),
                    UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
             }
         )
-        .offset(y: app.readerChromeHidden ? 110 : 0)
-        .opacity(app.readerChromeHidden ? 0 : 1)
-        .allowsHitTesting(!app.readerChromeHidden)
-        .accessibilityHidden(app.readerChromeHidden)
+        // Reader gestures never move this dock or change its clearance.
+        // Keyboard presentation is handled by the owning root overlay.
         .frame(maxWidth: .infinity, alignment: sideBySideReaderControls ? .trailing : .center)
     }
 
     private func bottomItem(symbol: String, prominent: Bool = false, badge: Int? = nil) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 17, weight: .semibold))
-            .frame(width: 46, height: 30)
-            .foregroundStyle(prominent ? Color.white : Color.primary)
-            .background {
-                if prominent { Capsule().fill(Color.accentColor) }
-            }
+            .font(.system(size: 19, weight: .medium))
+            .frame(width: 54, height: 40)
+            .foregroundStyle(prominent ? Color.accentColor : Color.primary)
             .overlay(alignment: .topTrailing) {
                 if let badge, badge > 0 {
                     Text(badge > 99 ? "99+" : String(badge))

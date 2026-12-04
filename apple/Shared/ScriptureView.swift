@@ -1831,7 +1831,7 @@ struct ScriptureView: View {
         #if os(iOS)
         #else
         let hasText = st.compareMode || (loadedChapter == chapterKey(st) && !verses.isEmpty)
-        ToolbarItemGroup {
+        ToolbarItemGroup(placement: .primaryAction) {
             Button("Scripture Display", systemImage: "textformat.size") {
                 displayOptionsShown.toggle()
             }
@@ -1854,7 +1854,7 @@ struct ScriptureView: View {
             }
         }
         if #available(macOS 26.0, *) { ToolbarSpacer(.fixed) }
-        ToolbarItemGroup {
+        ToolbarItemGroup(placement: .primaryAction) {
             Toggle(isOn: Binding(get: { st.compareMode }, set: { app.setReaderCompareMode($0, in: tabId) })) { Label("Compare", systemImage: "rectangle.split.2x1") }
                 .clickableCursor()
                 .help("Compare texts side by side (⌥⌘C)")
@@ -1869,7 +1869,7 @@ struct ScriptureView: View {
                 .help("Study panel: notes, lexicon, cross references (⌥⌘I)")
         }
         if #available(macOS 26.0, *) { ToolbarSpacer(.fixed) }
-        ToolbarItem {
+        ToolbarItem(placement: .primaryAction) {
             Menu {
                 Button("Tag Chapter", systemImage: "tag") {
                     let target = ChapterTagTarget(st)
@@ -3137,8 +3137,8 @@ enum ReaderFloatingControls {
     static let surfaceHorizontalPadding: CGFloat = 5
     static let actionWidth: CGFloat = 44
     static let actionHeight: CGFloat = 44
-    // Keep red-letter text and dark-appearance glyphs legible around the controls without losing the glass rim.
-    static let dockBackingOpacity = 0.94
+    // Match the top controls’ regular glass, with a quiet backing for red-letter readability.
+    static let dockBackingOpacity = 0.18
     static let dockButtonHeight: CGFloat = 44
     static let dockSurfacePadding: CGFloat = 3
     static let dockOuterPadding: CGFloat = 4

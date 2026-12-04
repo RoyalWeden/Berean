@@ -54,6 +54,10 @@ struct MacRootView: View {
 
                 }
         }
+        .transaction(value: app.activeTab?.id) { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
         .toolbarBackground(scriptureToolbarBackground, for: .windowToolbar)
         .background { NativeDividerCursorRegions() }
         // Both scrims switch immediately from the same visibility state. A fade

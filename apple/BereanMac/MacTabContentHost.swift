@@ -21,7 +21,7 @@ struct MacTabContentHost: View {
                     .navigationSubtitleCompat(st.compareMode ? "Compare" : textInfo(st.translation).name)
                     .toolbar {
                         if isActiveBibleTab {
-                            ToolbarItem {
+                            ToolbarItem(placement: .primaryAction) {
                                 Menu {
                                     Picker("Layout", selection: Binding(get: { layout }, set: { v in
                                         guard isActiveBibleTab else { return }

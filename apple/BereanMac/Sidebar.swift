@@ -12,6 +12,7 @@ struct BereanSidebar: View {
     let browseArchive: () -> Void
     @State private var undoArchiveID: String?
     @State private var dragging: String?
+    @State private var tabRowsHeight: CGFloat = 0
     @State private var renaming: WorkspaceItem?
     @State private var deleting: WorkspaceItem?
     @State private var savingSnapshot = false
@@ -60,7 +61,18 @@ struct BereanSidebar: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabRowsHeight = $0 }
+                    .frame(minHeight: geo.size.height, alignment: .top)
+                    .overlay(alignment: .bottom) {
+                        // A background under the hosting scroll view can lose its mouseDown.
+                        // Give only genuinely empty space a direct native drag target.
+                        if tabRowsHeight > 0, geo.size.height > tabRowsHeight {
+                            WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) })
+                                .frame(height: geo.size.height - tabRowsHeight)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     // Empty sidebar space (between and below rows) moves the window; rows and buttons take their own clicks.
                     .background(WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) }).clickableCursor(false))
                     .animation(.snappy(duration: 0.18), value: app.orderedTabs.map(\.id))

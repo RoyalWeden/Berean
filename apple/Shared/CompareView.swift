@@ -1341,7 +1341,7 @@ struct CompareView: View {
         #if os(macOS)
         .toolbar {
             if ownsMacToolbar(passage) {
-                ToolbarItem { manageTranslations(st, cols) }
+                ToolbarItem(placement: .primaryAction) { manageTranslations(st, cols) }
             }
         }
         .focusable()
