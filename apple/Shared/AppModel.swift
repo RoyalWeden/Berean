@@ -1140,7 +1140,7 @@ final class AppModel {
                 if candidate.state[CompareVerseSelectionBookmark.field] == bookmark,
                    Self.selectionLocation(before) != Self.selectionLocation(candidate)
                     || (candidate.state["nativeSelectedVerses"] ?? .null) != (before.state["nativeSelectedVerses"] ?? .null) {
-                    sessions[sessionIndex].tabs[sp]![idx].state.remove(CompareVerseSelectionBookmark.field)
+                    sessions[sessionIndex].tabs[sp]![idx].state.remove(JSString(CompareVerseSelectionBookmark.field))
                 }
             }
             let after = sessions[sessionIndex].tabs[sp]![idx]
@@ -1822,7 +1822,7 @@ final class AppModel {
     }
 
     private static func clearSavedCompareSelection(in state: inout JSObject) {
-        state.remove(CompareVerseSelectionBookmark.field)
+        state.remove(JSString(CompareVerseSelectionBookmark.field))
         if state["nativeSelectedVerses"]?["compareColumn"] != nil {
             state.remove("nativeSelectedVerses")
         }

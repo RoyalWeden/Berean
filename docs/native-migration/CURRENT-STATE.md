@@ -5,7 +5,6 @@
 **Current implementation checkpoint:** nativeCompareSelection is a separate device-local field, preserving the primary reader and legacy picker payload. Strict bookmarks now retain mapped chapter, Shift anchor and explicit empty selection. Nine package tests PASS. CompareView integration, pin/reorder metadata remapping and AppModel explicit-arrival invalidation are implemented but app compilation and actual warm/cold UI acceptance are pending. Last verified owner builds remain793. [Selection decisions, evidence and remaining gates](COMPARE-SELECTION-PERSISTENCE-2026-12-03.md); [prior verified Presenter/lexicon evidence](PRESENTER-COVERAGE-2026-12-03.md). Keep these two checkpoints reconciled, including failures; no production data, sync schema, signing or physical installation changes.
 
 
-**Local selection groundwork:** core1ecc2bdf adds a strict version1/version2 Compare selection bookmark (column origin vs mapped selected chapter). Five pure standalone test groups PASS; normal SwiftPM execution is blocked by host restrictions, and app integration/full builds/UI acceptance are NOT done. Manual Compare taps remain memory-only and old picker metadata can still return cold. [Exact source findings, verification scope and integration packet](COMPARE-SELECTION-PERSISTENCE-2026-12-03.md). Owner apps stay on verified793; do not promote this groundwork as an app fix.
 
 ## Historical November 30 checkpoint (superseded by December3 above)
 

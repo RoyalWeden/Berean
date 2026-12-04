@@ -3268,7 +3268,7 @@ struct CompareView: View {
             reader.endVerse = nil
             tab.state = reader.merged(into: tab.state)
             tab.state.remove("nativeSelectedVerses")
-            tab.state.remove(CompareVerseSelectionBookmark.field)
+            tab.state.remove(JSString(CompareVerseSelectionBookmark.field))
             tab.state.remove("endChapter")
         }
         acknowledgeLocalSelectionWrite()
@@ -3568,8 +3568,6 @@ struct CompareView: View {
                     compareSelection.restore(saved.selection, scope: target.scope, ordered: available.map(\.verseNum))
                     restoredSelection = true
                 }
-            } else if saved.target == nil {
-                restoredSelection = true
             }
         }
         if !restoredSelection { seedComparisonSelection(arrival, columns: cols) }
@@ -3683,7 +3681,10 @@ struct CompareView: View {
         guard let jump = pickedColumnJump, app.activeTab?.id == tabId, state.compareMode,
               loadedPassage == passageKey(state, columns),
               app.findTab(tabId)?.state["nativeSelectedVerses"] == jump.selection,
+              let identity = CompareVerseSelectionBookmark(value: jump.selection)?.column.id,
+              columns.filter({ CompareViewports.columnID(in: $0.record) == identity }).count == 1,
               columns.contains(where: { $0.id == jump.target.column && $0.historyKey == jump.target.destination
+                  && CompareViewports.columnID(in: $0.record) == identity
                   && ChapterEdition(book: $0.book, chapter: $0.chapter, text: $0.text) == jump.target.edition }) else { return nil }
         return jump
     }
@@ -3907,14 +3908,24 @@ struct CompareView: View {
                let index = cols.firstIndex(where: { $0.id == pickedReference.columnID }),
                let column = CompareColumn(id: index, record: records[index], anchor: BibleState(tab.state)) {
                 tab.state["nativeSelectedVerses"] = pickedReference.selection(for: column)
-                tab.state.remove(CompareVerseSelectionBookmark.field)
-            } else if let value = tab.state[CompareVerseSelectionBookmark.field],
-                      let saved = CompareVerseSelectionBookmark(value: value),
-                      let column = records.enumerated().compactMap({ CompareColumn(id: $0.offset, record: $0.element, anchor: BibleState(tab.state)) })
-                        .first(where: { $0.selectionBookmarkColumn == saved.column }),
-                      let remapped = CompareVerseSelectionBookmark(column: saved.column, pinned: column.isPinned,
-                        selectedChapter: saved.selectedChapter, focus: saved.focus, anchor: saved.anchor, verses: saved.verses) {
-                tab.state[CompareVerseSelectionBookmark.field] = remapped.value
+                tab.state.remove(JSString(CompareVerseSelectionBookmark.field))
+            } else {
+                let current = records.enumerated().compactMap {
+                    CompareColumn(id: $0.offset, record: $0.element, anchor: BibleState(tab.state))
+                }
+                // Pin/reorder keeps the same identity and origin. Retarget/removal
+                // ends that selection; Back owns its prior saved bookmark.
+                for field in [CompareVerseSelectionBookmark.field, "nativeSelectedVerses"] {
+                    guard let value = tab.state[field], value["compareColumn"] != nil else { continue }
+                    if let saved = CompareVerseSelectionBookmark(value: value),
+                       let column = current.first(where: { $0.selectionBookmarkColumn == saved.column }),
+                       let remapped = CompareVerseSelectionBookmark(column: saved.column, pinned: column.isPinned,
+                           selectedChapter: saved.selectedChapter, focus: saved.focus, anchor: saved.anchor, verses: saved.verses) {
+                        tab.state[field] = remapped.value
+                    } else {
+                        tab.state.remove(JSString(field))
+                    }
+                }
             }
         }
         // update records the outgoing history entry from the old selection.
