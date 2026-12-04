@@ -93,7 +93,7 @@ struct ChapterEdition: Hashable {
     }
 }
 
-private struct ChapterEditionAvailability {
+struct ChapterEditionAvailability {
     struct Books: Hashable {
         let kjva: String
         let lxx: String
@@ -716,7 +716,12 @@ struct ScriptureView: View {
     private var chapterTags: [TagLite] { presentation?.chapterTags ?? [] }
     @State private var tagging: (ranges: [TagRange], label: String, kind: String)?
 
-    @State private var editionAvailability: ChapterEditionAvailability?
+    @State private var loadedEditionAvailability: ChapterEditionAvailability?
+    private var editionAvailability: ChapterEditionAvailability? {
+        guard let books = editionAvailabilityBooks(state) else { return nil }
+        if loadedEditionAvailability?.books == books { return loadedEditionAvailability }
+        return app.readerEditionAvailability[books]
+    }
     @State private var positionReader = ScripturePositionReader()
     #if os(macOS)
     @State private var strongsTooltips: [String: String] = [:]
@@ -883,7 +888,13 @@ struct ScriptureView: View {
             async let lxx = app.bible.chapterNumbers(books.lxx, textId: "lxx")
             let availability = await ChapterEditionAvailability(books: books, kjva: Set(kjva), lxx: Set(lxx))
             guard !Task.isCancelled, editionAvailabilityBooks(state) == books else { return }
-            editionAvailability = availability
+            // Keep warm tab chrome synchronous instead of querying after every mount.
+            if app.readerEditionAvailability.count >= 128,
+               let old = app.readerEditionAvailability.keys.first(where: { $0 != books }) {
+                app.readerEditionAvailability.removeValue(forKey: old)
+            }
+            app.readerEditionAvailability[books] = availability
+            loadedEditionAvailability = availability
         }
         .sheet(isPresented: Binding(get: { tagging != nil }, set: { if !$0 { tagging = nil } })) {
             if let t = tagging { TagPickerView(ranges: t.ranges, label: t.label, kind: t.kind) }

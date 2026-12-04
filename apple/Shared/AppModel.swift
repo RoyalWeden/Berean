@@ -1742,6 +1742,7 @@ final class AppModel {
     var readerChapterRevision = 0
     @ObservationIgnored var readerPresentations: [ChapterEdition: ScriptureChapterPresentation] = [:]
     @ObservationIgnored var readerChapterCache: [ChapterEdition: PreparedReaderChapter] = [:]
+    @ObservationIgnored var readerEditionAvailability: [ChapterEditionAvailability.Books: ChapterEditionAvailability] = [:]
     @ObservationIgnored var readerChapterOrder: [ChapterEdition] = []
     @ObservationIgnored var readerChapterLoads: [ChapterEdition: Task<PreparedReaderChapter, Never>] = [:]
     @ObservationIgnored var scriptureReadingPositions: [String: [String: ScriptureReadingPosition]] = [:]
