@@ -525,7 +525,12 @@ private struct PresenterScriptureViewport<Content: View>: View {
             reportingTask = nil
             onCoverage(nil)
         }
-        .overlay(alignment: .top) { chapterCapsule }
+        .overlay(alignment: .top) {
+            chapterCapsule
+                .frame(maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea(.container, edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 
     private var chapterCapsule: some View {
@@ -543,7 +548,6 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .scaleEffect(isAtChapterOpening ? 1.12 : 1, anchor: .top)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isAtChapterOpening)
         .padding(.horizontal, 100).padding(.top, 4)
-        .allowsHitTesting(false)
         .accessibilityAddTraits(.isHeader)
     }
 
