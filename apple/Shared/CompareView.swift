@@ -3970,14 +3970,16 @@ struct CompareView: View {
         guard previous.count == current.count,
               previous.contains(where: { old in current.contains { $0.selectionBookmarkColumn == old.selectionBookmarkColumn
                   && $0.isPinned != old.isPinned } }),
-              app.pendingCompareJump(for: tabId) == nil,
-              app.scriptureJumpRequest?.tabID != tabId else { return }
+              app.pendingCompareJump(for: tabId) == nil else { return }
+        if let jump = app.scriptureJumpRequest, jump.tabID == tabId, jump.chapter == ChapterEdition(state),
+           jump.revision != app.resolvedSharedCompareJumpRevision { return }
         var anchors: [CompareBookmarkColumn: CompareBookmarkAnchor] = [:]
         for column in current {
             guard let identity = column.bookmarkColumn, let origin = column.selectionBookmarkColumn,
                   let old = previous.first(where: { $0.selectionBookmarkColumn == origin }), available.contains(old.id),
                   let verse = arrival.verses[column.id],
-                  selectionRows(in: old, chapter: column.chapter).contains(where: { $0.verseNum == verse }),
+                  independentRows[old.id]?.contains(where: { $0.bookId == column.book
+                      && $0.chapter == column.chapter && $0.verseNum == verse }) == true,
                   let semantic = CompareBookmarkAnchor(verse: verse) else { return }
             anchors[identity] = arrival.independent[column.id].flatMap { $0.verse == verse ? $0 : nil } ?? semantic
         }
