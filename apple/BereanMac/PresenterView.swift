@@ -366,8 +366,9 @@ struct PresenterView: View {
 
     private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse]) -> some View {
         let highlights: Set<Int> = mirrorsSelection ? (paused ? frozenSelection : selected) : []
+        let renderedSource = loadedSource
         return PresenterScriptureViewport(follow: scriptureFollow, isPaused: paused, isVisible: !outputHidden,
-            onCoverage: { publishCoverage($0, source: loadedSource) }) {
+            onCoverage: { publishCoverage($0, source: renderedSource) }) {
             VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(verses, id: \.id) { verse in
                     HStack(alignment: .firstTextBaseline, spacing: 12 * scale) {
@@ -411,7 +412,7 @@ struct PresenterView: View {
         default: return
         }
         guard app.presenterOpen else { return }
-        if let range, !outputHidden {
+        if let range, !outputHidden, !loading, source == loadedSource {
             let coverage = AppModel.PresenterCoverage(tabId: target.0, edition: target.1,
                 columnID: target.2, columnIdentity: target.3, range: range, paused: paused)
             if app.presenterCoverage != coverage { app.presenterCoverage = coverage }
