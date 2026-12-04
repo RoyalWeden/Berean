@@ -2799,6 +2799,9 @@ struct CompareView: View {
                 if showVerseNumbers { independentVerseButton(row, column: column, selected: selected) }
                 comparisonVerseBody(row, column: column, state: state)
             }
+            .anchorPreference(key: CompareSelectionBounds.self, value: .bounds) { anchor in
+                [CompareSelectionCell(column: column.id, book: row.bookId, chapter: row.chapter, verse: row.verseNum): [anchor]]
+            }
         }
     }
 
@@ -2899,9 +2902,6 @@ struct CompareView: View {
         #if os(macOS)
         .modifier(columnDragBehavior(column, dimsSource: dimsDragSource))
         #endif
-        .anchorPreference(key: CompareSelectionBounds.self, value: .bounds) { anchor in
-            [CompareSelectionCell(column: column.id, book: row.bookId, chapter: row.chapter, verse: row.verseNum): [anchor]]
-        }
         .background {
             if let reveal = currentSelectionReveal, reveal.target.column == column.id,
                reveal.target.edition.book == row.bookId, reveal.target.edition.chapter == row.chapter,
@@ -2990,6 +2990,9 @@ struct CompareView: View {
                     independentVerseButton(row, column: column, selected: selectionNumbers(in: column, chapter: row.chapter).contains(row.verseNum))
                 }
                 comparisonVerseBody(row, column: column, state: state, showsControls: showsControls, dimsDragSource: dimsDragSource)
+            }
+            .anchorPreference(key: CompareSelectionBounds.self, value: .bounds) { anchor in
+                [CompareSelectionCell(column: column.id, book: row.bookId, chapter: row.chapter, verse: row.verseNum): [anchor]]
             }
             #endif
         } else {
