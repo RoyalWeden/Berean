@@ -1106,9 +1106,13 @@ struct ChapterTextView: NSViewRepresentable {
             if scroll.isAtChapterOpening { return .opening }
             let clip = scroll.contentView
             if ChapterTextView.isAtChapterEnd(clip) { return .end }
-            guard let anchor = readingAnchor(at: clip.bounds.minY, in: view),
+            // Follow a point inside the study viewport, leaving the audience outline
+            // near its center instead of pinning every visible range to its top edge.
+            let readableHeight = max(0, clip.bounds.height - view.visibleTitleBarClearance - parent.actionClearance)
+            let sampleY = clip.bounds.minY + readableHeight * 0.3
+            guard let anchor = readingAnchor(at: sampleY, in: view),
                   let range = verseRanges[anchor.verse] else { return .opening }
-            let readableTop = view.convert(clip.bounds.origin, from: clip).y + view.visibleTitleBarClearance
+            let readableTop = view.convert(NSPoint(x: clip.bounds.minX, y: sampleY), from: clip).y + view.visibleTitleBarClearance
             guard let first = view.firstVerseLineTop(in: range),
                   let last = view.lastVerseLineBottom(in: range), last > first else {
                 return .verse(anchor.verse, fraction: 0)

@@ -167,32 +167,14 @@ struct PresenterView: View {
             }
         }
         .overlay(alignment: .top) {
-            Color.clear
-                .frame(height: 34)
-                .contentShape(.rect)
-                .gesture(WindowDragGesture())
+            WindowDragArea()
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
                 .padding(.leading, 80)
                 .padding(.trailing, 8)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea(edges: .top)
                 .accessibilityHidden(true)
-        }
-        .overlay(alignment: .top) {
-            if !outputHidden, case .scripture(let edition, _) = snapshot {
-                HStack(spacing: 8) {
-                    Text(Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text))
-                        .lineLimit(1).truncationMode(.middle)
-                    if edition.text == "lxx" {
-                        Text("LXX").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .font(.callout.weight(.medium))
-                .padding(.horizontal, 16).padding(.vertical, 9)
-                .glassEffectCompat()
-                .padding(.horizontal, 100).padding(.top, 8)
-                .allowsHitTesting(false)
-                .accessibilityAddTraits(.isHeader)
-            }
         }
         .overlay(alignment: .bottomTrailing) {
             presenterControls.padding(16)
@@ -367,7 +349,7 @@ struct PresenterView: View {
     private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse]) -> some View {
         let highlights: Set<Int> = mirrorsSelection ? (paused ? frozenSelection : selected) : []
         let renderedSource = loadedSource
-        return PresenterScriptureViewport(follow: scriptureFollow, isPaused: paused, isVisible: !outputHidden,
+        return PresenterScriptureViewport(edition: edition, follow: scriptureFollow, isPaused: paused, isVisible: !outputHidden,
             onCoverage: { publishCoverage($0, source: renderedSource) }) {
             VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(verses, id: \.id) { verse in
@@ -489,6 +471,8 @@ private struct PresenterVerseFrames: PreferenceKey {
 }
 
 private struct PresenterScriptureViewport<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let edition: ChapterEdition
     let follow: AppModel.PresenterAnchor.Position?
     let isPaused: Bool
     let isVisible: Bool
@@ -497,6 +481,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
     @State private var position = ScrollPosition(edge: .top)
     @State private var frames: [Int: CGRect] = [:]
     @State private var viewport = CGRect.zero
+    @State private var isAtChapterOpening = false
     @State private var pendingCoverage: PresenterVisibleRange?
     @State private var reportingTask: Task<Void, Never>?
     @State private var lastCommand: ScrollCommand?
@@ -524,6 +509,11 @@ private struct PresenterScriptureViewport<Content: View>: View {
             viewport = next
             scheduleCoverage()
         }
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top <= 1
+        } action: { _, atOpening in
+            isAtChapterOpening = atOpening
+        }
         .onChange(of: isPaused) { _, _ in scheduleCoverage() }
         .onChange(of: isVisible) { _, visible in
             reportingTask?.cancel()
@@ -535,6 +525,26 @@ private struct PresenterScriptureViewport<Content: View>: View {
             reportingTask = nil
             onCoverage(nil)
         }
+        .overlay(alignment: .top) { chapterCapsule }
+    }
+
+    private var chapterCapsule: some View {
+        HStack(spacing: 8) {
+            Text(Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text))
+                .lineLimit(1).truncationMode(.middle)
+            if edition.text == "lxx" {
+                Text("LXX").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout.weight(.medium))
+        .padding(.horizontal, 16).padding(.vertical, 9)
+        .glassEffectCompat()
+        // Scale the overlay only so the viewport and verse measurements stay fixed.
+        .scaleEffect(isAtChapterOpening ? 1.12 : 1, anchor: .top)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isAtChapterOpening)
+        .padding(.horizontal, 100).padding(.top, 4)
+        .allowsHitTesting(false)
+        .accessibilityAddTraits(.isHeader)
     }
 
     private func scheduleCoverage() {
