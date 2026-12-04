@@ -3544,7 +3544,7 @@ struct CompareView: View {
         eligibleComparisonEditions = Set(eligible)
         applyColumnViewportArrival(for: passage, source: arrival, columns: cols)
         loadedPassage = passage
-        restoreComparisonSelection(arrival, columns: cols, passage: passage)
+        restoreComparisonSelection(arrival, columns: columns, passage: passage)
     }
 
     private func restoreComparisonSelection(_ arrival: BibleState, columns cols: [CompareColumn], passage: String) {
@@ -3564,7 +3564,13 @@ struct CompareView: View {
                    && $0.text == target.edition.text && $0.book == target.edition.book }) {
                 let available = selectionRows(in: column, chapter: target.edition.chapter)
                 selectedPassage = target
-                if saved.selection.verses.isSubset(of: Set(available.map(\.verseNum))) {
+                let durableMatchesTarget = saved.manualSavedSelection.map { value in
+                    guard let (bookmark, actual, _) = savedColumnSelection(value, columns: cols) else { return false }
+                    return actual.id == target.column && bookmark.selectedChapter == target.edition.chapter
+                        && bookmark.verses == saved.selection.verses && bookmark.focus == saved.selection.focus
+                        && bookmark.anchor == saved.selection.anchor
+                } ?? true
+                if durableMatchesTarget, saved.selection.verses.isSubset(of: Set(available.map(\.verseNum))) {
                     compareSelection.restore(saved.selection, scope: target.scope, ordered: available.map(\.verseNum))
                     restoredSelection = true
                 }
