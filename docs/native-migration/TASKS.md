@@ -1,5 +1,8 @@
 # Berean Native Migration — Living Task Backlog
 
+December4: final3bee implements picker verse-text/phrase/Strong’s search, prepared-title-safe/stale-result guards, fixed larger regular-glass phone controls, native background/Presenter drag surfaces, opening caption expansion, centered audience follow, trailing Compare toolbar and cached warm edition controls. All3ownerbuilds/signatures and scoped actual Mac/phone checks PASS; data/hashes unchanged. Physical motion/cross-monitor/full timing matrix remains open. [Precise acceptance and recovery evidence](PICKER-CHROME-2026-12-04.md).
+
+
 December3: manual Compare persistence and same-origin pin→independent cold viewport implemented/verified. See COMPARE-SELECTION-PERSISTENCE-2026-12-03.md. Wider mapped/duplicate/Shift/Back matrix CC23 and physical reading motion CC24 remain ready; CC22 Presenter coverage retained. HANDOFF/CURRENT exact source and artifacts govern; do not reimplement the old stale-picker bug from historical tasks.
 
 December3 later: local793 delivers measured Presenter source/Compare outlines, full-row grouped Compare selection and repaired Lexicon wrapping. All3ownerbuilds/signatures and scoped actual Mac/phone checks pass; new source remains unpublished because approval service could not review a network action. [Exact evidence and remaining matrix](PRESENTER-COVERAGE-2026-12-03.md). HANDOFF/CURRENT are authoritative;7dfhostedbothjobsSUCCESS covers only7df.

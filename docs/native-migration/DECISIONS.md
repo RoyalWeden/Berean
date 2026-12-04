@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December4: keep the iPhone reader dock mounted/fixed with constant scroll clearance; enlarge symbols within44pt targets instead of animating layout at chapter ends. Use the same regular glass as top controls with quiet backing and ReduceTransparency fallback. Picker search is an in-picker destination choice, not an implicit new tab: validate full query/settings lease and actual prepared verse identity before committing, including folded LXX titles. Native window dragging must use public native surfaces; caption expansion is overlay-only and never moves verse layout. Root tab identity changes suppress inherited navigation animations; cached read-only availability restores warm controls synchronously. Physical timing and multi-display acceptance still require evidence.
+
 December3: Compare manual selection has its own device-local field, separate from primary Reader and legacy picker metadata. Explicit empty is intentional state, never a fake verse0 or absent record. Selection saves create no navigation visit or scroll command. Stable UUID plus effective passage scopes remapping; explicit retarget retires current intent while Back owns the previous visit. Preserve legacy normal-reader behavior. [Format and acceptance](COMPARE-SELECTION-PERSISTENCE-2026-12-03.md).
 
 > Do not invent approval. **PROPOSED** is not **ACCEPTED**. Audit 15 IDs remain open until explicitly resolved.

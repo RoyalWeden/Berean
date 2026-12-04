@@ -1,5 +1,8 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December4: final3bee implements picker verse-text/phrase/Strong’s search, prepared-title-safe/stale-result guards, fixed larger regular-glass phone controls, native background/Presenter drag surfaces, opening caption expansion, centered audience follow, trailing Compare toolbar and cached warm edition controls. All3ownerbuilds/signatures and scoped actual Mac/phone checks PASS; data/hashes unchanged. Physical motion/cross-monitor/full timing matrix remains open. [Precise acceptance and recovery evidence](PICKER-CHROME-2026-12-04.md).
+
+
 December3 continued: **manual Compare retention implemented at74b069c5**, separate local bookmark preserves primary reader/legacy picker and supports mapped chapters, Shift anchor and explicit empty intent. Repeated picker overrides manual data; pin/reorder metadata remaps by stable identity.494tests/120suites, native reader/background/pull/coverage harnesses and all3ownerbuilds/signatures PASS. Actual Mac/phone warm+cold range/empty selection accepted; Mac pin/cold and repeated picker accepted. Pin→independent cold viewport fixed by e20/e1; final e1all3builds/signatures and actual Mac cold top10 in both panes PASS. Final e1 phone pin→cold top71 in both panes also PASS. Published code/checkpoint4328016e draftPR24 exact47282515340 running;74b auto-cancelled when superseded. Documentation successors need their own CI. [Precise evidence and remaining gates](COMPARE-SELECTION-PERSISTENCE-2026-12-03.md).
 
 
