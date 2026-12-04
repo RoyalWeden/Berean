@@ -3132,11 +3132,13 @@ enum ReaderFloatingControls {
     static let surfaceHorizontalPadding: CGFloat = 8
     static let actionWidth: CGFloat = 38
     static let actionHeight: CGFloat = 32
+    static let actionSymbolSize: CGFloat = 15
     #else
     static let actionSpacing: CGFloat = 2
     static let surfaceHorizontalPadding: CGFloat = 5
     static let actionWidth: CGFloat = 44
     static let actionHeight: CGFloat = 44
+    static let actionSymbolSize: CGFloat = 18
     // Match the top controls’ regular glass, with a quiet backing for red-letter readability.
     static let dockBackingOpacity = 0.18
     static let dockButtonHeight: CGFloat = 44
@@ -3246,7 +3248,7 @@ struct VerseActionControlAppearance: ViewModifier {
             .labelStyle(.iconOnly)
             .symbolRenderingMode(.monochrome)
             .foregroundStyle(.primary)
-            .font(.system(size: 15, weight: .medium))
+            .font(.system(size: ReaderFloatingControls.actionSymbolSize, weight: .medium))
             .frame(width: width, height: ReaderFloatingControls.actionHeight)
             .contentShape(.rect)
             #if os(macOS)
