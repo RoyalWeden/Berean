@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December3: manual Compare persistence and same-origin pin→independent cold viewport implemented/verified. See COMPARE-SELECTION-PERSISTENCE-2026-12-03.md. Wider mapped/duplicate/Shift/Back matrix CC23 and physical reading motion CC24 remain ready; CC22 Presenter coverage retained. HANDOFF/CURRENT exact source and artifacts govern; do not reimplement the old stale-picker bug from historical tasks.
+
 December3 later: local793 delivers measured Presenter source/Compare outlines, full-row grouped Compare selection and repaired Lexicon wrapping. All3ownerbuilds/signatures and scoped actual Mac/phone checks pass; new source remains unpublished because approval service could not review a network action. [Exact evidence and remaining matrix](PRESENTER-COVERAGE-2026-12-03.md). HANDOFF/CURRENT are authoritative;7dfhostedbothjobsSUCCESS covers only7df.
 
 December3: reachable iPhone reader controls, selection clearance stabilization, actual-tag Strong’s buttons, Presenter scroll deduplication/compact controls/floating label, constrained lexicon definitions and compact Search text catalog implemented. [Exact tested boundaries, build evidence and remaining tasks](READING-UX-2026-12-03.md); HANDOFF/CURRENT govern readiness. Audience outline, physical gestures, normal phone selection and final cosmetic checks remain open.

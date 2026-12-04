@@ -1,5 +1,8 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December3 continued: **manual Compare retention implemented at74b069c5**, separate local bookmark preserves primary reader/legacy picker and supports mapped chapters, Shift anchor and explicit empty intent. Repeated picker overrides manual data; pin/reorder metadata remaps by stable identity.494tests/120suites, native reader/background/pull/coverage harnesses and all3ownerbuilds/signatures PASS. Actual Mac/phone warm+cold range/empty selection accepted; Mac pin/cold and repeated picker accepted. Pin→independent cold viewport fixed by e20/e1; final e1all3builds/signatures and actual Mac cold top10 in both panes PASS. Published74b draftPR24 exact47281090428 running; final successor needs its own CI. [Precise evidence and remaining gates](COMPARE-SELECTION-PERSISTENCE-2026-12-03.md).
+
+
 November28: implemented independent per-tab page history, MRU close, fresh reader destinations, local lexicon Back/Verses and hover/wrapping, compact Messages, unique two-column book sections, Compare column-owned navigation, focused CmdP rich-note printing and live Presenter viewport follow/drag. Sources ef1248e8,5bc56213,245dbf68,cd958f3d,204dcb2e. Full shared443/106 PASS; real new-source UI remains unverified due unavailable native windows. See focused reports and HANDOFF for build/publication boundaries.
 
 
