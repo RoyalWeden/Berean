@@ -1826,6 +1826,9 @@ final class AppModel {
         }
     }
 
+    @ObservationIgnored var scriptureSearchResults: [ScriptureSearchRequest: ScriptureSearchResult] = [:]
+    @ObservationIgnored var searchChapterAvailability: [ScriptureSearchChapterValidationInput: Bool] = [:]
+    @ObservationIgnored var lexiconSearchEntries: [LexiconSearchCacheKey: [LexiconEntry]] = [:]
     @ObservationIgnored var searchResultAnchors: [String: [ScriptureSearchScrollContext: String]] = [:]
     @ObservationIgnored var notesSearchOffsets: [String: [NotesHomeView.SearchPosition: CGFloat]] = [:]
     @ObservationIgnored var notesSearchReturnRows: [String: [NotesHomeView.SearchPosition: String]] = [:]

@@ -209,6 +209,11 @@ struct ScriptureSearchRequest: Hashable {
     let tagMembershipReady: Bool
 }
 
+struct ScriptureSearchChapterValidationInput: Hashable {
+    let chapter: ScriptureChapterScope
+    let filters: ScriptureChapterScope.Filters
+}
+
 private struct ScriptureTagSelection: Hashable {
     let ids: [String]
     let all: Bool
@@ -231,7 +236,11 @@ struct ScriptureSearchView: View {
     @Environment(AppModel.self) private var app
     let tabId: String
 
-    @State private var field = ""
+    @State private var editedField: String?
+    private var field: String {
+        get { editedField ?? query }
+        nonmutating set { editedField = newValue }
+    }
     /// Verses of context shown around each result (original Compact / ±1 / ±2 modes); a local display preference.
     @AppStorage("searchResultContext") private var resultContext = 0
     /// Queries that read as a verse reference show that verse's cross references (original search "auto" mode);
@@ -263,19 +272,23 @@ struct ScriptureSearchView: View {
     @State private var highlightCache = SearchHighlightCache()
     @State private var contextChapterCache = ScriptureSearchChapterCache()
     @State private var snippetCache = ScriptureSearchSnippetCache()
-    @State private var result = ScriptureSearchResult(hits: [], truncatedTexts: [])
+    @State private var localResult = ScriptureSearchResult(hits: [], truncatedTexts: [])
+    private var result: ScriptureSearchResult {
+        localCompletedRequest == request ? localResult
+            : app.scriptureSearchResults[request] ?? ScriptureSearchResult(hits: [], truncatedTexts: [])
+    }
     @State private var loading = false
     @State private var showOptions = false
     @State private var showScope = false
     @FocusState private var fieldFocused: Bool
 
-    @State private var completedRequest: ScriptureSearchRequest?
+    @State private var localCompletedRequest: ScriptureSearchRequest?
+    private var completedRequest: ScriptureSearchRequest? {
+        localCompletedRequest == request || app.scriptureSearchResults[request] != nil ? request : nil
+    }
     @State private var chapterValidation: ChapterValidation?
 
-    private struct ChapterValidationInput: Hashable {
-        let chapter: ScriptureChapterScope
-        let filters: ScriptureChapterScope.Filters
-    }
+    private typealias ChapterValidationInput = ScriptureSearchChapterValidationInput
 
     private struct ChapterValidation {
         let input: ChapterValidationInput
@@ -354,6 +367,9 @@ struct ScriptureSearchView: View {
         case .absent: return .ready
         case .malformed: return .unavailable
         case .chapter:
+            if let input = chapterValidationInput, let available = app.searchChapterAvailability[input] {
+                return available ? .ready : .unavailable
+            }
             guard let checked = chapterValidation, checked.input == chapterValidationInput else { return .checking }
             return checked.available ? .ready : .unavailable
         }
@@ -361,8 +377,16 @@ struct ScriptureSearchView: View {
 
     private func checkChapter(_ input: ChapterValidationInput?) async {
         guard let input else { return }
+        if let available = app.searchChapterAvailability[input] {
+            chapterValidation = ChapterValidation(input: input, available: available)
+            return
+        }
         let available = await input.chapter.isAvailable(in: input.filters, bible: app.bible)
         guard !Task.isCancelled, chapterValidationInput == input else { return }
+        if app.searchChapterAvailability.count >= 128, let old = app.searchChapterAvailability.keys.first {
+            app.searchChapterAvailability.removeValue(forKey: old)
+        }
+        app.searchChapterAvailability[input] = available
         chapterValidation = ChapterValidation(input: input, available: available)
     }
 
@@ -423,7 +447,7 @@ struct ScriptureSearchView: View {
             .presentationDetents([.large])
         }
         #endif
-        .onAppear { field = query; if query.isEmpty { fieldFocused = true } }
+        .onAppear { if query.isEmpty { fieldFocused = true } }
         .onChange(of: query) { _, newQuery in field = newQuery }
         .task(id: chapterValidationInput) { [chapterValidationInput] in await checkChapter(chapterValidationInput) }
         .task(id: activeSearchRequest) { [activeSearchRequest] in
@@ -471,7 +495,7 @@ struct ScriptureSearchView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Words, “exact phrase”, or Strong's number", text: $field)
+                TextField("Words, “exact phrase”, or Strong's number", text: Binding(get: { field }, set: { field = $0 }))
                     .textFieldStyle(.plain)
                     .focused($fieldFocused)
                     .onSubmit(submit)
@@ -832,11 +856,16 @@ struct ScriptureSearchView: View {
 
     private func runSearch(_ request: ScriptureSearchRequest) async {
         guard isCurrentSearch(request) else { return }
+        if let cached = app.scriptureSearchResults[request] {
+            localResult = cached
+            localCompletedRequest = request
+            loading = false
+            return
+        }
         let q = request.query
         guard q.utf16.count >= 2 else {
             loading = false
-            result = ScriptureSearchResult(hits: [], truncatedTexts: [])
-            completedRequest = request
+            finishSearch(ScriptureSearchResult(hits: [], truncatedTexts: []), for: request)
             return
         }
         guard request.tagMembershipReady else { return }
@@ -859,8 +888,7 @@ struct ScriptureSearchView: View {
                 targetTexts.contains($0.textId) && (books.isEmpty || books.contains($0.bookId))
                     && (passageFilter?($0.bookId, $0.chapter, $0.verseNum) ?? true)
             }
-            result = ScriptureSearchResult(hits: hits, truncatedTexts: [])
-            completedRequest = request
+            finishSearch(ScriptureSearchResult(hits: hits, truncatedTexts: []), for: request)
             return
         }
         var text = q, m = request.mode
@@ -870,8 +898,22 @@ struct ScriptureSearchView: View {
                                               testament: request.testament == "all" ? nil : request.testament,
                                               replacer: request.replacer, rules: request.rules, bible: app.bible, lexicon: app.lexicon, chapterScope: request.chapter, matching: passageFilter)
         guard isCurrentSearch(request) else { return }
-        result = found
-        completedRequest = request
+        finishSearch(found, for: request)
+    }
+
+    private func finishSearch(_ value: ScriptureSearchResult, for request: ScriptureSearchRequest) {
+        guard isCurrentSearch(request) else { return }
+        localResult = value
+        localCompletedRequest = request
+        guard request.query.utf16.count >= 2, request.tagMembershipReady, value.hits.count <= 40_000 else { return }
+        app.scriptureSearchResults.removeValue(forKey: request)
+        // Bound both key count and retained rows; broad searches must not grow memory indefinitely.
+        while app.scriptureSearchResults.count >= 8
+            || app.scriptureSearchResults.values.reduce(0, { $0 + $1.hits.count }) + value.hits.count > 40_000 {
+            guard let old = app.scriptureSearchResults.keys.first else { break }
+            app.scriptureSearchResults.removeValue(forKey: old)
+        }
+        app.scriptureSearchResults[request] = value
     }
 
     private func isCurrentSearch(_ request: ScriptureSearchRequest) -> Bool {

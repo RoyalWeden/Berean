@@ -4,6 +4,16 @@ import BereanText
 import BereanWorkspace
 import BereanCore
 
+struct LexiconSearchCacheKey: Hashable {
+    let query: String
+    let lang: String
+
+    init(query: String, lang: String) {
+        self.query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.lang = lang
+    }
+}
+
 /// Lexicon search / browse — port of the SearchView in src/components/lexicon/LexiconPanel.tsx. Matches Strong's
 /// number, lemma, transliteration and definitions (`LexiconService.search`), filtered to Hebrew, Greek or both.
 /// Shown in a Lexicon tab that has no entry yet. The live query is cached per tab;
@@ -11,18 +21,16 @@ import BereanCore
 struct LexiconSearchView: View {
     @Environment(AppModel.self) private var app
     let tabId: String
-    @State private var query = ""
-    @State private var lang = "all"
-    struct ScrollContext: Hashable { let query: String; let lang: String }
+    @State private var query: String
+    @State private var lang: String
+    typealias ScrollContext = LexiconSearchCacheKey
     private struct Response {
         let context: ScrollContext
         let entries: [LexiconEntry]
         let generation = UUID()
     }
     @State private var response: Response?
-    @State private var searching = false
     @State private var searchTask: Task<Void, Never>?
-    @State private var restored = false
     @State private var scrollPosition = ScrollPosition(idType: String.self)
     @State private var scrollOffset: CGFloat = 0
     @State private var restoredScrollContext: ScrollContext?
@@ -30,8 +38,25 @@ struct LexiconSearchView: View {
     @State private var restorationCancelled = false
     @FocusState private var focused: Bool
 
-    private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var context: ScrollContext { ScrollContext(query: trimmed, lang: lang) }
+    @MainActor init(tab: BereanWorkspace.Tab, model: AppModel) {
+        tabId = tab.id
+        let initial = model.lexiconSearches[tab.id]
+        let initialQuery = initial?.query ?? tab.state["searchQuery"]?.stringValue?.string ?? ""
+        let initialLanguage = initial?.lang ?? tab.state["searchLang"]?.stringValue?.string ?? "all"
+        _query = State(initialValue: initialQuery)
+        _lang = State(initialValue: initialLanguage)
+
+        let context = ScrollContext(query: initialQuery, lang: initialLanguage)
+        if !context.query.isEmpty, let entries = model.lexiconSearchEntries[context] {
+            _response = State(initialValue: Response(context: context, entries: entries))
+            var position = ScrollPosition(idType: String.self)
+            position.scrollTo(y: Self.savedOffset(for: context, in: tab, model: model))
+            _scrollPosition = State(initialValue: position)
+        }
+    }
+
+    private var trimmed: String { context.query }
+    private var context: ScrollContext { ScrollContext(query: query, lang: lang) }
     private var results: [LexiconEntry] { response?.context == context ? response?.entries ?? [] : [] }
 
     var body: some View {
@@ -39,7 +64,7 @@ struct LexiconSearchView: View {
             VStack(spacing: 10) {
                 field
                     .focused($focused)
-                    .onSubmit { if !searching, let first = results.first { open(first.strongsNum) } }
+                    .onSubmit { if let first = results.first { open(first.strongsNum) } }
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -57,9 +82,9 @@ struct LexiconSearchView: View {
                 ContentUnavailableView("Search the Lexicon", systemImage: "character.book.closed",
                                        description: Text("Try H7225, G26, “agape”, “shalom” or “covenant”."))
                     .frame(maxHeight: .infinity)
-            } else if response?.context == context, results.isEmpty, !searching {
+            } else if response?.context == context, results.isEmpty {
                 ContentUnavailableView.search(text: trimmed).frame(maxHeight: .infinity)
-            } else if response?.context == context, !searching {
+            } else if response?.context == context {
                 resultList
             } else {
                 ProgressView("Searching…").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -68,55 +93,74 @@ struct LexiconSearchView: View {
         .navigationTitle("Lexicon")
         .onChange(of: context) { _, requested in startSearch(requested) }
         .onAppear {
-            if !restored {
-                let state = app.findTab(tabId)?.state
-                query = app.lexiconSearches[tabId]?.query ?? state?["searchQuery"]?.stringValue?.string ?? ""
-                lang = app.lexiconSearches[tabId]?.lang ?? state?["searchLang"]?.stringValue?.string ?? "all"
-            }
-            restored = true
             focused = true
             startSearch(context)
         }
         .onDisappear { searchTask?.cancel(); searchTask = nil }
         .onChange(of: app.lexiconSearchRequest) { _, request in
             guard let request, request.tabID == tabId else { return }
-            let changesResults = trimmed != request.query.trimmingCharacters(in: .whitespacesAndNewlines) || lang != request.lang
+            let requested = ScrollContext(query: request.query, lang: request.lang)
             query = request.query
             lang = request.lang
-            if changesResults {
-                response = nil
-                searching = !trimmed.isEmpty
-            } else if let response, response.context == context {
+            if let response, response.context == requested {
                 // A same-query request may restore history or explicitly restart at the top.
-                self.response = Response(context: context, entries: response.entries)
+                self.response = Response(context: requested, entries: response.entries)
             }
         }
     }
 
     private func startSearch(_ requested: ScrollContext) {
-        guard restored else { return }
+        guard ownsSearch(requested) else { return }
         searchTask?.cancel()
+        searchTask = nil
         app.lexiconSearches[tabId] = (requested.query, requested.lang)
-        searching = !requested.query.isEmpty
-        searchTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled else { return }
-            guard context == requested else { startSearch(context); return }
-            app.update(tabId, recordHistory: false) {
-                let previous = Self.savedContext($0)
-                $0.state["searchQuery"] = .string(JSString(requested.query))
-                $0.state["searchLang"] = .string(JSString(requested.lang))
-                if previous != requested { $0.state["searchScrollTop"] = .number(0) }
+
+        if !requested.query.isEmpty {
+            if response?.context == requested {
+                persistSearch(requested)
+                return
             }
-            guard !requested.query.isEmpty else { response = nil; searching = false; return }
-            var found = await app.lexicon.search(requested.query, lang: requested.lang)
+            if let entries = app.lexiconSearchEntries[requested] {
+                persistSearch(requested)
+                response = Response(context: requested, entries: entries)
+                return
+            }
+        }
+
+        searchTask = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            guard !Task.isCancelled, ownsSearch(requested) else { return }
+            persistSearch(requested)
+            guard !requested.query.isEmpty else { response = nil; return }
+            let found = await app.lexicon.search(requested.query, lang: requested.lang)
+            guard !Task.isCancelled, ownsSearch(requested) else { return }
             let seen = Set(found.map(\.strongsNum))
             let folded = await app.lexicon.searchFoldedTransliteration(requested.query, lang: requested.lang).filter { !seen.contains($0.strongsNum) }
-            found = folded + found
-            guard !Task.isCancelled else { return }
-            guard context == requested else { startSearch(context); return }
-            response = Response(context: requested, entries: found)
-            searching = false
+            guard !Task.isCancelled, ownsSearch(requested) else { return }
+            let entries = folded + found
+            if app.lexiconSearchEntries[requested] == nil, app.lexiconSearchEntries.count >= 32,
+               let expired = app.lexiconSearchEntries.keys.first {
+                app.lexiconSearchEntries.removeValue(forKey: expired)
+            }
+            app.lexiconSearchEntries[requested] = entries
+            response = Response(context: requested, entries: entries)
+        }
+    }
+
+    private func ownsSearch(_ requested: ScrollContext) -> Bool {
+        guard context == requested, let tab = app.activeTab, tab.id == tabId, tab.tabType == .lexicon else { return false }
+        return tab.state["strongsNum"]?.stringValue?.string.isEmpty != false
+    }
+
+    private func persistSearch(_ requested: ScrollContext) {
+        guard let tab = app.findTab(tabId),
+              tab.state["searchQuery"]?.stringValue?.string != requested.query
+                || tab.state["searchLang"]?.stringValue?.string != requested.lang else { return }
+        app.update(tabId, recordHistory: false) {
+            let previous = Self.savedContext($0)
+            $0.state["searchQuery"] = .string(JSString(requested.query))
+            $0.state["searchLang"] = .string(JSString(requested.lang))
+            if previous != requested { $0.state["searchScrollTop"] = .number(0) }
         }
     }
 
@@ -179,12 +223,11 @@ struct LexiconSearchView: View {
             restoredScrollContext = nil
             restoredResponseID = nil
             restorationCancelled = false
-            let tab = app.findTab(tabId)
-            let fallback = tab.flatMap { Self.savedContext($0) == requested ? $0.state["searchScrollTop"]?.numberValue : nil } ?? 0
-            let target = app.lexiconSearchPositions[tabId]?[requested] ?? CGFloat(fallback)
+            guard let tab = app.findTab(tabId) else { return }
+            let target = Self.savedOffset(for: requested, in: tab, model: app)
             await Task.yield()
             guard !Task.isCancelled, context == requested, !restorationCancelled else { return }
-            scrollPosition.scrollTo(y: max(0, target))
+            scrollPosition.scrollTo(y: target)
             try? await Task.sleep(for: .milliseconds(40))
             guard !Task.isCancelled, context == requested else { return }
             restoredScrollContext = requested
@@ -195,8 +238,13 @@ struct LexiconSearchView: View {
     }
 
     private static func savedContext(_ tab: BereanWorkspace.Tab) -> ScrollContext {
-        ScrollContext(query: (tab.state["searchQuery"]?.stringValue?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+        ScrollContext(query: tab.state["searchQuery"]?.stringValue?.string ?? "",
                       lang: tab.state["searchLang"]?.stringValue?.string ?? "all")
+    }
+
+    @MainActor private static func savedOffset(for context: ScrollContext, in tab: BereanWorkspace.Tab, model: AppModel) -> CGFloat {
+        let fallback = Self.savedContext(tab) == context ? tab.state["searchScrollTop"]?.numberValue ?? 0 : 0
+        return max(0, model.lexiconSearchPositions[tab.id]?[context] ?? CGFloat(fallback))
     }
 
     private func savePosition(for requested: ScrollContext) {
@@ -211,7 +259,7 @@ struct LexiconSearchView: View {
     }
 
     private func open(_ id: String) {
-        guard !searching, results.contains(where: { $0.strongsNum == id }) else { return }
+        guard ownsSearch(context), results.contains(where: { $0.strongsNum == id }) else { return }
         savePosition(for: context)
         app.navigateLexicon(id, in: tabId)
     }
@@ -245,7 +293,7 @@ struct LexiconTabHost: View {
     var body: some View {
         let sid = tab.state["strongsNum"]?.stringValue?.string ?? ""
         if sid.isEmpty {
-            LexiconSearchView(tabId: tab.id).id(tab.id)
+            LexiconSearchView(tab: tab, model: app).id(tab.id)
         } else {
             LexiconEntryView(strongsId: sid, tabId: tab.id).id(tab.id)
                 .navigationTitle(tab.title)
