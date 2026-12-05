@@ -309,8 +309,11 @@ struct IOSChapterTextView: UIViewRepresentable {
             let revision = restore?.revision
             coordinator.pendingRestoreGeneration = generation
             view.afterViewportLayout { [weak view, weak coordinator] in
-                guard let view, let coordinator, coordinator.passageId == passageId, coordinator.parent.passageId == passageId,
-                      coordinator.viewportGeneration == generation,
+                guard let view, let coordinator, coordinator.viewportGeneration == generation else { return }
+                defer {
+                    if coordinator.pendingRestoreGeneration == generation { coordinator.pendingRestoreGeneration = nil }
+                }
+                guard coordinator.passageId == passageId, coordinator.parent.passageId == passageId,
                       coordinator.parent.scrollTarget.flatMap({ coordinator.verseRanges[$0] }) == nil,
                       coordinator.parent.historyRestore?.revision == revision,
                       coordinator.parent.isHistoryRestoreCurrent(revision) else { return }
@@ -319,7 +322,6 @@ struct IOSChapterTextView: UIViewRepresentable {
                 if restore != nil { view.discardResizeAnchor() }
                 coordinator.restoreReadingPosition(position, in: view)
                 coordinator.viewportReady = true
-                coordinator.pendingRestoreGeneration = nil
                 view.rememberViewportPosition()
                 if let restore { coordinator.parent.finishHistoryRestore(restore, coordinator.readingPosition(in: view)) }
             }
