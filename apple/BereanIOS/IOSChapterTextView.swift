@@ -191,6 +191,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             coordinator.inboundHistory = historyRestore?.revision
             coordinator.inboundTarget = incomingTarget
             coordinator.inboundEpoch = positionEpoch
+            coordinator.pendingRestoreGeneration = nil
             view.cancelViewportActions()
             view.stopScrollingAndZooming()
             coordinator.lastTarget = nil
@@ -302,9 +303,11 @@ struct IOSChapterTextView: UIViewRepresentable {
             }
         }
         let hasValidTarget = scrollTarget.flatMap { coordinator.verseRanges[$0] } != nil
-        if (newArrival || historyRestore != nil || !coordinator.viewportReady), !hasValidTarget {
+        if (newArrival || historyRestore != nil || !coordinator.viewportReady), !hasValidTarget,
+           coordinator.pendingRestoreGeneration != generation {
             let restore = historyRestore
             let revision = restore?.revision
+            coordinator.pendingRestoreGeneration = generation
             view.afterViewportLayout { [weak view, weak coordinator] in
                 guard let view, let coordinator, coordinator.passageId == passageId, coordinator.parent.passageId == passageId,
                       coordinator.viewportGeneration == generation,
@@ -316,6 +319,7 @@ struct IOSChapterTextView: UIViewRepresentable {
                 if restore != nil { view.discardResizeAnchor() }
                 coordinator.restoreReadingPosition(position, in: view)
                 coordinator.viewportReady = true
+                coordinator.pendingRestoreGeneration = nil
                 view.rememberViewportPosition()
                 if let restore { coordinator.parent.finishHistoryRestore(restore, coordinator.readingPosition(in: view)) }
             }
@@ -934,6 +938,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         var viewportReady = false
         var inboundHistory: UUID?
         var inboundEpoch: UInt64?
+        var pendingRestoreGeneration: UUID?
         var inboundTarget: ScriptureScrollTarget?
         var lastTarget: ScriptureScrollTarget?
         var editionArrival: ScriptureEditionArrival?
