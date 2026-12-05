@@ -1173,6 +1173,7 @@ struct LexiconEntryView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
             .accessibilityValue(count.map { $0 == 1 ? "1 passage" : "\($0) passages" } ?? "")
+            .accessibilityAddTraits(.isButton)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
