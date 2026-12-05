@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December5 parity update: normal-reader explicit chapter/verse navigation and saved-tab/history semantics improved on both native platforms, with iPhone arrival ownership and scoped UI acceptance; warm Scripture Search/Lexicon browse results retained by exact request. Full Lexicon entry and Notes remount, physical momentum/VO and zero-frame all-tab acceptance remain partial/open. [Exact scroll evidence](IOS-READER-SCROLL-2026-12-05.md), [cache evidence](WARM-SEARCH-2026-12-05.md).
+
 December4: final3bee implements picker verse-text/phrase/Strong’s search, prepared-title-safe/stale-result guards, fixed larger regular-glass phone controls, native background/Presenter drag surfaces, opening caption expansion, centered audience follow, trailing Compare toolbar and cached warm edition controls. All3ownerbuilds/signatures and scoped actual Mac/phone checks PASS; data/hashes unchanged. Physical motion/cross-monitor/full timing matrix remains open. [Precise acceptance and recovery evidence](PICKER-CHROME-2026-12-04.md).
 
 

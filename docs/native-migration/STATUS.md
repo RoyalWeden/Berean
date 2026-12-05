@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December5: sourceec30d2af all3 owner builds/signatures PASS. iPhone explicit chapter/verse/tab/history arrival fixes and warm Search/Lexicon caches delivered; actual scoped matrix and7focused tests PASS. See [current checkpoint](CURRENT-STATE.md), [scroll matrix](IOS-READER-SCROLL-2026-12-05.md) and [warm Search](WARM-SEARCH-2026-12-05.md). Broad migration ACTIVE; physical momentum/rapid race/VO and full parity open.
+
 December4: final3bee implements picker verse-text/phrase/Strong’s search, prepared-title-safe/stale-result guards, fixed larger regular-glass phone controls, native background/Presenter drag surfaces, opening caption expansion, centered audience follow, trailing Compare toolbar and cached warm edition controls. All3ownerbuilds/signatures and scoped actual Mac/phone checks PASS; data/hashes unchanged. Physical motion/cross-monitor/full timing matrix remains open. [Precise acceptance and recovery evidence](PICKER-CHROME-2026-12-04.md).
 
 

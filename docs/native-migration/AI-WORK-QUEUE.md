@@ -1,5 +1,11 @@
 # Shared Codex and Claude Code work queue
 
+## December5 current routing
+
+Codex owns the new [iPhone reader scroll arrival fix and runtime matrix](IOS-READER-SCROLL-2026-12-05.md), followed by nonempty Search/Lexicon warm-return acceptance ([cache scope](WARM-SEARCH-2026-12-05.md)). Source review and implementation are done; final builds/runtime still required. Do not reimplement delivered picker/chrome work.
+
+Claude-ready CC26 (not externally dispatched): after reading HANDOFF/CURRENT, independently verify physical iPhone rapid A→B→A under momentum, background mid-arrival, short-chapter pulls, rotation with selection and active Find, large type and VoiceOver. Test picker explicit chapter and verse, arrows, Search/Notes references, repeated Go, Back/Forward and passive tab resume; log first visible verse plus persisted tab/edition context. Preserve existing note content, use synthetic data first, keep actual physical deployment owner-authorized. Distinguish intentional saved-tab resume from new chapter opening. CC24/CC25 remain open for monitor dragging/control-motion/picker accessibility. Continuously reconcile HANDOFF and CURRENT; before handoff prepare verified owner Mac/device/Simulator artifacts and give both owner commands.
+
 Owner instruction, November 26: continuously prepare and delegate independent tasks for Claude Code and keep separate tasks for Codex. Codex may take a Claude-assigned task only when its current work, verification and handoff are covered and usage is sufficient to finish the task. An active goal is not a reason to silently take over Claude’s files.
 
 ## How both AIs use this queue

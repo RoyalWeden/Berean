@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December5 updated routing: normal chapter arrival bug implemented and scoped runtime accepted at ec30d2af. Follow [remaining scroll matrix](IOS-READER-SCROLL-2026-12-05.md), [Search warm-return limits](WARM-SEARCH-2026-12-05.md) and Claude-readyCC26 in AI-WORK-QUEUE. Do not mark original parity, physical momentum or all-tab timing complete from this checkpoint.
+
 December4: final3bee implements picker verse-text/phrase/Strong’s search, prepared-title-safe/stale-result guards, fixed larger regular-glass phone controls, native background/Presenter drag surfaces, opening caption expansion, centered audience follow, trailing Compare toolbar and cached warm edition controls. All3ownerbuilds/signatures and scoped actual Mac/phone checks PASS; data/hashes unchanged. Physical motion/cross-monitor/full timing matrix remains open. [Precise acceptance and recovery evidence](PICKER-CHROME-2026-12-04.md).
 
 

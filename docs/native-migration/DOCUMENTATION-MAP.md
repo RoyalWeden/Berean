@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+December5 focused continuation: [iPhone arrival ownership/runtime matrix](IOS-READER-SCROLL-2026-12-05.md), [warm Search cache and leases](WARM-SEARCH-2026-12-05.md), [superseded checkpoint](CHECKPOINT-HISTORY-2026-12-05.md). Start at HANDOFF and CURRENT.
+
 - [Search filter refinement and Notes safety](SEARCH-NOTES-REFINEMENT-2026-11-30.md): current filter redesign, saved-scope recovery guards, exact tests/build/UI boundaries.
 
 - [iPhone Presenter implementation packet](IOS-PRESENTER-PLAN-2026-11-29.md): actual missing mobile capability, first-level access after a working read-only preview, routing/data guards and acceptance.
