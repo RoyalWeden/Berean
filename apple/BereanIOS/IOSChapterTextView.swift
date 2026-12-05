@@ -301,13 +301,15 @@ struct IOSChapterTextView: UIViewRepresentable {
                 }
             }
         }
-        if (newArrival || historyRestore != nil), scrollTarget == nil {
+        let hasValidTarget = scrollTarget.flatMap { coordinator.verseRanges[$0] } != nil
+        if (newArrival || historyRestore != nil || !coordinator.viewportReady), !hasValidTarget {
             let restore = historyRestore
             let revision = restore?.revision
             view.afterViewportLayout { [weak view, weak coordinator] in
                 guard let view, let coordinator, coordinator.passageId == passageId, coordinator.parent.passageId == passageId,
                       coordinator.viewportGeneration == generation,
-                      coordinator.parent.scrollTarget == nil, coordinator.parent.historyRestore?.revision == revision,
+                      coordinator.parent.scrollTarget.flatMap({ coordinator.verseRanges[$0] }) == nil,
+                      coordinator.parent.historyRestore?.revision == revision,
                       coordinator.parent.isHistoryRestoreCurrent(revision) else { return }
                 let position = restore?.position ?? coordinator.parent.restorePosition()
                     ?? ScriptureReadingPosition(offset: 0, verse: nil)
@@ -343,6 +345,9 @@ struct IOSChapterTextView: UIViewRepresentable {
                 coordinator.layoutChapter(in: view)
                 guard let targetLines = coordinator.renderedLineBounds(of: range, in: view) else {
                     coordinator.lastTarget = nil
+                    coordinator.restoreReadingPosition(ScriptureReadingPosition(offset: 0, verse: nil), in: view)
+                    coordinator.viewportReady = true
+                    view.rememberViewportPosition()
                     return
                 }
                 let inset = view.adjustedContentInset
@@ -415,7 +420,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             return rect.offsetBy(dx: textContainerInset.left, dy: textContainerInset.top)
         }
 
-        private var pendingViewportAction: (() -> Void)?
+        private var pendingViewportActions: [() -> Void] = []
 
         private var viewportSize = CGSize.zero
         private var positionBeforeResize: ScriptureReadingPosition?
@@ -424,7 +429,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         private var resizeRestore: Task<Void, Never>?
 
         func rememberViewportPosition() {
-            guard !bounds.isEmpty, bounds.size == viewportSize, pendingViewportAction == nil,
+            guard !bounds.isEmpty, bounds.size == viewportSize, pendingViewportActions.isEmpty,
                   resizeRestore == nil, let reader, reader.viewportReady else { return }
             let top = max(0, contentOffset.y + adjustedContentInset.top)
             if positionPassage == reader.passageId, let positionBeforeResize,
@@ -445,14 +450,14 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
 
         func cancelViewportActions() {
-            pendingViewportAction = nil
+            pendingViewportActions.removeAll()
             discardResizeAnchor()
         }
 
         func afterViewportLayout(_ action: @escaping () -> Void) {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                if bounds.isEmpty { pendingViewportAction = action }
+                if bounds.isEmpty { pendingViewportActions.append(action) }
                 else { action() }
             }
         }
@@ -462,11 +467,12 @@ struct IOSChapterTextView: UIViewRepresentable {
             guard !bounds.isEmpty else { return }
             let previousSize = viewportSize
             viewportSize = bounds.size
-            if let action = pendingViewportAction {
-                pendingViewportAction = nil
+            if !pendingViewportActions.isEmpty {
+                let actions = pendingViewportActions
+                pendingViewportActions.removeAll()
                 resizeRestore?.cancel()
                 resizeRestore = nil
-                afterViewportLayout(action)
+                for action in actions { afterViewportLayout(action) }
             } else if previousSize != viewportSize, let position = positionBeforeResize, let reader,
                       positionPassage == reader.passageId,
                       resizeRestore != nil || abs(previousSize.width - viewportSize.width) > 1 {
