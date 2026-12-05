@@ -184,6 +184,9 @@ struct LexiconEntryView: View {
     private var occurrencesReady: Bool {
         !occurrencesLoading && !occurrenceLoadFailed && loadedCore != nil && previewsRenderingKey == app.wordReplacerKey
     }
+    private var hasPreparedOccurrences: Bool {
+        !occurrenceLoadFailed && loadedCore != nil && previewsRenderingKey != nil
+    }
     private var restorationReady: Bool {
         occurrencesReady && relatedNotesEntry == strongsId && relatedNotesRevision == app.notesRevision
     }
@@ -228,7 +231,7 @@ struct LexiconEntryView: View {
     private typealias IndexedOccurrence = (Int, LexiconOccurrence, Set<String>, OccurrencePreview, OccurrenceKey)
 
     private func indexedOccurrences(_ scoped: [LexiconOccurrence]) -> [IndexedOccurrence] {
-        guard occurrencesReady else { return [] }
+        guard hasPreparedOccurrences else { return [] }
         return scoped.enumerated().map { index, occurrence in
             let preview = previews[OccurrenceKey(occurrence)] ?? Self.occurrencePreview(occurrence, strongsId: strongsId, replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
             return (index, occurrence, preview.renderings, preview, OccurrenceKey(occurrence))
@@ -411,7 +414,7 @@ struct LexiconEntryView: View {
             GeometryReader { viewport in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if let e = entry, e.strongsNum == strongsId.uppercased() {
+                    if let e = entry, e.strongsNum == warmKey.strongsID {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(markFind(AttributedString(e.lemma))).font(.system(size: compact ? 28 : 36, weight: .regular, design: .serif))
                             Text(markFind(AttributedString([e.transliteration, e.pronunciation].filter { !$0.isEmpty }.joined(separator: " · ")))).foregroundStyle(.secondary)
@@ -485,7 +488,7 @@ struct LexiconEntryView: View {
                             if occurrenceLoadFailed {
                                 Text("Occurrences couldn’t be loaded.").foregroundStyle(.secondary)
                                 Button("Try Again", systemImage: "arrow.clockwise") { entryLoadRevision = UUID() }
-                            } else if !occurrencesReady {
+                            } else if !hasPreparedOccurrences {
                                 ProgressView().accessibilityLabel("Loading occurrences")
                             } else if occurrences.isEmpty {
                                 Text("No occurrences found").foregroundStyle(.secondary)
@@ -587,7 +590,7 @@ struct LexiconEntryView: View {
                 let pendingReturn = app.lexiconOccurrenceReturns[tabId]?[strongsId]
                 var placed = false
                 defer {
-                    if (placed || occurrenceOptions != options), !Task.isCancelled, ownsEntry {
+                    if (placed || occurrenceOptions != options), !Task.isCancelled, ownsEntry, restorationReady {
                         restoredScrollEntry = strongsId
                         didRestoreScroll = true
                         if !placed, let pendingReturn, app.lexiconOccurrenceReturns[tabId]?[strongsId] == pendingReturn {
@@ -603,7 +606,7 @@ struct LexiconEntryView: View {
                     visibleOccurrences = max(visibleOccurrences, requiredLimit)
                     options = occurrenceOptions
                     await Task.yield()
-                    guard !Task.isCancelled, ownsEntry, occurrenceOptions == options,
+                    guard !Task.isCancelled, ownsEntry, restorationReady, occurrenceOptions == options,
                           app.lexiconOccurrenceReturns[tabId]?[strongsId] == key else { return }
                     proxy.scrollTo(key, anchor: .center)
                     app.lexiconOccurrenceReturns[tabId]?.removeValue(forKey: strongsId)
@@ -612,7 +615,7 @@ struct LexiconEntryView: View {
                 } else if !restoredWithChangedWordReplacement,
                           let offset = app.lexiconScrollOffsets[tabId]?[strongsId] {
                     await Task.yield()
-                    guard !Task.isCancelled, ownsEntry, occurrenceOptions == options else { return }
+                    guard !Task.isCancelled, ownsEntry, restorationReady, occurrenceOptions == options else { return }
                     scrollPosition.scrollTo(y: offset)
                 } else {
                     scrollPosition.scrollTo(edge: .top)
@@ -700,10 +703,6 @@ struct LexiconEntryView: View {
             }
         }
         .id(strongsId)
-        .onChange(of: app.wordReplacerKey) {
-            selectedRenderings = []
-            visibleOccurrences = 40
-        }
         .task(id: "\(strongsId)|\(app.wordReplacerKey)") {
             let key = app.wordReplacerKey
             guard ownsEntry, !occurrencesLoading, let core = loadedCore,
@@ -711,6 +710,9 @@ struct LexiconEntryView: View {
             let updated = await Self.preparePreviews(core.occurrences, strongsId: strongsId,
                 replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
             guard !Task.isCancelled, ownsEntry, !occurrencesLoading, app.wordReplacerKey == key else { return }
+            // Commit a complete replacement together; keep the old rows and
+            // current page mounted while the new snippets are prepared.
+            if previewsRenderingKey != key { selectedRenderings = [] }
             previews = updated
             previewsRenderingKey = key
             app.retainLexiconEntry(WarmSnapshot(core: core, renderingKey: key, previews: updated), for: warmKey)
@@ -1180,7 +1182,7 @@ struct LexiconEntryView: View {
         Button("Search Lexicon", systemImage: "magnifyingglass") { app.openLexiconSearch() }
             .clickableCursor()
             .help("Search the Lexicon")
-        if let entry, entry.strongsNum == strongsId.uppercased() {
+        if let entry, entry.strongsNum == warmKey.strongsID {
             copyEntryButton(entry)
                 .clickableCursor()
         }
@@ -1246,15 +1248,15 @@ struct LexiconEntryView: View {
                     .accessibilityLabel(accessibilityLabel)
                     .help(accessibilityLabel)
             }
-            Text(strongsId.uppercased())
+            Text(warmKey.strongsID)
                 .font(.subheadline.monospaced().weight(.semibold))
-                .accessibilityLabel("Strong’s \(strongsId.uppercased())")
+                .accessibilityLabel("Strong’s \(warmKey.strongsID)")
         }
     }
 
     private var compactEntryActions: some View {
         HStack(spacing: 2) {
-            if let entry, entry.strongsNum == strongsId.uppercased() {
+            if let entry, entry.strongsNum == warmKey.strongsID {
                 copyEntryButton(entry)
                     .labelStyle(.iconOnly)
                     .buttonStyle(OptionButtonStyle())
