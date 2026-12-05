@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December5 continued: complete cancellable Lexicon snapshot API with5fixture tests; bounded full/compact entry+snippet cache, synchronous warm hydration, exact rule/entry/note leases and stable mounted replacement updates. Full499tests/121suites and4dd all3ownerbuilds/signatures PASS; scoped Mac/phone acceptance in LEXICON-WARM-ENTRY-2026-12-05.md. Deep phone/filter/VO matrix remains open.
+
 December5: normal-reader arrival ownership, explicit chapter opening/history fallback/Cmd+L semantics, stale UIKit/save rejection and duplicate edition restore correction. Bounded warm Search/Lexicon browse caches plus request-lease guards. All3 owner builds/signatures PASS at ec30d2af; actual scoped Mac/iPhone matrix and7focused tests PASS. Physical race/VO/momentum and full instant-tab coverage remain open. [Scroll evidence](IOS-READER-SCROLL-2026-12-05.md), [Search evidence](WARM-SEARCH-2026-12-05.md).
 
 December4: final3bee implements picker verse-text/phrase/Strong’s search, prepared-title-safe/stale-result guards, fixed larger regular-glass phone controls, native background/Presenter drag surfaces, opening caption expansion, centered audience follow, trailing Compare toolbar and cached warm edition controls. All3ownerbuilds/signatures and scoped actual Mac/phone checks PASS; data/hashes unchanged. Physical motion/cross-monitor/full timing matrix remains open. [Precise acceptance and recovery evidence](PICKER-CHROME-2026-12-04.md).
