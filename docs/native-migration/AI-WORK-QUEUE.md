@@ -2,7 +2,7 @@
 
 ## December5 current routing
 
-Codex owns the new [iPhone reader scroll arrival fix and runtime matrix](IOS-READER-SCROLL-2026-12-05.md), followed by nonempty Search/Lexicon warm-return acceptance ([cache scope](WARM-SEARCH-2026-12-05.md)). Source review and implementation are done; final builds/runtime still required. Do not reimplement delivered picker/chrome work.
+Codex owns the new [iPhone reader scroll arrival fix and runtime matrix](IOS-READER-SCROLL-2026-12-05.md), followed by nonempty Search/Lexicon warm-return acceptance ([cache scope](WARM-SEARCH-2026-12-05.md)). Source implementation and scoped all3 builds/runtime accepted at ec30; physical/race/VO edges remain as CC26. Codex now owns full Lexicon entry cache implementation/acceptance (LEXICON-WARM-ENTRY-2026-12-05.md). Do not reimplement delivered picker/chrome work.
 
 Claude-ready CC26 (not externally dispatched): after reading HANDOFF/CURRENT, independently verify physical iPhone rapid A→B→A under momentum, background mid-arrival, short-chapter pulls, rotation with selection and active Find, large type and VoiceOver. Test picker explicit chapter and verse, arrows, Search/Notes references, repeated Go, Back/Forward and passive tab resume; log first visible verse plus persisted tab/edition context. Preserve existing note content, use synthetic data first, keep actual physical deployment owner-authorized. Distinguish intentional saved-tab resume from new chapter opening. CC24/CC25 remain open for monitor dragging/control-motion/picker accessibility. Continuously reconcile HANDOFF and CURRENT; before handoff prepare verified owner Mac/device/Simulator artifacts and give both owner commands.
 

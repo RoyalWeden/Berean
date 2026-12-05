@@ -274,6 +274,12 @@ final class AppModel {
     @ObservationIgnored private var mountedNoteEditors: [String: Set<UUID>] = [:]
     @ObservationIgnored private var pendingNoteFinalizations: [String: Note] = [:]
     @ObservationIgnored private var strongsNotesIndex: (revision: Int, task: Task<NoteStrongsIndex, Never>)?
+    @ObservationIgnored private var preparedStrongsNotes: (revision: Int, index: NoteStrongsIndex)?
+
+    func cachedNotesCitingStrongs(_ number: String) -> [Note]? {
+        guard let preparedStrongsNotes, preparedStrongsNotes.revision == notesRevision else { return nil }
+        return preparedStrongsNotes.index.notes(citing: number)
+    }
 
     /// One off-main parse per note revision, shared by the full entry and study inspector.
     /// Fetch the SQLite snapshot on the app actor, then keep parsing off the UI actor.
@@ -291,6 +297,7 @@ final class AppModel {
         try Task.checkCancellation()
         // An edit during parsing must not publish stale note titles or resurrect trashed notes.
         guard notesRevision == revision else { return try await notesCitingStrongs(number) }
+        preparedStrongsNotes = (revision, index)
         return index.notes(citing: number)
     }
 
@@ -1022,6 +1029,10 @@ final class AppModel {
         compareBookmarkRecords.removeValue(forKey: tabId)
         compareSelections.removeValue(forKey: tabId)
         scripturePositionEpochs.removeValue(forKey: tabId)
+        lexiconScrollOffsets.removeValue(forKey: tabId)
+        lexiconScrollRenderingKeys.removeValue(forKey: tabId)
+        lexiconOccurrenceOptions.removeValue(forKey: tabId)
+        lexiconOccurrenceReturns.removeValue(forKey: tabId)
         if compareHistoryRestore?.tabID == tabId { compareHistoryRestore = nil }
         studyVerseFocus.removeValue(forKey: tabId)
         dailyTimelinePositions.removeValue(forKey: tabId)
@@ -1716,6 +1727,7 @@ final class AppModel {
         compareIndependentVisitPositions[tabId] = compareIndependentVisitPositions[tabId]?.filter { !$0.key.passage.hasPrefix(prefix) }
     }
     @ObservationIgnored var lexiconScrollOffsets: [String: [String: CGFloat]] = [:]
+    @ObservationIgnored var lexiconScrollRenderingKeys: [String: [String: String]] = [:]
     @ObservationIgnored var lexiconSearchPositions: [String: [LexiconSearchView.ScrollContext: CGFloat]] = [:]
     /// Live Lexicon query cache. Settled edits also use the legacy searchQuery/searchLang state fields.
     @ObservationIgnored var lexiconSearches: [String: (query: String, lang: String)] = [:]
@@ -1834,6 +1846,22 @@ final class AppModel {
     @ObservationIgnored var scriptureSearchResults: [ScriptureSearchRequest: ScriptureSearchResult] = [:]
     @ObservationIgnored var searchChapterAvailability: [ScriptureSearchChapterValidationInput: Bool] = [:]
     @ObservationIgnored var lexiconSearchEntries: [LexiconSearchCacheKey: [LexiconEntry]] = [:]
+    @ObservationIgnored var lexiconEntrySnapshots: [LexiconEntryView.WarmKey: LexiconEntryView.WarmSnapshot] = [:]
+    @ObservationIgnored var lexiconEntrySnapshotOrder: [LexiconEntryView.WarmKey] = []
+
+    func retainLexiconEntry(_ snapshot: LexiconEntryView.WarmSnapshot, for key: LexiconEntryView.WarmKey) {
+        guard snapshot.core.occurrences.count <= 40_000 else { return }
+        lexiconEntrySnapshots.removeValue(forKey: key)
+        lexiconEntrySnapshotOrder.removeAll { $0 == key }
+        while lexiconEntrySnapshots.count >= 12
+            || lexiconEntrySnapshots.values.reduce(0, { $0 + $1.core.occurrences.count }) + snapshot.core.occurrences.count > 40_000 {
+            guard let expired = lexiconEntrySnapshotOrder.first else { break }
+            lexiconEntrySnapshotOrder.removeFirst()
+            lexiconEntrySnapshots.removeValue(forKey: expired)
+        }
+        lexiconEntrySnapshots[key] = snapshot
+        lexiconEntrySnapshotOrder.append(key)
+    }
     @ObservationIgnored var searchResultAnchors: [String: [ScriptureSearchScrollContext: String]] = [:]
     @ObservationIgnored var notesSearchOffsets: [String: [NotesHomeView.SearchPosition: CGFloat]] = [:]
     @ObservationIgnored var notesSearchReturnRows: [String: [NotesHomeView.SearchPosition: String]] = [:]

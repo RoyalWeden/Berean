@@ -60,20 +60,28 @@ struct LexiconEntryView: View {
     let tabId: String
     var compact = false
     var compactBack: (returnsToVerses: Bool, action: () -> Void)?
+    private let inspectorKey: JSString?
+    private let inspectorEdition: ChapterEdition?
     @State private var entry: LexiconEntry?
     @State private var related: [LexiconRelated] = []
-    @State private var relatedNotes: [Note] = []
+    @State private var loadedRelatedNotes: [Note] = []
     @State private var relatedNotesEntry = ""
     @State private var relatedNotesExpanded = false
-    @State private var relatedNotesError = false
+    @State private var relatedNotesFailed = false
+    @State private var relatedNotesRevision: Int?
     @State private var occurrences: [LexiconOccurrence] = []
     @State private var occurrencesTruncated = false
     @State private var previews: [OccurrenceKey: OccurrencePreview] = [:]
     @State private var adjacent: (previous: String?, next: String?) = (nil, nil)
     @State private var loaded = false
     @State private var occurrencesLoading = false
+    @State private var loadedCore: LexiconEntrySnapshot?
+    @State private var previewsRenderingKey: String?
+    @State private var occurrenceLoadFailed = false
+    @State private var entryLoadRevision = UUID()
     @State private var scrollPosition = ScrollPosition()
     @State private var restoredScrollEntry: String?
+    @State private var didRestoreScroll = false
     @State private var restoredWithChangedWordReplacement = false
     @State private var showsOccurrenceFilters = false
     @State private var occurrenceFilterList: OccurrenceFilterList?
@@ -97,6 +105,100 @@ struct LexiconEntryView: View {
     @FocusState private var findFocused: Bool
     @State private var selectedRenderings: Set<String> = []
     @State private var sortByMatches = false
+
+    struct WarmKey: Hashable {
+        let strongsID: String
+        let quickLimit: Int?
+
+        init(_ number: String, compact: Bool) {
+            strongsID = JSText.upper(JSText.trim(number))
+            quickLimit = compact ? 60 : nil
+        }
+    }
+
+    struct WarmSnapshot {
+        let core: LexiconEntrySnapshot
+        let renderingKey: String
+        let previews: [OccurrenceKey: OccurrencePreview]
+    }
+
+    @MainActor init(strongsId: String, tabId: String, model: AppModel, compact: Bool = false,
+                    inspectorKey: JSString? = nil, inspectorEdition: ChapterEdition? = nil,
+                    compactBack: (returnsToVerses: Bool, action: () -> Void)? = nil) {
+        self.strongsId = strongsId
+        self.tabId = tabId
+        self.compact = compact
+        self.inspectorKey = inspectorKey
+        self.inspectorEdition = inspectorEdition
+        self.compactBack = compactBack
+        let key = WarmKey(strongsId, compact: compact)
+        let savedOptions = model.lexiconOccurrenceOptions[tabId]?[strongsId]
+        let savedOffset = model.lexiconScrollOffsets[tabId]?[strongsId]
+        let changedRendering = savedOptions.map { $0.wordReplacerKey != model.wordReplacerKey } == true
+            || (savedOffset != nil && model.lexiconScrollRenderingKeys[tabId]?[strongsId] != model.wordReplacerKey)
+        _restoredWithChangedWordReplacement = State(initialValue: changedRendering)
+        let cachedNotes = model.cachedNotesCitingStrongs(strongsId)
+        if let notes = cachedNotes {
+            _loadedRelatedNotes = State(initialValue: notes)
+            _relatedNotesEntry = State(initialValue: strongsId)
+            _relatedNotesRevision = State(initialValue: model.notesRevision)
+        }
+        if let snapshot = model.lexiconEntrySnapshots[key] {
+            _entry = State(initialValue: snapshot.core.entry)
+            _related = State(initialValue: snapshot.core.related)
+            _adjacent = State(initialValue: (snapshot.core.previous, snapshot.core.next))
+            _occurrences = State(initialValue: snapshot.core.occurrences)
+            _occurrencesTruncated = State(initialValue: snapshot.core.truncated)
+            _loaded = State(initialValue: true)
+            _loadedCore = State(initialValue: snapshot.core)
+            let ready = snapshot.renderingKey == model.wordReplacerKey
+            _previews = State(initialValue: ready ? snapshot.previews : [:])
+            _previewsRenderingKey = State(initialValue: ready ? snapshot.renderingKey : nil)
+            _occurrencesLoading = State(initialValue: !ready)
+            if !compact, ready, !changedRendering, cachedNotes != nil, model.lexiconOccurrenceReturns[tabId]?[strongsId] == nil,
+               let offset = savedOffset {
+                var position = ScrollPosition()
+                position.scrollTo(y: offset)
+                _scrollPosition = State(initialValue: position)
+            }
+        }
+        if !compact, let options = model.lexiconOccurrenceOptions[tabId]?[strongsId] {
+            let changed = changedRendering
+            _occurrenceEdition = State(initialValue: options.edition)
+            _occurrenceBook = State(initialValue: options.book)
+            _selectedRenderings = State(initialValue: changed ? [] : options.renderings)
+            _sortByMatches = State(initialValue: options.sortByMatches)
+            _visibleOccurrences = State(initialValue: changed ? 40 : options.pageLimit)
+            _restoredWithChangedWordReplacement = State(initialValue: changed)
+        }
+    }
+
+    private var relatedNotes: [Note] {
+        relatedNotesEntry == strongsId && relatedNotesRevision == app.notesRevision ? loadedRelatedNotes : []
+    }
+    private var relatedNotesError: Bool {
+        relatedNotesEntry == strongsId && relatedNotesRevision == app.notesRevision && relatedNotesFailed
+    }
+
+    private var warmKey: WarmKey { WarmKey(strongsId, compact: compact) }
+    private var occurrencesReady: Bool {
+        !occurrencesLoading && !occurrenceLoadFailed && loadedCore != nil && previewsRenderingKey == app.wordReplacerKey
+    }
+    private var restorationReady: Bool {
+        occurrencesReady && relatedNotesEntry == strongsId && relatedNotesRevision == app.notesRevision
+    }
+
+    private var ownsEntry: Bool {
+        guard let tab = app.activeTab, tab.id == tabId else { return false }
+        if compact {
+            guard tab.tabType == .bible, let inspectorKey, let inspectorEdition,
+                  ChapterEdition(BibleState(tab.state)) == inspectorEdition,
+                  let number = tab.state[inspectorKey]?.stringValue?.string else { return false }
+            return WarmKey(number, compact: true) == warmKey
+        }
+        return tab.tabType == .lexicon
+            && WarmKey(tab.state["strongsNum"]?.stringValue?.string ?? "", compact: false) == warmKey
+    }
 
     struct OccurrenceOptions: Equatable {
         let pageLimit: Int
@@ -126,6 +228,7 @@ struct LexiconEntryView: View {
     private typealias IndexedOccurrence = (Int, LexiconOccurrence, Set<String>, OccurrencePreview, OccurrenceKey)
 
     private func indexedOccurrences(_ scoped: [LexiconOccurrence]) -> [IndexedOccurrence] {
+        guard occurrencesReady else { return [] }
         return scoped.enumerated().map { index, occurrence in
             let preview = previews[OccurrenceKey(occurrence)] ?? Self.occurrencePreview(occurrence, strongsId: strongsId, replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
             return (index, occurrence, preview.renderings, preview, OccurrenceKey(occurrence))
@@ -300,7 +403,7 @@ struct LexiconEntryView: View {
         let indexed = indexedOccurrences(scoped)
         let occurrenceMatches = matchingOccurrences(indexed)
         let visibleRows = Array(occurrenceMatches.prefix(visibleOccurrences))
-        let matches = (entry?.strongsNum == strongsId.uppercased() ? entry : nil)
+        let matches = (entry?.strongsNum == warmKey.strongsID ? entry : nil)
             .map { findMatches($0, occurrenceRows: occurrenceMatches) } ?? (sections: [], count: 0)
         let sections = matches.sections
         let matchingDestinations = Set(sections)
@@ -379,7 +482,10 @@ struct LexiconEntryView: View {
                                 .font(.headline)
                                 .accessibilityAddTraits(.isHeader)
                                 .id("occurrences-heading")
-                            if occurrencesLoading {
+                            if occurrenceLoadFailed {
+                                Text("Occurrences couldn’t be loaded.").foregroundStyle(.secondary)
+                                Button("Try Again", systemImage: "arrow.clockwise") { entryLoadRevision = UUID() }
+                            } else if !occurrencesReady {
                                 ProgressView().accessibilityLabel("Loading occurrences")
                             } else if occurrences.isEmpty {
                                 Text("No occurrences found").foregroundStyle(.secondary)
@@ -447,6 +553,12 @@ struct LexiconEntryView: View {
                             }
                             .buttonStyle(OptionButtonStyle())
                         }
+                    } else if occurrenceLoadFailed {
+                        ContentUnavailableView {
+                            Label("Couldn’t Load Entry", systemImage: "character.book.closed")
+                        } actions: {
+                            Button("Try Again") { entryLoadRevision = UUID() }
+                        }
                     } else if loaded && entry == nil {
                         ContentUnavailableView("No entry for \(strongsId)", systemImage: "character.book.closed")
                     } else {
@@ -460,25 +572,38 @@ struct LexiconEntryView: View {
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)
             } action: { _, offset in
-                guard !compact, !occurrencesLoading,
-                      entry?.strongsNum == strongsId.uppercased(),
-                      app.activeTab?.id == tabId,
+                guard !compact, occurrencesReady, ownsEntry,
+                      entry?.strongsNum == warmKey.strongsID,
                       restoredScrollEntry == strongsId else { return }
                 app.lexiconScrollOffsets[tabId, default: [:]][strongsId] = offset
+                app.lexiconScrollRenderingKeys[tabId, default: [:]][strongsId] = app.wordReplacerKey
             }
-            .task(id: occurrencesLoading) {
-                guard !compact, !occurrencesLoading,
-                      entry?.strongsNum == strongsId.uppercased() else { return }
-                defer { if !Task.isCancelled { restoredScrollEntry = strongsId } }
+            .task(id: restorationReady) {
+                guard !compact, restorationReady, ownsEntry,
+                      entry?.strongsNum == warmKey.strongsID else { return }
+                synchronizeOccurrenceOptions()
+                guard !didRestoreScroll || app.lexiconOccurrenceReturns[tabId]?[strongsId] != nil else { return }
+                var options = occurrenceOptions
                 let pendingReturn = app.lexiconOccurrenceReturns[tabId]?[strongsId]
+                var placed = false
+                defer {
+                    if (placed || occurrenceOptions != options), !Task.isCancelled, ownsEntry {
+                        restoredScrollEntry = strongsId
+                        didRestoreScroll = true
+                        if !placed, let pendingReturn, app.lexiconOccurrenceReturns[tabId]?[strongsId] == pendingReturn {
+                            app.lexiconOccurrenceReturns[tabId]?.removeValue(forKey: strongsId)
+                        }
+                    }
+                }
                 if let key = pendingReturn,
                    let index = matchingOccurrences(indexedOccurrences(
                        editionOccurrences.filter { occurrenceBook == nil || $0.bookId == occurrenceBook }
                    )).firstIndex(where: { $0.4 == key }) {
                     let requiredLimit = (index / 40 + 1) * 40
                     visibleOccurrences = max(visibleOccurrences, requiredLimit)
+                    options = occurrenceOptions
                     await Task.yield()
-                    guard !Task.isCancelled, app.activeTab?.id == tabId,
+                    guard !Task.isCancelled, ownsEntry, occurrenceOptions == options,
                           app.lexiconOccurrenceReturns[tabId]?[strongsId] == key else { return }
                     proxy.scrollTo(key, anchor: .center)
                     app.lexiconOccurrenceReturns[tabId]?.removeValue(forKey: strongsId)
@@ -487,16 +612,17 @@ struct LexiconEntryView: View {
                 } else if !restoredWithChangedWordReplacement,
                           let offset = app.lexiconScrollOffsets[tabId]?[strongsId] {
                     await Task.yield()
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled, ownsEntry, occurrenceOptions == options else { return }
                     scrollPosition.scrollTo(y: offset)
                 } else {
                     scrollPosition.scrollTo(edge: .top)
                 }
-                if let pendingReturn, !Task.isCancelled, app.activeTab?.id == tabId,
+                if let pendingReturn, !Task.isCancelled, ownsEntry,
                    app.lexiconOccurrenceReturns[tabId]?[strongsId] == pendingReturn {
                     // The matching occurrence may have been filtered out while away.
                     app.lexiconOccurrenceReturns[tabId]?.removeValue(forKey: strongsId)
                 }
+                placed = true
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if compact {
@@ -579,97 +705,121 @@ struct LexiconEntryView: View {
             visibleOccurrences = 40
         }
         .task(id: "\(strongsId)|\(app.wordReplacerKey)") {
-            guard !occurrencesLoading, !occurrences.isEmpty,
-                  entry?.strongsNum == strongsId.uppercased() else { return }
-            let enabled = app.wordReplacerEnabled, key = app.wordReplacerKey
-            let updated = await Self.preparePreviews(occurrences, strongsId: strongsId, replacerEnabled: enabled,
-                                                     rules: app.wordReplacerRules)
-            guard !Task.isCancelled, !occurrencesLoading, app.wordReplacerKey == key,
-                  entry?.strongsNum == strongsId.uppercased() else { return }
+            let key = app.wordReplacerKey
+            guard ownsEntry, !occurrencesLoading, let core = loadedCore,
+                  previewsRenderingKey != key else { return }
+            let updated = await Self.preparePreviews(core.occurrences, strongsId: strongsId,
+                replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
+            guard !Task.isCancelled, ownsEntry, !occurrencesLoading, app.wordReplacerKey == key else { return }
             previews = updated
+            previewsRenderingKey = key
+            app.retainLexiconEntry(WarmSnapshot(core: core, renderingKey: key, previews: updated), for: warmKey)
         }
-        .onChange(of: occurrenceOptions) { _, options in
-            guard !compact, !occurrencesLoading,
-                  entry?.strongsNum == strongsId.uppercased() else { return }
-            if let previous = app.lexiconOccurrenceOptions[tabId]?[strongsId],
-               previous.edition != options.edition || previous.book != options.book
-                || previous.renderings != options.renderings || previous.sortByMatches != options.sortByMatches
-                || previous.wordReplacerEnabled != options.wordReplacerEnabled {
-                app.lexiconScrollOffsets[tabId]?.removeValue(forKey: strongsId)
-            }
-            app.lexiconOccurrenceOptions[tabId, default: [:]][strongsId] = options
-        }
+        .onChange(of: occurrenceOptions) { _, _ in synchronizeOccurrenceOptions() }
         .task(id: "notes|\(strongsId)|\(app.notesRevision)") {
+            guard ownsEntry else { return }
+            let revision = app.notesRevision
+            if relatedNotesEntry == strongsId, relatedNotesRevision == revision { return }
             if relatedNotesEntry != strongsId { relatedNotesExpanded = false }
-            relatedNotes = []
+            loadedRelatedNotes = []
             relatedNotesEntry = strongsId
-            relatedNotesError = false
+            relatedNotesRevision = nil
+            relatedNotesFailed = false
             do {
                 let notes = try await app.notesCitingStrongs(strongsId)
-                guard !Task.isCancelled else { return }
-                relatedNotes = notes
+                guard !Task.isCancelled, ownsEntry, app.notesRevision == revision else { return }
+                loadedRelatedNotes = notes
+                relatedNotesRevision = revision
             } catch is CancellationError {
                 return
             } catch {
-                guard !Task.isCancelled else { return }
-                relatedNotesError = true
+                guard !Task.isCancelled, ownsEntry, app.notesRevision == revision else { return }
+                relatedNotesFailed = true
+                relatedNotesRevision = revision
             }
         }
-        .task(id: strongsId) {
-            restoredScrollEntry = nil
-            restoredWithChangedWordReplacement = false
-            loaded = false
-            entry = nil
-            adjacent = (nil, nil)
-            related = []
-            occurrences = []
-            occurrencesTruncated = false
-            previews = [:]
-            occurrenceEdition = nil
-            occurrenceBook = nil
-            selectedRenderings = []
-            sortByMatches = false
-            visibleOccurrences = 40
+        .task(id: entryLoadRevision) {
+            guard ownsEntry else { return }
+            occurrenceLoadFailed = false
+            if let snapshot = app.lexiconEntrySnapshots[warmKey], snapshot.renderingKey == app.wordReplacerKey {
+                installCore(snapshot.core)
+                previews = snapshot.previews
+                previewsRenderingKey = snapshot.renderingKey
+                occurrencesLoading = false
+                app.retainLexiconEntry(snapshot, for: warmKey)
+                return
+            }
             occurrencesLoading = true
-            let newEntry = await app.lexicon.entry(strongsId)
-            guard !Task.isCancelled else { return }
-            entry = newEntry
-            loaded = true
-            guard newEntry != nil else { return }
-            let neighbors = await app.lexicon.adjacentEntries(strongsId)
-            guard !Task.isCancelled else { return }
-            adjacent = neighbors
-            let newRelated = await app.lexicon.related(strongsId)
-            guard !Task.isCancelled else { return }
-            related = newRelated
-            let newOccurrences: (rows: [LexiconOccurrence], truncated: Bool)
-            if compact {
-                newOccurrences = await app.lexicon.occurrenceBatch(strongsId, quickLimit: 60)
-            } else {
-                newOccurrences = (await app.lexicon.allOccurrences(strongsId), false)
+            do {
+                let core: LexiconEntrySnapshot
+                if let existing = loadedCore ?? app.lexiconEntrySnapshots[warmKey]?.core {
+                    core = existing
+                } else {
+                    // Cold entries still show their definition while occurrences load.
+                    if entry == nil {
+                        let first = await app.lexicon.entry(strongsId)
+                        guard !Task.isCancelled, ownsEntry else { return }
+                        entry = first
+                        loaded = first != nil
+                    }
+                    guard let fetched = try await app.lexicon.loadEntrySnapshot(strongsId, quickLimit: warmKey.quickLimit) else {
+                        guard !Task.isCancelled, ownsEntry else { return }
+                        loaded = true
+                        occurrencesLoading = false
+                        return
+                    }
+                    core = fetched
+                }
+                guard !Task.isCancelled, ownsEntry else { return }
+                var key: String
+                var updated: [OccurrenceKey: OccurrencePreview]
+                repeat {
+                    key = app.wordReplacerKey
+                    updated = await Self.preparePreviews(core.occurrences, strongsId: strongsId,
+                        replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
+                    guard !Task.isCancelled, ownsEntry else { return }
+                } while app.wordReplacerKey != key
+                installCore(core)
+                previews = updated
+                previewsRenderingKey = key
+                occurrencesLoading = false
+                app.retainLexiconEntry(WarmSnapshot(core: core, renderingKey: key, previews: updated), for: warmKey)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, ownsEntry else { return }
+                occurrenceLoadFailed = true
+                occurrencesLoading = false
+                loaded = true
             }
-            guard !Task.isCancelled else { return }
-            var key: String
-            var updated: [OccurrenceKey: OccurrencePreview]
-            repeat {
-                key = app.wordReplacerKey
-                updated = await Self.preparePreviews(newOccurrences.rows, strongsId: strongsId,
-                                                     replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
-                guard !Task.isCancelled else { return }
-            } while app.wordReplacerKey != key
-            previews = updated
-            occurrences = newOccurrences.rows
-            occurrencesTruncated = newOccurrences.truncated
-            if !compact, let options = app.lexiconOccurrenceOptions[tabId]?[strongsId] {
-                occurrenceEdition = options.edition
-                occurrenceBook = options.book
-                restoredWithChangedWordReplacement = options.wordReplacerEnabled != app.wordReplacerEnabled
-                selectedRenderings = restoredWithChangedWordReplacement ? [] : options.renderings
-                sortByMatches = options.sortByMatches
-                visibleOccurrences = options.pageLimit
-            }
-            occurrencesLoading = false
         }
+    }
+
+    private func synchronizeOccurrenceOptions() {
+        guard !compact, occurrencesReady, ownsEntry else { return }
+        let options = occurrenceOptions
+        let previous = app.lexiconOccurrenceOptions[tabId]?[strongsId]
+        let filtersChanged = previous.map {
+            $0.edition != options.edition || $0.book != options.book || $0.renderings != options.renderings
+                || $0.sortByMatches != options.sortByMatches || $0.wordReplacerKey != options.wordReplacerKey
+        } ?? false
+        let staleOffset = app.lexiconScrollOffsets[tabId]?[strongsId] != nil
+            && app.lexiconScrollRenderingKeys[tabId]?[strongsId] != options.wordReplacerKey
+        if filtersChanged || staleOffset {
+            app.lexiconScrollOffsets[tabId]?.removeValue(forKey: strongsId)
+            app.lexiconScrollRenderingKeys[tabId]?.removeValue(forKey: strongsId)
+        }
+        app.lexiconOccurrenceOptions[tabId, default: [:]][strongsId] = options
+    }
+
+    private func installCore(_ core: LexiconEntrySnapshot) {
+        loadedCore = core
+        entry = core.entry
+        related = core.related
+        adjacent = (core.previous, core.next)
+        occurrences = core.occurrences
+        occurrencesTruncated = core.truncated
+        loaded = true
     }
 
     private func derivedTermLabel(_ term: LexiconRelated, expanded: Bool) -> some View {
@@ -1165,7 +1315,7 @@ struct LexiconEntryView: View {
         }
     }
 
-    private struct OccurrencePreview: Sendable {
+    struct OccurrencePreview: Sendable {
         let words: [Substring]
         let matches: Set<Int>
         let renderings: Set<String>
@@ -1186,7 +1336,7 @@ struct LexiconEntryView: View {
     nonisolated private static func occurrencePreview(_ occurrence: LexiconOccurrence, strongsId: String, replacerEnabled: Bool, rules: [WordReplacerRule]) -> OccurrencePreview {
         let hit = ScriptureHit(textId: occurrence.textId, bookId: occurrence.bookId, chapter: occurrence.chapter,
                                verseNum: occurrence.verseNum, text: occurrence.text, textTagged: occurrence.textTagged,
-                               matchWordIndices: occurrence.matchWordIndices, matchedStrongs: [strongsId.uppercased()])
+                               matchWordIndices: occurrence.matchWordIndices, matchedStrongs: [JSText.upper(JSText.trim(strongsId))])
         let snippet = hit.strongsSnippet(replacerEnabled: replacerEnabled, rules: rules)
         let words = (snippet?.text ?? occurrence.text).split(whereSeparator: \.isWhitespace)
         let matches = Set(snippet?.indices ?? occurrence.matchWordIndices)

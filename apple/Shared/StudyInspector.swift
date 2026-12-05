@@ -250,10 +250,12 @@ struct StudyLexiconContent: View {
         let verses = app.studyStrongsVerses(in: tabId, state: reader)
         if let id = app.findTab(tabId)?.state[lexiconKey]?.stringValue?.string {
             let canGoBack = app.canGoBackInLexicon(tabId: tabId, key: lexiconKey)
-            LexiconEntryView(strongsId: id, tabId: tabId, compact: true,
+            LexiconEntryView(strongsId: id, tabId: tabId, model: app, compact: true,
+                             inspectorKey: lexiconKey, inspectorEdition: ChapterEdition(reader),
                              compactBack: canGoBack || !verses.isEmpty ? (!canGoBack || app.lexiconBackReturnsToVerses(tabId: tabId, key: lexiconKey), {
                                  app.goBackInLexicon(tabId: tabId, key: lexiconKey)
                              }) : nil)
+                .id(tabId + "|" + lexiconKey.string + "|" + ChapterEdition(reader).key + "|" + id)
         } else if !verses.isEmpty {
             SelectedVersesStrongsView(tabId: tabId, bookId: reader.bookId, chapter: reader.chapter,
                                       textId: reader.translation, verses: verses)

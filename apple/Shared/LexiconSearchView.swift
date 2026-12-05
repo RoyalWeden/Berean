@@ -316,7 +316,7 @@ struct LexiconTabHost: View {
         if sid.isEmpty {
             LexiconSearchView(tab: tab, model: app).id(tab.id)
         } else {
-            LexiconEntryView(strongsId: sid, tabId: tab.id).id(tab.id)
+            LexiconEntryView(strongsId: sid, tabId: tab.id, model: app).id(tab.id + "|entry|" + sid)
                 .navigationTitle(tab.title)
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
