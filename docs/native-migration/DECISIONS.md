@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December5: grouped labeled choice controls must preserve button role AND default accessibility activation. Native44pt touch targets and quiet selected fill/checkmark remain. Verify physical screenshot dimensions before pointer targeting; proxy omissions do not prove broken touch, and proxy checks do not prove real VoiceOver.
+
 December5 Lexicon: cache only complete immutable corpus scopes, never partial/canceled/error arrays. Full and compact60 use separate keys. Keep tab filters/scroll/returns and revision-scoped notes outside shared corpus data. Retain prior rendered rows until complete replacement snippets can swap atomically; preserve mounted paging. Offset provenance includes exact rendering revision. Wait for known note header data before initial placement; repeated mounted reflow must not act like a new entry arrival.
 
 December5: a new explicit normal chapter visit starts at the opening; passive exact-tab resume retains its bookmark. History owns a specific visit and always has a position command, with verse/top fallback if no snapshot. In-memory save epochs and native arrival generations reject stale callbacks without changing sync/persistence formats. Restore one-shot edition handoffs once per arrival; suspend viewport snapshots until placement completes. Search data may be shared only by exact immutable request, while scroll/history remain per tab. Bounded caches do not justify a whole-app instant-transition claim.

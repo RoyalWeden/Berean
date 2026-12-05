@@ -1,5 +1,7 @@
 # AI continuity contract
 
+December5 QA guidance: DeviceHub JPEG2200x1600 screenshots render half-sized here. Use physical coordinates when AX actions are absent; do not infer app failure from half-scale pointer misses or proxy enumeration limits. Inspect small dimension metadata only, never print image byte buffers. Await copied Mac CLI launch completion and verify exact argv includes --qa-library/--qa-profile before getApp. Identify exact owned PID before termination; never quit owner Dev. Grouped controls need native role and default activation.
+
 Owner request, 2026-11-19: every AI must keep durable notes throughout the work so another AI can continue with the same principles, evidence and safeguards. This applies to Codex, Claude Code and any successor. Documentation supports actual implementation; it must not replace it with more prompts or audits.
 
 ## Start and resume

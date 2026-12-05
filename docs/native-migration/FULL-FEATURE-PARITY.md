@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December5 filter follow-up:53b6709c all3builds/signatures PASS; Mac native role/default activation/Genesis warm-reset and phone book/word/order/clear matrix accepted. Package unchanged from499tests. Real VO/deep scrolling and committed Notes cache remain open. See LEXICON-WARM-ENTRY-2026-12-05.md.
+
 December5 full/compact Lexicon entry remount work delivered: bounded complete-scope cache, initial warm data/options/viewport hydration and exact rendering/note ownership.499tests and all3ownerbuilds pass; Mac/phone functional acceptance scoped in LEXICON-WARM-ENTRY-2026-12-05.md. Deep phone scrolling, actual filter choice accessibility/VO and full instant-tab proof remain partial.
 
 December5 parity update: normal-reader explicit chapter/verse navigation and saved-tab/history semantics improved on both native platforms, with iPhone arrival ownership and scoped UI acceptance; warm Scripture Search/Lexicon browse results retained by exact request. Full Lexicon entry and Notes remount, physical momentum/VO and zero-frame all-tab acceptance remain partial/open. [Exact scroll evidence](IOS-READER-SCROLL-2026-12-05.md), [cache evidence](WARM-SEARCH-2026-12-05.md).

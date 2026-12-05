@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December5 filter follow-up:53b6709c all3builds/signatures PASS; Mac native role/default activation/Genesis warm-reset and phone book/word/order/clear matrix accepted. Package unchanged from499tests. Real VO/deep scrolling and committed Notes cache remain open. See LEXICON-WARM-ENTRY-2026-12-05.md.
+
 December5 Lexicon cache implemented/accepted in scoped matrix at4dd; continue deep phone/filter/large Greek/rapid entry/Retry/notes-revision checks from LEXICON-WARM-ENTRY-2026-12-05.md. Ownerbuilds ready. Migration remains ACTIVE.
 
 December5 updated routing: normal chapter arrival bug implemented and scoped runtime accepted at ec30d2af. Follow [remaining scroll matrix](IOS-READER-SCROLL-2026-12-05.md), [Search warm-return limits](WARM-SEARCH-2026-12-05.md) and Claude-readyCC26 in AI-WORK-QUEUE. Do not mark original parity, physical momentum or all-tab timing complete from this checkpoint.

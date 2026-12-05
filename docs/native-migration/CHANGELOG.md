@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December5 filter follow-up:53b6709c all3builds/signatures PASS; Mac native role/default activation/Genesis warm-reset and phone book/word/order/clear matrix accepted. Package unchanged from499tests. Real VO/deep scrolling and committed Notes cache remain open. See LEXICON-WARM-ENTRY-2026-12-05.md.
+
 December5 continued: complete cancellable Lexicon snapshot API with5fixture tests; bounded full/compact entry+snippet cache, synchronous warm hydration, exact rule/entry/note leases and stable mounted replacement updates. Full499tests/121suites and4dd all3ownerbuilds/signatures PASS; scoped Mac/phone acceptance in LEXICON-WARM-ENTRY-2026-12-05.md. Deep phone/filter/VO matrix remains open.
 
 December5: normal-reader arrival ownership, explicit chapter opening/history fallback/Cmd+L semantics, stale UIKit/save rejection and duplicate edition restore correction. Bounded warm Search/Lexicon browse caches plus request-lease guards. All3 owner builds/signatures PASS at ec30d2af; actual scoped Mac/iPhone matrix and7focused tests PASS. Physical race/VO/momentum and full instant-tab coverage remain open. [Scroll evidence](IOS-READER-SCROLL-2026-12-05.md), [Search evidence](WARM-SEARCH-2026-12-05.md).

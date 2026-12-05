@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December5 filter follow-up:53b6709c all3builds/signatures PASS; Mac native role/default activation/Genesis warm-reset and phone book/word/order/clear matrix accepted. Package unchanged from499tests. Real VO/deep scrolling and committed Notes cache remain open. See LEXICON-WARM-ENTRY-2026-12-05.md.
+
 December5 latest:4dd519b7 all3ownerbuilds/signatures PASS;499tests/121suites PASS. Full/compact Lexicon warm caching and scoped runtime acceptance delivered. HANDOFF/CURRENT contain exact tests, untouched-data proof, UI proxy limits and open parity work.
 
 December5: sourceec30d2af all3 owner builds/signatures PASS. iPhone explicit chapter/verse/tab/history arrival fixes and warm Search/Lexicon caches delivered; actual scoped matrix and7focused tests PASS. See [current checkpoint](CURRENT-STATE.md), [scroll matrix](IOS-READER-SCROLL-2026-12-05.md) and [warm Search](WARM-SEARCH-2026-12-05.md). Broad migration ACTIVE; physical momentum/rapid race/VO and full parity open.
