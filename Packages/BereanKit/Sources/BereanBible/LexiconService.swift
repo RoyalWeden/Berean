@@ -22,6 +22,21 @@ public struct LexiconOccurrence: Equatable, Sendable {
     public var matchWordIndices: [Int]
 }
 
+public struct LexiconEntrySnapshot: Equatable, Sendable {
+    public let entry: LexiconEntry
+    public let previous: String?
+    public let next: String?
+    public let related: [LexiconRelated]
+    public let occurrences: [LexiconOccurrence]
+    public let truncated: Bool
+}
+
+public enum LexiconSnapshotError: Error, Equatable, Sendable {
+    case invalidStrongsID(String)
+    case unavailableCorpus(String)
+    case missingOccurrence(text: String, book: String, chapter: Int, verse: Int)
+}
+
 public actor LexiconService {
     private let lexiconPath: @Sendable (Character) -> String?   // "H" / "G"
     private let textPath: @Sendable (String) -> String?
@@ -36,8 +51,12 @@ public actor LexiconService {
 
     private func connection(_ path: String?) -> SQLiteConnection? {
         guard let path else { return nil }
+        return try? openConnection(path)
+    }
+
+    private func openConnection(_ path: String) throws -> SQLiteConnection {
         if let c = open[path] { return c }
-        guard let c = try? SQLiteConnection(readOnlyPath: path) else { return nil }
+        let c = try SQLiteConnection(readOnlyPath: path)
         open[path] = c
         return c
     }
@@ -56,7 +75,11 @@ public actor LexiconService {
     public func entry(_ strongsNum: String) -> LexiconEntry? {
         let num = Self.normalizedId(strongsNum)
         guard let lang = num.first, lang == "H" || lang == "G", let db = lexicon(lang) else { return nil }
-        return (try? db.query("SELECT * FROM entries WHERE strongs_id = ?", [.text(num)]))?.first.map(Self.mapEntry)
+        return try? readEntry(num, in: db)
+    }
+
+    private func readEntry(_ id: String, in db: SQLiteConnection) throws -> LexiconEntry? {
+        try db.query("SELECT * FROM entries WHERE strongs_id = ?", [.text(id)]).first.map(Self.mapEntry)
     }
 
     /// Find the nearest existing entries in the same lexicon, ordered by Strong's number.
@@ -65,42 +88,81 @@ public actor LexiconService {
         guard let language = id.first, language == "H" || language == "G",
               let number = Int64(id.dropFirst().prefix(while: \.isNumber)),
               let db = lexicon(language) else { return (nil, nil) }
-        func neighbor(before: Bool) -> String? {
-            let comparison = before ? "<" : ">"
-            let direction = before ? "DESC" : "ASC"
-            let sql = """
-                SELECT strongs_id FROM entries
-                WHERE (CAST(SUBSTR(strongs_id, 2) AS INTEGER), strongs_id) \(comparison) (?, ?)
-                ORDER BY CAST(SUBSTR(strongs_id, 2) AS INTEGER) \(direction), strongs_id \(direction)
-                LIMIT 1
-                """
-            return (try? db.query(sql, [.integer(number), .text(id)]))?.first?["strongs_id"]?.string
-        }
-        return (neighbor(before: true), neighbor(before: false))
+        return (try? neighbor(id, number: number, in: db, before: true),
+                try? neighbor(id, number: number, in: db, before: false))
+    }
+
+    private func neighbor(_ id: String, number: Int64, in db: SQLiteConnection, before: Bool) throws -> String? {
+        let comparison = before ? "<" : ">"
+        let direction = before ? "DESC" : "ASC"
+        let sql = """
+            SELECT strongs_id FROM entries
+            WHERE (CAST(SUBSTR(strongs_id, 2) AS INTEGER), strongs_id) \(comparison) (?, ?)
+            ORDER BY CAST(SUBSTR(strongs_id, 2) AS INTEGER) \(direction), strongs_id \(direction)
+            LIMIT 1
+            """
+        return try db.query(sql, [.integer(number), .text(id)]).first?["strongs_id"]?.string
     }
 
     /// `getRelated` — entries whose derivation cites this one (Hebrew: bare number as a whole token).
     public func related(_ strongsNum: String) -> [LexiconRelated] {
         let num = Self.normalizedId(strongsNum)
+        guard let lang = num.first, lang == "H" || lang == "G", let db = lexicon(lang) else { return [] }
+        return (try? readRelated(num, in: db)) ?? []
+    }
+
+    private func readRelated(_ num: String, in db: SQLiteConnection) throws -> [LexiconRelated] {
         let sql = "SELECT strongs_id, word, transliteration, short_def, derivation FROM entries WHERE derivation LIKE ? AND strongs_id != ? LIMIT ?"
-        var rows: [SQLiteRow] = []
+        let rows: [SQLiteRow]
         if num.hasPrefix("H") {
             var bare = String(num.dropFirst())
             while bare.count > 1, bare.first == "0", let second = bare.dropFirst().first, second.isASCII, second.isNumber { bare.removeFirst() }
-            if !bare.isEmpty, let db = lexicon("H") {
-                let candidates = (try? db.query(sql, [.text("%\(bare)%"), .text(num), .integer(400)])) ?? []
-                rows = Array(candidates.filter { r in
-                    guard let d = r["derivation"]?.string, !d.isEmpty else { return false }
-                    return Self.containsWholeNumber(d, bare)
-                }.prefix(12))
-            }
-        } else if num.hasPrefix("G"), let db = lexicon("G") {
-            rows = (try? db.query(sql, [.text("%\(num)%"), .text(num), .integer(12)])) ?? []
+            guard !bare.isEmpty else { return [] }
+            let candidates = try db.query(sql, [.text("%\(bare)%"), .text(num), .integer(400)])
+            rows = Array(candidates.filter { r in
+                guard let d = r["derivation"]?.string, !d.isEmpty else { return false }
+                return Self.containsWholeNumber(d, bare)
+            }.prefix(12))
+        } else {
+            rows = try db.query(sql, [.text("%\(num)%"), .text(num), .integer(12)])
         }
         return rows.map { r in
             LexiconRelated(strongsNum: r["strongs_id"]?.string ?? "", lemma: r["word"]?.string ?? "",
                            transliteration: r["transliteration"]?.string ?? "", gloss: r["short_def"]?.string ?? "")
         }
+    }
+
+    /// Load an entry and its complete requested corpus scope. A nil result means the entry is absent.
+    /// A quick limit keeps the existing inspector sampling rules, including a per-edition limit.
+    public func loadEntrySnapshot(_ strongsNum: String, quickLimit: Int? = nil) throws -> LexiconEntrySnapshot? {
+        try Task.checkCancellation()
+        let id = Self.normalizedId(strongsNum)
+        guard let lang = id.first, let editions = Self.occurrenceTexts[lang],
+              let number = Int64(id.dropFirst().prefix(while: \.isNumber)) else {
+            throw LexiconSnapshotError.invalidStrongsID(id)
+        }
+        guard let path = lexiconPath(lang) else { throw LexiconSnapshotError.unavailableCorpus(String(lang)) }
+        let db = try openConnection(path)
+        let entry = try readEntry(id, in: db)
+        try Task.checkCancellation()
+        guard let entry else { return nil }
+
+        let previous = try neighbor(id, number: number, in: db, before: true)
+        let next = try neighbor(id, number: number, in: db, before: false)
+        let related = try readRelated(id, in: db)
+        let gloss = VerseDisplay.glossWords(entry.gloss)
+        let rows: [LexiconOccurrence]
+        let truncated: Bool
+        if let quickLimit {
+            (rows, truncated) = try readOccurrenceBatch(id, editions: editions, scope: nil, quickLimit: quickLimit,
+                                                       strict: true, gloss: { gloss })
+        } else {
+            rows = try readAllOccurrences(id, editions: editions, gloss: gloss, strict: true)
+            truncated = false
+        }
+        try Task.checkCancellation()
+        return LexiconEntrySnapshot(entry: entry, previous: previous, next: next, related: related,
+                                    occurrences: rows, truncated: truncated)
     }
 
     /// `/(^|[^0-9])<bare>(?![0-9])/` with `bare` matched literally (TypeScript interpolates it unescaped;
@@ -269,8 +331,29 @@ public actor LexiconService {
         let num = Self.normalizedId(strongsNum)
         guard let lang = num.first, let editions = Self.occurrenceTexts[lang],
               let lex = lexicon(lang) else { return [] }
+        return (try? readAllOccurrences(num, editions: editions, gloss: occurrenceGloss(num, in: lex), strict: false)) ?? []
+    }
+
+    private func occurrenceGloss(_ num: String, in lex: SQLiteConnection) -> [String] {
         let shortDef = (try? lex.query("SELECT short_def FROM entries WHERE strongs_id = ?", [.text(num)]))?.first?.values.first?.string ?? ""
-        let gloss = VerseDisplay.glossWords(shortDef)
+        return VerseDisplay.glossWords(shortDef)
+    }
+
+    private func occurrenceConnection(_ edition: String, strict: Bool) throws -> SQLiteConnection? {
+        if strict {
+            try Task.checkCancellation()
+            guard let path = textPath(edition) else { throw LexiconSnapshotError.unavailableCorpus(edition) }
+            return try openConnection(path)
+        }
+        return connection(textPath(edition))
+    }
+
+    private func occurrenceRows(_ db: SQLiteConnection, _ sql: String, _ params: [SQLiteValue], strict: Bool) throws -> [SQLiteRow] {
+        if strict { return try db.query(sql, params) }
+        return (try? db.query(sql, params)) ?? []
+    }
+
+    private func readAllOccurrences(_ num: String, editions: [String], gloss: [String], strict: Bool) throws -> [LexiconOccurrence] {
         let params: [SQLiteValue] = [.text("%{\(num)}%"), .text("%{\(num)|%"), .text("%|\(num)}%"), .text("%|\(num)|%")]
         let sql = """
             SELECT book_id, chapter, verse_num, text, text_tagged FROM verses
@@ -279,12 +362,13 @@ public actor LexiconService {
             """
         var matches: [LexiconOccurrence] = []
         for edition in editions {
-            guard !Task.isCancelled else { return [] }
-            guard let db = connection(textPath(edition)), let rows = try? db.query(sql, params) else { continue }
+            try Task.checkCancellation()
+            guard let db = try occurrenceConnection(edition, strict: strict) else { continue }
+            let rows = try occurrenceRows(db, sql, params, strict: strict)
             var seen = Set<String>()
             var matchesByBook: [String: [LexiconOccurrence]] = [:]
             for row in rows {
-                guard !Task.isCancelled else { return [] }
+                try Task.checkCancellation()
                 let book = row.values[0].string ?? ""
                 let chapter = row.values[1].int ?? 0
                 let verse = row.values[2].int ?? 0
@@ -308,37 +392,52 @@ public actor LexiconService {
     /// Report whether any edition has additional matches beyond the returned sample.
     public func occurrenceBatch(_ strongsNum: String, bookId: String? = nil, quickLimit: Int? = nil) -> (rows: [LexiconOccurrence], truncated: Bool) {
         let num = Self.normalizedId(strongsNum)
-        guard let lang = num.first, lang == "H" || lang == "G", let lex = lexicon(lang) else { return ([], false) }
-        let isGreek = lang == "G"
+        guard let lang = num.first, let editions = Self.occurrenceTexts[lang], let lex = lexicon(lang) else { return ([], false) }
         let scope = bookId.map { JSText.upper($0) }
-        let kjva = connection(textPath("kjva")), lxx = connection(textPath("lxx"))
+        return (try? readOccurrenceBatch(num, editions: editions, scope: scope, quickLimit: quickLimit, strict: false,
+                                         gloss: { occurrenceGloss(num, in: lex) })) ?? ([], false)
+    }
+
+    private func readOccurrenceBatch(_ num: String, editions: [String], scope: String?, quickLimit: Int?, strict: Bool,
+                                     gloss: () -> [String]) throws -> (rows: [LexiconOccurrence], truncated: Bool) {
         var truncated = false
-        func scan(_ db: SQLiteConnection?, _ textId: String, _ limit: Int) -> [(String, Int, Int, String)] {
-            guard let db else { return [] }
-            var params: [SQLiteValue] = [.text("%{\(num)}%"), .text("%{\(num)|%"), .text("%|\(num)}%"), .text("%|\(num)|%")]
-            if let scope { params.append(.text(scope)) }
-            params.append(.integer(Int64(limit >= 0 && limit < Int.max ? limit + 1 : limit)))
-            let sql = """
-                SELECT book_id, chapter, verse_num as verse FROM verses
-                           WHERE (text_tagged LIKE ? OR text_tagged LIKE ? OR text_tagged LIKE ? OR text_tagged LIKE ?)\(scope != nil ? " AND book_id = ?" : "")
-                           ORDER BY book_id, chapter, verse_num LIMIT ?
-                """
-            let rows = (try? db.query(sql, params)) ?? []
+        let limit = quickLimit ?? (editions.count > 1 ? 500 : 1000)
+        var params: [SQLiteValue] = [.text("%{\(num)}%"), .text("%{\(num)|%"), .text("%|\(num)}%"), .text("%|\(num)|%")]
+        if let scope { params.append(.text(scope)) }
+        params.append(.integer(Int64(limit >= 0 && limit < Int.max ? limit + 1 : limit)))
+        let sql = """
+            SELECT book_id, chapter, verse_num as verse FROM verses
+                       WHERE (text_tagged LIKE ? OR text_tagged LIKE ? OR text_tagged LIKE ? OR text_tagged LIKE ?)\(scope != nil ? " AND book_id = ?" : "")
+                       ORDER BY book_id, chapter, verse_num LIMIT ?
+            """
+        var matches: [LexiconOccurrence] = []
+        var glossWords: [String]?
+        for edition in editions {
+            guard let db = try occurrenceConnection(edition, strict: strict) else { continue }
+            let rows = try occurrenceRows(db, sql, params, strict: strict)
             if limit >= 0 && rows.count > limit { truncated = true }
-            return rows.prefix(limit >= 0 ? limit : rows.count).map { ($0.values[0].string ?? "", $0.values[1].int ?? 0, $0.values[2].int ?? 0, textId) }
+            let sample = rows.prefix(limit >= 0 ? limit : rows.count)
+            guard !sample.isEmpty else { continue }
+            let words = glossWords ?? gloss()
+            glossWords = words
+            for occurrence in sample {
+                if strict { try Task.checkCancellation() }
+                let book = occurrence.values[0].string ?? ""
+                let chapter = occurrence.values[1].int ?? 0
+                let verse = occurrence.values[2].int ?? 0
+                let row = try occurrenceRows(db,
+                    "SELECT text, text_tagged FROM verses WHERE book_id = ? AND chapter = ? AND verse_num = ? LIMIT 1",
+                    [.text(book), .integer(Int64(chapter)), .integer(Int64(verse))], strict: strict).first
+                if strict && row == nil {
+                    throw LexiconSnapshotError.missingOccurrence(text: edition, book: book, chapter: chapter, verse: verse)
+                }
+                let text = row?.values[0].string ?? ""
+                let tagged = row?.values[1].string
+                matches.append(LexiconOccurrence(bookId: book, chapter: chapter, verseNum: verse, text: text, textTagged: tagged,
+                                                 textId: edition, matchWordIndices: Self.occurrenceIndices(
+                                                    tagged: tagged, plain: text, num: num, gloss: words)))
+            }
         }
-        let raw = isGreek ? scan(kjva, "kjva", quickLimit ?? 500) + scan(lxx, "lxx", quickLimit ?? 500) : scan(kjva, "kjva", quickLimit ?? 1000)
-        if raw.isEmpty { return ([], truncated) }
-        let shortDef = (try? lex.query("SELECT short_def FROM entries WHERE strongs_id = ?", [.text(num)]))?.first?.values.first?.string ?? ""
-        let gloss = VerseDisplay.glossWords(shortDef)
-        let rows = raw.map { b, c, v, t in
-            let db = t == "lxx" ? lxx : kjva
-            let row = (try? db?.query("SELECT text, text_tagged FROM verses WHERE book_id = ? AND chapter = ? AND verse_num = ? LIMIT 1",
-                                      [.text(b), .integer(Int64(c)), .integer(Int64(v))]))??.first
-            let text = row?.values[0].string ?? "", tagged = row?.values[1].string
-            return LexiconOccurrence(bookId: b, chapter: c, verseNum: v, text: text, textTagged: tagged, textId: t,
-                                     matchWordIndices: Self.occurrenceIndices(tagged: tagged, plain: text, num: num, gloss: gloss))
-        }
-        return (rows, truncated)
+        return (matches, truncated)
     }
 }
