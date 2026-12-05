@@ -415,7 +415,7 @@ struct NotesHomeView: View {
         let query = browseBinding(\.query)
         let seed = app.notesSearchSeed
         let folder = location
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField(hasFolderScope && !browseOptions.searchEverywhere ? "Search this folder" : "Search all notes", text: query)
                 .textFieldStyle(.plain)
