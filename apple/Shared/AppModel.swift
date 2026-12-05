@@ -1927,9 +1927,11 @@ final class AppModel {
                              preferActiveTab: Bool = false,
                              canReplace: (BereanWorkspace.Tab) -> Bool = { _ in true },
                              matches: ((BereanWorkspace.Tab) -> Bool)? = nil) -> Bool {
-        if preferActiveTab, let current = activeTab,
+        if preferActiveTab,
            replaceCurrentTab(type, in: space, title: title, state: state, origin: origin) {
-            return current.tabType == type && current.spaceId == space && matches?(current) == true
+            // Editing the location is an explicit visit even when its chapter
+            // matches. Passive exact-tab reuse is handled below and by Go.
+            return false
         }
         let candidates = tabs(in: space).filter { $0.tabType == type }
         let currentId = activeTabId(in: space)
