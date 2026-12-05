@@ -56,6 +56,7 @@ struct IOSChapterTextView: UIViewRepresentable {
     var actionClearance: CGFloat = 0
     var animateOutline = true
     var scrollRevision: UUID?
+    var positionEpoch: UInt64 = 0
     let positionReader: ScripturePositionReader
     var restorePosition: () -> ScriptureReadingPosition? = { nil }
     var historyRestore: ScriptureHistoryRestore?
@@ -102,7 +103,8 @@ struct IOSChapterTextView: UIViewRepresentable {
         layout.view = view
         view.reader = context.coordinator
         positionReader.capture = { [weak coordinator = context.coordinator, weak view] preferred in
-            guard let coordinator, let view else { return nil }
+            guard let coordinator, let view,
+                  coordinator.parent.isHistoryRestoreCurrent(coordinator.parent.historyRestore?.revision) else { return nil }
             return coordinator.readingPosition(in: view, preferred: preferred)
         }
         positionReader.find = { [weak coordinator = context.coordinator, weak view] query, step in
@@ -176,11 +178,28 @@ struct IOSChapterTextView: UIViewRepresentable {
             // capture its outgoing viewport. Don't mutate model state mid-update.
             DispatchQueue.main.async { previous.savePosition(position) }
         }
+        let samePassage = coordinator.passageId == passageId
+        let incomingTarget = scrollTarget.map {
+            ScriptureScrollTarget(verse: $0, lastSelectedVerse: selectedVerses.max(), revision: scrollRevision)
+        }
+        let newHistory = historyRestore.map { $0.revision != coordinator.inboundHistory } ?? false
+        let newTarget = incomingTarget.map { $0 != coordinator.inboundTarget } ?? false
+        let newArrival = !samePassage || coordinator.inboundEpoch != positionEpoch || newHistory || newTarget
+        if newArrival {
+            coordinator.viewportGeneration = UUID()
+            coordinator.viewportReady = false
+            coordinator.inboundHistory = historyRestore?.revision
+            coordinator.inboundTarget = incomingTarget
+            coordinator.inboundEpoch = positionEpoch
+            view.cancelViewportActions()
+            view.stopScrollingAndZooming()
+            coordinator.lastTarget = nil
+        }
+        let generation = coordinator.viewportGeneration
         coordinator.parent = self
         let key = Key(header: header, tags: chapterTags.map { TagKey(name: $0.name, color: $0.color, slot: $0.slot) }, chapterStudy: chapterStudy,
                       verses: verses, style: style, dark: colorScheme == .dark)
         view.updateOutlineMotion()
-        let samePassage = coordinator.passageId == passageId
         let rerender = key != coordinator.key || !samePassage
         let previousSelection = coordinator.renderedSelection
         let revealSelection = samePassage && !selectedVerses.subtracting(previousSelection).isEmpty
@@ -252,10 +271,11 @@ struct IOSChapterTextView: UIViewRepresentable {
         if previousSelection != selectedVerses || !samePassage {
             view.layoutManager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: view.textStorage.length))
         }
-        if revealSelection, scrollTarget == nil, historyRestore == nil {
+        if revealSelection, !newArrival, scrollTarget == nil, historyRestore == nil {
             let currentPassage = passageId
             DispatchQueue.main.async { [weak view, weak coordinator] in
                 guard let view, let coordinator, coordinator.passageId == currentPassage,
+                      coordinator.viewportGeneration == generation, coordinator.viewportReady,
                       coordinator.parent.passageId == currentPassage, coordinator.parent.scrollTarget == nil,
                       coordinator.parent.selectedVerses == selectedVerses,
                       coordinator.parent.isHistoryRestoreCurrent(nil) else { return }
@@ -281,33 +301,39 @@ struct IOSChapterTextView: UIViewRepresentable {
                 }
             }
         }
-        if (!samePassage || historyRestore != nil), scrollTarget == nil {
+        if (newArrival || historyRestore != nil), scrollTarget == nil {
             let restore = historyRestore
             let revision = restore?.revision
             view.afterViewportLayout { [weak view, weak coordinator] in
                 guard let view, let coordinator, coordinator.passageId == passageId, coordinator.parent.passageId == passageId,
+                      coordinator.viewportGeneration == generation,
                       coordinator.parent.scrollTarget == nil, coordinator.parent.historyRestore?.revision == revision,
-                      coordinator.parent.isHistoryRestoreCurrent(revision),
-                      let position = restore?.position ?? coordinator.parent.restorePosition() else { return }
+                      coordinator.parent.isHistoryRestoreCurrent(revision) else { return }
+                let position = restore?.position ?? coordinator.parent.restorePosition()
+                    ?? ScriptureReadingPosition(offset: 0, verse: nil)
                 if restore != nil { view.discardResizeAnchor() }
                 coordinator.restoreReadingPosition(position, in: view)
+                coordinator.viewportReady = true
+                view.rememberViewportPosition()
                 if let restore { coordinator.parent.finishHistoryRestore(restore, coordinator.readingPosition(in: view)) }
             }
         }
         if rerender {
             coordinator.refreshFindAfterRender(in: view, samePassage: samePassage)
         }
-        if scrollTarget == nil { coordinator.lastTarget = nil }
-        if let target = scrollTarget, let range = coordinator.verseRanges[target] {
+        if scrollTarget == nil { coordinator.lastTarget = nil; coordinator.inboundTarget = nil }
+        if let target = scrollTarget, coordinator.verseRanges[target] != nil {
             let request = ScriptureScrollTarget(verse: target, lastSelectedVerse: selectedVerses.max(), revision: scrollRevision)
             guard request != coordinator.lastTarget else { return }
             coordinator.lastTarget = request
             let currentPassage = passageId
             view.afterViewportLayout { [weak view, weak coordinator] in
                 guard let view, let coordinator, coordinator.passageId == currentPassage,
+                      coordinator.viewportGeneration == generation,
                       coordinator.parent.scrollTarget == target, coordinator.lastTarget == request,
                       coordinator.parent.isHistoryRestoreCurrent(nil),
                       coordinator.parent.selectedVerses.max() == request.lastSelectedVerse,
+                      let range = coordinator.verseRanges[target],
                       NSMaxRange(range) <= view.textStorage.length else { return }
                 let lastRange = request.lastSelectedVerse.flatMap { verse in
                     verse >= target ? coordinator.verseRanges[verse] : nil
@@ -331,6 +357,8 @@ struct IOSChapterTextView: UIViewRepresentable {
                 }
                 let bottom = view.contentSize.height + inset.bottom - view.bounds.height
                 view.setContentOffset(CGPoint(x: 0, y: max(-inset.top, min(y, bottom))), animated: false)
+                coordinator.viewportReady = true
+                view.rememberViewportPosition()
                 // Programmatic verse jumps have no drag-end event to checkpoint their destination.
                 coordinator.checkpointPosition(in: view)
             }
@@ -397,7 +425,7 @@ struct IOSChapterTextView: UIViewRepresentable {
 
         func rememberViewportPosition() {
             guard !bounds.isEmpty, bounds.size == viewportSize, pendingViewportAction == nil,
-                  resizeRestore == nil, let reader else { return }
+                  resizeRestore == nil, let reader, reader.viewportReady else { return }
             let top = max(0, contentOffset.y + adjustedContentInset.top)
             if positionPassage == reader.passageId, let positionBeforeResize,
                positionBeforeResize.selectedVerses == reader.parent.selectedVerses,
@@ -414,6 +442,11 @@ struct IOSChapterTextView: UIViewRepresentable {
             resizeRestore = nil
             positionBeforeResize = nil
             positionPassage = nil
+        }
+
+        func cancelViewportActions() {
+            pendingViewportAction = nil
+            discardResizeAnchor()
         }
 
         func afterViewportLayout(_ action: @escaping () -> Void) {
@@ -438,6 +471,7 @@ struct IOSChapterTextView: UIViewRepresentable {
                       positionPassage == reader.passageId,
                       resizeRestore != nil || abs(previousSize.width - viewportSize.width) > 1 {
                 let passage = reader.passageId
+                let generation = reader.viewportGeneration
                 let jump = reader.lastTarget
                 let revealSelection = selectionVisibleBeforeResize
                 resizeRestore?.cancel()
@@ -447,6 +481,8 @@ struct IOSChapterTextView: UIViewRepresentable {
                     guard !Task.isCancelled, let self else { return }
                     defer { resizeRestore = nil; rememberViewportPosition() }
                     guard let reader, reader.passageId == passage, reader.parent.passageId == passage,
+                          reader.viewportGeneration == generation, reader.viewportReady,
+                          reader.parent.isHistoryRestoreCurrent(nil),
                           reader.lastTarget == jump, !isDragging, !isDecelerating else { return }
                     reader.restoreReadingPosition(position, in: self, revealSelection: revealSelection)
                     positionBeforeResize = nil
@@ -597,8 +633,10 @@ struct IOSChapterTextView: UIViewRepresentable {
             let result = refreshFindHighlight(in: view)
             guard !query.isEmpty else { return }
             let passage = parent.passageId
+            let generation = viewportGeneration
             view.afterViewportLayout { [weak self, weak view] in
                 guard let self, let view, view.window != nil, passageId == passage, parent.passageId == passage,
+                      viewportGeneration == generation, parent.isHistoryRestoreCurrent(nil),
                       findQuery == query, parent.findQuery == query, findMatches.count == result.total,
                       (findHighlight.isEmpty ? 0 : findIndex + 1) == result.current else { return }
                 if !samePassage, parent.historyRestore == nil, parent.scrollTarget == nil {
@@ -667,7 +705,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
 
         func readingPosition(in view: UITextView, preferred: Int? = nil) -> ScriptureReadingPosition? {
-            guard passageId == parent.passageId else { return nil }
+            guard viewportReady, !view.bounds.isEmpty, passageId == parent.passageId else { return nil }
             let inset = view.adjustedContentInset
             let top = view.contentOffset.y + inset.top
             let offset = max(0, top)
@@ -886,6 +924,11 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
 
         var passageId: String?
+        var viewportGeneration = UUID()
+        var viewportReady = false
+        var inboundHistory: UUID?
+        var inboundEpoch: UInt64?
+        var inboundTarget: ScriptureScrollTarget?
         var lastTarget: ScriptureScrollTarget?
         var editionArrival: ScriptureEditionArrival?
         var verseRanges: [Int: NSRange] = [:]
@@ -1192,6 +1235,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             guard !parent.selectedVerses.isEmpty, !textSelectionCleanupQueued else { return }
             textSelectionCleanupQueued = true
             let passage = parent.passageId
+            let generation = viewportGeneration
             // UIKit also reports selection during representable updates. Wait
             // for a meaningful native range to survive that update before
             // leaving whole-verse mode, preserving the native handles/menu.
@@ -1199,6 +1243,7 @@ struct IOSChapterTextView: UIViewRepresentable {
                 guard let self else { return }
                 self.textSelectionCleanupQueued = false
                 guard let view, self.passageId == passage, self.parent.passageId == passage,
+                      self.viewportGeneration == generation, self.viewportReady,
                       view.selectedRange.length > 0, !self.parent.selectedVerses.isEmpty else { return }
                 self.traceTap("clear-whole-selection", in: view)
                 self.bodyTapIntent.reset()

@@ -1021,6 +1021,7 @@ final class AppModel {
         pendingCompareBookmarks.removeValue(forKey: tabId)
         compareBookmarkRecords.removeValue(forKey: tabId)
         compareSelections.removeValue(forKey: tabId)
+        scripturePositionEpochs.removeValue(forKey: tabId)
         if compareHistoryRestore?.tabID == tabId { compareHistoryRestore = nil }
         studyVerseFocus.removeValue(forKey: tabId)
         dailyTimelinePositions.removeValue(forKey: tabId)
@@ -1310,6 +1311,10 @@ final class AppModel {
             destination.state = SearchViewports.installing(record, in: destination.state)
             stagedSearch = record
         }
+        if destination.tabType == .bible {
+            let reader = BibleState(destination.state)
+            if !reader.compareMode { advanceScripturePositionEpoch(for: id, edition: ChapterEdition(reader)) }
+        }
         guard sessions[sessionIndex].replaceTabContent(id, with: destination) != nil else { return }
         if destination.tabType == .bible { cacheCompareBookmarkState(destination.state, for: id) }
         currentSearchVisits.removeValue(forKey: id)
@@ -1367,9 +1372,8 @@ final class AppModel {
                 let edition = ChapterEdition(state)
                 let position = ReaderViewports.position(in: location.tab.state, chapter: edition.key).map(ScriptureReadingPosition.init)
                 scriptureReadingPositions[id, default: [:]][edition.key] = position
-                if let position {
-                    scriptureHistoryRestore = ScriptureHistoryRestore(tabID: id, edition: edition, position: position)
-                }
+                scriptureHistoryRestore = ScriptureHistoryRestore(tabID: id, edition: edition,
+                    position: position ?? ScriptureReadingPosition(offset: 0, verse: state.verse))
             }
         }
         notesBrowseOptions[id] = location.notesOptions
@@ -1746,6 +1750,7 @@ final class AppModel {
     @ObservationIgnored var readerChapterOrder: [ChapterEdition] = []
     @ObservationIgnored var readerChapterLoads: [ChapterEdition: Task<PreparedReaderChapter, Never>] = [:]
     @ObservationIgnored var scriptureReadingPositions: [String: [String: ScriptureReadingPosition]] = [:]
+    @ObservationIgnored private var scripturePositionEpochs: [String: [ChapterEdition: UInt64]] = [:]
     var scriptureJumpRequest: (tabID: String, chapter: ChapterEdition, revision: UUID)?
     var scriptureHistoryRestore: ScriptureHistoryRestore?
     @ObservationIgnored var scriptureEditionSources: [String: (source: ChapterEdition, target: ChapterEdition, position: ScriptureReadingPosition?)] = [:]
@@ -1916,11 +1921,16 @@ final class AppModel {
         }
     }
 
+    /// Returns whether an existing exact destination was resumed without a new visit.
+    @discardableResult
     private func openOrReuse(_ type: TabType, in space: SpaceId, title: String, state: JSObject, origin: BereanWorkspace.Tab? = nil,
                              preferActiveTab: Bool = false,
                              canReplace: (BereanWorkspace.Tab) -> Bool = { _ in true },
-                             matches: ((BereanWorkspace.Tab) -> Bool)? = nil) {
-        if preferActiveTab, replaceCurrentTab(type, in: space, title: title, state: state, origin: origin) { return }
+                             matches: ((BereanWorkspace.Tab) -> Bool)? = nil) -> Bool {
+        if preferActiveTab, let current = activeTab,
+           replaceCurrentTab(type, in: space, title: title, state: state, origin: origin) {
+            return current.tabType == type && current.spaceId == space && matches?(current) == true
+        }
         let candidates = tabs(in: space).filter { $0.tabType == type }
         let currentId = activeTabId(in: space)
         let writable = candidates.filter { !$0.isPinned && canReplace($0) }
@@ -1931,15 +1941,18 @@ final class AppModel {
         let destination = preferred ?? exact.first(where: { $0.id == currentId }) ?? exact.first
             ?? writable.first(where: { $0.id == currentId }) ?? writable.first
         if let tab = destination {
-            if !exact.contains(where: { $0.id == tab.id }) {
+            let reused = exact.contains { $0.id == tab.id }
+            if !reused {
                 update(tab.id) { tab in
                     for field in state.entries { tab.state[field.key.string] = field.value }
                     tab.title = title
                 }
             }
             select(tab.id, in: space)
+            return reused
         } else {
             openTab(type, in: space, title: title, state: state, origin: origin)
+            return false
         }
     }
 
@@ -2583,6 +2596,7 @@ final class AppModel {
         let title = Reference.readerChapterLabel(st.bookId, st.chapter, textId: st.translation)
         let passage = ResolvedPassage(textId: st.translation, bookId: st.bookId, chapter: st.chapter, verse: verse,
                                       endVerse: st.endVerse, verseGroups: verseGroups)
+        let reusedExact: Bool
         if reuseTab {
             var location = JSObject()
             location["bookId"] = .string(JSString(st.bookId))
@@ -2592,10 +2606,11 @@ final class AppModel {
             location["endVerse"] = st.endVerse.map { .number(Double($0)) } ?? .null
             location["endChapter"] = .null
             location["nativeSelectedVerses"] = passage.savedSelection
-            openOrReuse(.bible, in: .scripture, title: title, state: location,
+            reusedExact = openOrReuse(.bible, in: .scripture, title: title, state: location,
                         preferActiveTab: preferActiveTab, canReplace: { !BibleState($0.state).compareMode && $0.state["endChapter"]?.numberValue == nil },
                         matches: passage.isShown(in:))
         } else {
+            reusedExact = false
             var state = st.object
             if !verseGroups.isEmpty { state["nativeSelectedVerses"] = passage.savedSelection }
             // New reader tabs start in the chosen default layout (original `defaultScriptureLayout`, Mac).
@@ -2604,8 +2619,13 @@ final class AppModel {
             }
             openTab(.bible, in: .scripture, title: title, state: state)
         }
-        if verse != nil, let tab = activeTab, tab.tabType == .bible, passage.isShown(in: tab, allowCompare: true) {
-            requestScriptureJump(in: tab.id, to: ChapterEdition(st))
+        if let tab = activeTab, tab.tabType == .bible, passage.isShown(in: tab, allowCompare: true) {
+            let edition = ChapterEdition(st)
+            if verse != nil {
+                requestScriptureJump(in: tab.id, to: edition)
+            } else if !reusedExact {
+                requestScriptureOpening(in: tab.id, to: edition)
+            }
         }
     }
 
@@ -2654,7 +2674,29 @@ final class AppModel {
         if saveTask == nil { scheduleSave() }
     }
 
+    func scripturePositionEpoch(for tabID: String, edition: ChapterEdition) -> UInt64 {
+        scripturePositionEpochs[tabID]?[edition] ?? 0
+    }
+
+    private func advanceScripturePositionEpoch(for tabID: String, edition: ChapterEdition) {
+        scripturePositionEpochs[tabID, default: [:]][edition, default: 0] &+= 1
+    }
+
+    func requestScriptureOpening(in tabID: String, to chapter: ChapterEdition, atEnd: Bool = false) {
+        guard let tab = findTab(tabID), tab.tabType == .bible else { return }
+        let reader = BibleState(tab.state)
+        guard !reader.compareMode, ChapterEdition(reader) == chapter, reader.verse == nil else { return }
+        advanceScripturePositionEpoch(for: tabID, edition: chapter)
+        if scriptureJumpRequest?.tabID == tabID { scriptureJumpRequest = nil }
+        if scriptureHistoryRestore?.tabID == tabID { scriptureHistoryRestore = nil }
+        scriptureEditionSources.removeValue(forKey: tabID)
+        let position = ScriptureReadingPosition(offset: 0, verse: nil, atEnd: atEnd)
+        saveScripturePosition(tabId: tabID, edition: chapter, position: position)
+        scriptureHistoryRestore = ScriptureHistoryRestore(tabID: tabID, edition: chapter, position: position)
+    }
+
     func requestScriptureJump(in tabID: String, to chapter: ChapterEdition) {
+        advanceScripturePositionEpoch(for: tabID, edition: chapter)
         if scriptureHistoryRestore?.tabID == tabID { scriptureHistoryRestore = nil }
         scriptureReadingPositions[tabID]?.removeValue(forKey: chapter.key)
         update(tabID, recordHistory: false) {

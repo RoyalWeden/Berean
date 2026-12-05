@@ -348,10 +348,13 @@ extension AppModel {
         return position
     }
 
-    func saveScripturePosition(tabId: String, edition: ChapterEdition, position: ScriptureReadingPosition) {
+    func saveScripturePosition(tabId: String, edition: ChapterEdition, position: ScriptureReadingPosition,
+                               expectedEpoch: UInt64? = nil) {
+        guard let tab = findTab(tabId), tab.tabType == .bible,
+              expectedEpoch.map({ $0 == scripturePositionEpoch(for: tabId, edition: edition) }) ?? true else { return }
         if let restore = scriptureHistoryRestore, restore.tabID == tabId, restore.edition == edition { return }
         scriptureReadingPositions[tabId, default: [:]][edition.key] = position
-        guard let persisted = position.persisted, let tab = findTab(tabId), tab.tabType == .bible else { return }
+        guard let persisted = position.persisted else { return }
         guard ReaderViewports.position(in: tab.state, chapter: edition.key) != persisted else { return }
         update(tabId, recordHistory: false) {
             $0.state = ReaderViewports.updating($0.state, chapter: edition.key, position: persisted)
@@ -810,6 +813,8 @@ struct ScriptureView: View {
 
     var body: some View {
         let st = state
+        let edition = ChapterEdition(st)
+        let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: edition)
         Group {
             if st.compareMode {
                 #if os(iOS)
@@ -860,8 +865,11 @@ struct ScriptureView: View {
             #endif
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase != .active, !st.compareMode, let position = positionReader.capture(nil) else { return }
-            app.saveScripturePosition(tabId: tabId, edition: ChapterEdition(st), position: position)
+            guard phase != .active, !st.compareMode, app.activeTab?.id == tabId,
+                  !state.compareMode, ChapterEdition(state) == edition,
+                  positionEpoch == app.scripturePositionEpoch(for: tabId, edition: edition),
+                  let position = positionReader.capture(nil) else { return }
+            app.saveScripturePosition(tabId: tabId, edition: edition, position: position, expectedEpoch: positionEpoch)
             app.saveNow()
         }
         .task(id: strongsEditions) {
@@ -1119,7 +1127,8 @@ struct ScriptureView: View {
 
     /// An explicit destination wins even if the reader mounts after the request arrived.
     private func consumeVerseJump(for state: BibleState) -> Bool {
-        guard let request = app.scriptureJumpRequest, request.tabID == tabId,
+        guard app.activeTab?.id == tabId, historyRestore(for: state) == nil,
+              let request = app.scriptureJumpRequest, request.tabID == tabId,
               request.chapter == ChapterEdition(state) else { return false }
         scrollRevision = request.revision
         if app.presenterAnchor?.tabId == tabId, app.presenterAnchor?.edition == request.chapter {
@@ -1649,6 +1658,8 @@ struct ScriptureView: View {
 
     func iosReader(_ st: BibleState, actionClearance: CGFloat) -> some View {
         let rv = readerVerses(st)
+        let edition = ChapterEdition(st)
+        let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: edition)
         var style = readerStyle(st)
         let baseSize = pinchFontSize ?? style.fontSize
         style.fontSize = baseSize * scriptureTypeScale
@@ -1667,12 +1678,17 @@ struct ScriptureView: View {
             actionClearance: actionClearance,
             animateOutline: !reduceMotion && scenePhase == .active,
             scrollRevision: scrollRevision,
+            positionEpoch: positionEpoch,
             positionReader: positionReader,
             restorePosition: { restoreReaderPosition(st) },
             historyRestore: historyRestore(for: st),
-            isHistoryRestoreCurrent: { isHistoryRestoreCurrent($0, for: st) },
+            isHistoryRestoreCurrent: {
+                app.activeTab?.id == tabId && positionEpoch == app.scripturePositionEpoch(for: tabId, edition: edition)
+                    && app.scriptureJumpRequest?.tabID != tabId
+                    && isHistoryRestoreCurrent($0, for: st)
+            },
             finishHistoryRestore: finishHistoryRestore,
-            savePosition: { app.saveScripturePosition(tabId: tabId, edition: ChapterEdition(st), position: $0) },
+            savePosition: { app.saveScripturePosition(tabId: tabId, edition: edition, position: $0, expectedEpoch: positionEpoch) },
             findQuery: chapterFindVisible ? chapterFindQuery : "",
             onFindRefresh: { query, current, total in
                 guard chapterFindVisible, chapterFindQuery == query else { return }
@@ -2085,10 +2101,15 @@ struct ScriptureView: View {
             if recordHistory && moved { visited = s }
         }
         if let passage {
-            if passage.verse != nil, let tab = app.findTab(tabId) {
+            if let tab = app.findTab(tabId) {
                 // A picker/Go destination is navigation, unlike selecting a
                 // verse in place. Stage it before a lifecycle save or restore.
-                app.requestScriptureJump(in: tabId, to: ChapterEdition(BibleState(tab.state)))
+                let edition = ChapterEdition(BibleState(tab.state))
+                if passage.verse != nil {
+                    app.requestScriptureJump(in: tabId, to: edition)
+                } else {
+                    app.requestScriptureOpening(in: tabId, to: edition)
+                }
             }
             app.recordRecent(textId: passage.textId, bookId: passage.bookId, chapter: passage.chapter,
                              verse: passage.verse, endVerse: passage.endVerse, verseGroups: passage.verseGroups)
@@ -2122,9 +2143,13 @@ struct ScriptureView: View {
             if !reader.compareMode, let position = positionReader.capture(nil) {
                 app.saveScripturePosition(tabId: tabId, edition: sourceEdition, position: position)
             }
-            chapterStepArrival = ChapterStepArrival(chapter: target, atEnd: fromPull && delta < 0)
+            let atEnd = fromPull && delta < 0
+            chapterStepArrival = reader.compareMode ? ChapterStepArrival(chapter: target, atEnd: atEnd) : nil
             mutate { $0.bookId = target.book; $0.chapter = target.chapter; $0.verse = nil; $0.endVerse = nil }
-            if !reader.compareMode { applyPassageSelection(state, restoringReader: true) }
+            if !reader.compareMode {
+                app.requestScriptureOpening(in: tabId, to: target, atEnd: atEnd)
+                applyPassageSelection(state, restoringReader: true)
+            }
             #if os(iOS)
             if !fromPull { readerNavigationFeedback() }
             #endif
