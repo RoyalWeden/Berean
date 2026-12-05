@@ -1,5 +1,9 @@
 # Shared Codex and Claude Code work queue
 
+December5 active claim: Codex owns7d6128f3 source-label/container fix and native/synthetic acceptance portion ofCC27 after prior4dd builds/tests were complete; Claude retains independent physical touch/VO/large-type filter matrix. No Claude session was externally dispatched.
+
+Claude-ready CC28: Notes Home warm remount audit found3 synchronous list reads and160ms repeat FTS debounce. Folder mutations DO emit note_folder, including DeleteFolderKeepNotes changes to note folder IDs; preserve that invalidation. AppModel schedules notesRevision asynchronously, so a successful write and immediate remount can see an old revision. Before caching, design committed-read validation across local NotesService writes, folder writes, sync/import/direct DB writes and rollbacks. A synchronous mutation clock alone is insufficient until every write route is covered; consider SQLite total_changes/data_version on the owned long-lived connection if appropriate. Never cache failed reads/partial results or editor drafts. Cache only complete revision-qualified list/folder/trash and exact FTS ID sets with bounds; initialize per-tab browse state synchronously and preserve folder/search return anchors. Test save/immediate-return, folder deletion keeping notes, trash restore, failedsave, back/external search while typing. No implementation exists yet; begin from HANDOFF/CURRENT and keep all3build readiness/handoff rules.
+
 ## December5 current routing
 
 Codex full/compact Lexicon cache is implemented with4dd all3ready/499tests and scoped Mac/phone acceptance. Next Codex owns exact newCI plus remaining deep-phone/large-Greek/Retry/rapid-entry/notes revision matrix, followed by Notes Home remount.
