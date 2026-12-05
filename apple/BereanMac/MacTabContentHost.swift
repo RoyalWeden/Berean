@@ -47,7 +47,11 @@ struct MacTabContentHost: View {
             case .search:
                 SearchResultsView(tabId: tab.id).id(tab.id)
             case .note:
-                if let id = tab.state["noteId"]?.stringValue?.string { NoteDetailView(noteId: id).id(tab.id + id) } else { NotesHomeView(tabId: tab.id).id(tab.id) }
+                if let id = tab.state["noteId"]?.stringValue?.string {
+                    NoteDetailView(noteId: id).id(tab.id + id)
+                } else {
+                    NotesHomeView(tabId: tab.id, model: app).id(tab.id)
+                }
             case .calendar:
                 DailyNoteCalendar(tabId: tab.id).id(tab.id)
             case .history:

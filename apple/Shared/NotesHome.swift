@@ -40,7 +40,9 @@ struct NotesHomeView: View {
     @State private var notes: [Note] = []
     @State private var folders: [NoteFolder] = []
     @State private var trash: [Note] = []
-    @State private var browseOptions = BrowseOptions()
+    @State private var localBrowseOptions: BrowseOptions
+    @State private var appliedSearchSeed: Int
+    @State private var browseVisitRevision = 0
     @State private var searchResult: SearchResult?
     @AppStorage("notesHomeSort") private var sort = "modified"        // modified | created | name
     @AppStorage("nativeNotesHomeLayout") private var layout = "list"       // device-local list | gallery | board
@@ -57,10 +59,11 @@ struct NotesHomeView: View {
     @State private var pendingPurge: Note?
     @State private var pendingTrash: [String] = []
     @State private var searchScroll = ScrollPosition(idType: String.self)
-    @State private var restoredSearchPosition: SearchPosition?
+    @State private var restoredSearchVisit: ViewportVisit<SearchPosition>?
     @State private var visibleFolderRow: String?
     @State private var visibleHomeRow: String?
-    @State private var restoredHomeContext: NotesFolderScrollContext?
+    @State private var restoredHomeVisit: ViewportVisit<NotesFolderScrollContext>?
+    @State private var restoredFolderVisit: ViewportVisit<NotesFolderScrollContext>?
     @State private var loadedNotes = false
     /// Select mode (original Notes home Edit): tap rows to select, then Pin / Move / Trash them together.
     @State private var selecting = false
@@ -68,6 +71,12 @@ struct NotesHomeView: View {
     @State private var choosingNewNotePassage = false
     @State private var choosingDailyDate = false
     @State private var newDailyDate = DailyNotePreferences.today()
+
+    @MainActor init(tabId: String, model: AppModel) {
+        self.tabId = tabId
+        _localBrowseOptions = State(initialValue: model.notesBrowseOptions[tabId] ?? BrowseOptions())
+        _appliedSearchSeed = State(initialValue: model.notesSearchSeed)
+    }
 
     struct BrowseOptions: Hashable {
         var query = ""
@@ -81,6 +90,12 @@ struct NotesHomeView: View {
         let folder: String?
         let options: BrowseOptions
         let sort: String
+    }
+
+    private struct ViewportVisit<Context: Hashable>: Hashable {
+        let context: Context
+        let searchSeed: Int
+        let revision: Int
     }
 
     enum NoteTypeFilter: String, CaseIterable {
@@ -115,8 +130,46 @@ struct NotesHomeView: View {
         let ids: Set<String>?
     }
 
+    private var ownsNotesHome: Bool {
+        guard let tab = app.activeTab, tab.id == tabId, tab.tabType == .note else { return false }
+        return tab.state["noteId"]?.stringValue == nil
+    }
+
+    private var browseOptions: BrowseOptions {
+        // External searches and history replace the model value before SwiftUI delivers onChange.
+        if appliedSearchSeed != app.notesSearchSeed { return app.notesBrowseOptions[tabId] ?? BrowseOptions() }
+        return localBrowseOptions
+    }
+
+    private func setBrowseOptions(_ options: BrowseOptions) {
+        guard ownsNotesHome, options != browseOptions else { return }
+        localBrowseOptions = options
+        appliedSearchSeed = app.notesSearchSeed
+        app.notesBrowseOptions[tabId] = options
+        browseVisitRevision &+= 1
+    }
+
+    private func browseBinding<Value>(_ keyPath: WritableKeyPath<BrowseOptions, Value>) -> Binding<Value> {
+        let seed = app.notesSearchSeed
+        let folder = location
+        return Binding(get: { browseOptions[keyPath: keyPath] }, set: { value in
+            guard app.notesSearchSeed == seed, location == folder else { return }
+            var options = browseOptions
+            options[keyPath: keyPath] = value
+            setBrowseOptions(options)
+        })
+    }
+
     var location: String? { app.findTab(tabId)?.state["listFolderId"]?.stringValue?.string }
-    func go(_ loc: String?) { app.update(tabId) { $0.state["listFolderId"] = loc.map { .string(JSString($0)) } ?? .null; $0.title = Self.title(loc, folders) } }
+
+    func go(_ loc: String?) {
+        guard ownsNotesHome else { return }
+        if location != loc { browseVisitRevision &+= 1 }
+        app.update(tabId) {
+            $0.state["listFolderId"] = loc.map { .string(JSString($0)) } ?? .null
+            $0.title = Self.title(loc, folders)
+        }
+    }
 
     static let system: [(key: String, name: String, symbol: String)] = [
         ("daily", "Daily Notes", "calendar"), ("verse", "Verse Notes", "book"), ("esword", "e-Sword", "square.and.arrow.down"), ("biblegateway", "BibleGateway", "square.and.arrow.down"),
@@ -136,9 +189,8 @@ struct NotesHomeView: View {
     }
 
     @ViewBuilder private var browserContents: some View {
-        let request = searchRequest
         if location == "trash" { trashList }
-        else if !request.text.isEmpty || (hasFilters && (location == nil || (hasFolderScope && browseOptions.searchEverywhere))) { searchList }
+        else if showsSearchList { searchList }
         else if location == nil { foldersHome }
         else { folderView }
     }
@@ -227,9 +279,6 @@ struct NotesHomeView: View {
     var body: some View {
         let request = searchRequest
         browserScaffold
-        .onAppear {
-            browseOptions = app.notesBrowseOptions[tabId] ?? BrowseOptions()
-        }
         .sheet(isPresented: $choosingNewNotePassage) {
             NavigationStack {
                 PassagePicker(textId: app.defaultText, currentBook: "", currentChapter: 0, onPick: { passage in
@@ -266,11 +315,10 @@ struct NotesHomeView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingDailyDate = false } } }
             }
         }
-        .onChange(of: browseOptions) { _, options in
-            app.notesBrowseOptions[tabId] = options
-        }
         .onChange(of: app.notesSearchSeed) { _, _ in
-            browseOptions = app.notesBrowseOptions[tabId] ?? BrowseOptions()
+            guard ownsNotesHome, appliedSearchSeed != app.notesSearchSeed else { return }
+            localBrowseOptions = app.notesBrowseOptions[tabId] ?? BrowseOptions()
+            appliedSearchSeed = app.notesSearchSeed
         }
         .task(id: app.notesRevision) { load(); loadedNotes = true }
         .task(id: request) { await runSearch(request) }
@@ -326,11 +374,11 @@ struct NotesHomeView: View {
     }
 
     private func runSearch(_ request: SearchRequest) async {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, ownsNotesHome, request == searchRequest else { return }
         guard !request.text.isEmpty else { searchResult = nil; return }
         // Keep the store connection on the main actor, and coalesce keystrokes before issuing SQLite queries.
         do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
-        guard !Task.isCancelled, request == searchRequest else { return }
+        guard !Task.isCancelled, ownsNotesHome, request == searchRequest else { return }
         let ids = try? app.notes?.matchingNoteIDs(request.text, mode: request.mode)
         searchResult = SearchResult(request: request, ids: ids)
     }
@@ -350,6 +398,9 @@ struct NotesHomeView: View {
 
     private var hasFilters: Bool { browseOptions.typeFilter != .all || browseOptions.statusFilter != "all" }
     private var hasFolderScope: Bool { location != nil && location != "all" && location != "trash" }
+    private var showsSearchList: Bool {
+        location != "trash" && (!searchRequest.text.isEmpty || (hasFilters && (location == nil || (hasFolderScope && browseOptions.searchEverywhere))))
+    }
 
     private func passesFilters(_ note: Note) -> Bool {
         guard browseOptions.typeFilter.matches(note) else { return false }
@@ -361,43 +412,44 @@ struct NotesHomeView: View {
     }
 
     var searchField: some View {
+        let query = browseBinding(\.query)
+        let seed = app.notesSearchSeed
+        let folder = location
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(hasFolderScope && !browseOptions.searchEverywhere ? "Search this folder" : "Search all notes", text: $browseOptions.query)
+            TextField(hasFolderScope && !browseOptions.searchEverywhere ? "Search this folder" : "Search all notes", text: query)
                 .textFieldStyle(.plain)
                 .accessibilityIdentifier("notesSearchField")
             if !browseOptions.query.isEmpty {
-                Button { browseOptions.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
+                Button { query.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
                     .buttonStyle(.interactivePlain).accessibilityLabel("Clear search")
             }
             Menu {
                 Section("View") { viewOptions }
                 Section("Search and Filters") {
                     if hasFolderScope {
-                        Picker("Search Scope", selection: $browseOptions.searchEverywhere) {
+                        Picker("Search Scope", selection: browseBinding(\.searchEverywhere)) {
                             Text("This Folder").tag(false)
                             Text("All Notes").tag(true)
                         }
                     }
-                    Picker("Match", selection: $browseOptions.searchMode) {
+                    Picker("Match", selection: browseBinding(\.searchMode)) {
                         Text("All Words").tag(NotesWordMode.all)
                         Text("Any Word").tag(NotesWordMode.any)
                         Text("Exact Phrase").tag(NotesWordMode.phrase)
                     }
-                    Picker("Type", selection: $browseOptions.typeFilter) {
+                    Picker("Type", selection: browseBinding(\.typeFilter)) {
                         ForEach(NoteTypeFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                    Picker("Status", selection: $browseOptions.statusFilter) {
+                    Picker("Status", selection: browseBinding(\.statusFilter)) {
                         Text("All Statuses").tag("all")
                         Text("No Status").tag("no-status")
                         ForEach(Self.statuses, id: \.id) { Text($0.label).tag($0.id) }
                     }
                     if hasFilters || browseOptions.searchMode != .all || browseOptions.searchEverywhere {
                         Button("Reset Search Options") {
-                            browseOptions.typeFilter = .all
-                            browseOptions.statusFilter = "all"
-                            browseOptions.searchMode = .all
-                            browseOptions.searchEverywhere = false
+                            guard app.notesSearchSeed == seed, location == folder else { return }
+                            setBrowseOptions(BrowseOptions(query: browseOptions.query))
                         }
                     }
                 }
@@ -421,6 +473,17 @@ struct NotesHomeView: View {
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
+    private var searchPosition: SearchPosition {
+        SearchPosition(folder: location, options: browseOptions, sort: sort)
+    }
+
+    private var searchViewportVisit: ViewportVisit<SearchPosition>? {
+        guard ownsNotesHome, showsSearchList else { return nil }
+        let request = searchRequest
+        guard request.text.isEmpty || (searchResult?.request == request && searchResult?.ids != nil) else { return nil }
+        return ViewportVisit(context: searchPosition, searchSeed: app.notesSearchSeed, revision: browseVisitRevision)
+    }
+
     @ViewBuilder var searchList: some View {
         let request = searchRequest
         if !request.text.isEmpty, searchResult?.request != request {
@@ -439,7 +502,8 @@ struct NotesHomeView: View {
             if matching.isEmpty && matchingFolders.isEmpty {
                 ContentUnavailableView("No matching notes", systemImage: "magnifyingglass")
             } else {
-                let position = SearchPosition(folder: location, options: browseOptions, sort: sort)
+                let position = searchPosition
+                let visit = searchViewportVisit
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if !matchingFolders.isEmpty {
@@ -460,18 +524,19 @@ struct NotesHomeView: View {
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
                     max(0, geometry.contentOffset.y + geometry.contentInsets.top)
                 } action: { _, offset in
-                    guard app.activeTab?.id == tabId, restoredSearchPosition == position else { return }
+                    guard let visit, searchViewportVisit == visit, restoredSearchVisit == visit else { return }
                     app.notesSearchOffsets[tabId, default: [:]][position] = offset
                 }
                 .onScrollPhaseChange { old, new in
                     guard old != .idle, new == .idle, old != .animating || searchScroll.isPositionedByUser,
-                          app.activeTab?.id == tabId, restoredSearchPosition == position else { return }
+                          let visit, searchViewportVisit == visit, restoredSearchVisit == visit else { return }
                     app.notesSearchReturnRows[tabId]?.removeValue(forKey: position)
                 }
-                .task(id: app.activeTab?.id == tabId ? position : nil) {
-                    restoredSearchPosition = nil
+                .task(id: visit) {
+                    guard let visit, !Task.isCancelled, searchViewportVisit == visit else { return }
+                    restoredSearchVisit = nil
                     await Task.yield()
-                    guard !Task.isCancelled, app.activeTab?.id == tabId else { return }
+                    guard !Task.isCancelled, searchViewportVisit == visit else { return }
                     let anchor = app.notesSearchReturnRows[tabId]?[position]
                     if let anchor, matching.contains(where: { $0.id == anchor }) {
                         searchScroll.scrollTo(id: anchor, anchor: .center)
@@ -483,7 +548,7 @@ struct NotesHomeView: View {
                             searchScroll.scrollTo(edge: .top)
                         }
                     }
-                    restoredSearchPosition = position
+                    restoredSearchVisit = visit
                 }
                 .id(position)
             }
@@ -499,8 +564,8 @@ struct NotesHomeView: View {
     }
 
     @ViewBuilder var foldersHome: some View {
+        let visit = folderViewportVisit
         #if os(macOS)
-        let context = folderScrollContext
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -559,28 +624,14 @@ struct NotesHomeView: View {
             }
             .scrollPosition(id: $visibleHomeRow, anchor: .top)
             .onScrollPhaseChange { old, new in
-                guard old != .idle, new == .idle, app.activeTab?.id == tabId,
-                      restoredHomeContext == context, let visibleHomeRow else { return }
-                app.notesFolderPositions[tabId, default: [:]][context] = visibleHomeRow
+                guard old != .idle, new == .idle, let visit, folderViewportVisit == visit,
+                      restoredHomeVisit == visit, let visibleHomeRow else { return }
+                app.notesFolderPositions[tabId, default: [:]][visit.context] = visibleHomeRow
             }
-            .task(id: loadedNotes ? context : nil) {
-                guard loadedNotes, !Task.isCancelled else { return }
-                restoredHomeContext = nil
-                visibleHomeRow = nil
-                await Task.yield()
-                guard !Task.isCancelled, app.activeTab?.id == tabId else { return }
-                if let saved = app.notesFolderPositions[tabId]?[context] {
-                    let recent = Array(notes.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
-                    let target = saved.hasPrefix("note:") && !recent.contains(where: { "note:" + $0.id == saved })
-                        ? (recent.isEmpty ? "home:location:all" : "home:recent") : saved
-                    proxy.scrollTo(target, anchor: .top)
-                }
-                restoredHomeContext = context
-            }
+            .task(id: visit) { await restoreHomeViewport(visit, proxy: proxy) }
         }
         .background(Color(nsColor: .windowBackgroundColor))
         #else
-        let context = folderScrollContext
         let folderTree = tree(parent: nil, depth: 0)
         ScrollViewReader { proxy in
             ScrollView {
@@ -649,26 +700,28 @@ struct NotesHomeView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .scrollPosition(id: $visibleHomeRow, anchor: .top)
             .onScrollPhaseChange { old, new in
-                guard old != .idle, new == .idle, app.activeTab?.id == tabId,
-                      restoredHomeContext == context, let visibleHomeRow else { return }
-                app.notesFolderPositions[tabId, default: [:]][context] = visibleHomeRow
+                guard old != .idle, new == .idle, let visit, folderViewportVisit == visit,
+                      restoredHomeVisit == visit, let visibleHomeRow else { return }
+                app.notesFolderPositions[tabId, default: [:]][visit.context] = visibleHomeRow
             }
-            .task(id: loadedNotes ? context : nil) {
-                guard loadedNotes, !Task.isCancelled else { return }
-                restoredHomeContext = nil
-                visibleHomeRow = nil
-                await Task.yield()
-                guard !Task.isCancelled, app.activeTab?.id == tabId else { return }
-                if let saved = app.notesFolderPositions[tabId]?[context] {
-                    let recent = Array(notes.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
-                    let target = saved.hasPrefix("note:") && !recent.contains(where: { "note:" + $0.id == saved })
-                        ? (recent.isEmpty ? "home:location:all" : "home:recent") : saved
-                    proxy.scrollTo(target, anchor: .top)
-                }
-                restoredHomeContext = context
-            }
+            .task(id: visit) { await restoreHomeViewport(visit, proxy: proxy) }
         }
         #endif
+    }
+
+    private func restoreHomeViewport(_ visit: ViewportVisit<NotesFolderScrollContext>?, proxy: ScrollViewProxy) async {
+        guard let visit, !Task.isCancelled, folderViewportVisit == visit else { return }
+        restoredHomeVisit = nil
+        visibleHomeRow = nil
+        await Task.yield()
+        guard !Task.isCancelled, folderViewportVisit == visit else { return }
+        if let saved = app.notesFolderPositions[tabId]?[visit.context] {
+            let recent = Array(notes.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
+            let target = saved.hasPrefix("note:") && !recent.contains(where: { "note:" + $0.id == saved })
+                ? (recent.isEmpty ? "home:location:all" : "home:recent") : saved
+            proxy.scrollTo(target, anchor: .top)
+        }
+        restoredHomeVisit = visit
     }
 
     func tree(parent: String?, depth: Int) -> [(NoteFolder, Int)] {
@@ -725,10 +778,14 @@ struct NotesHomeView: View {
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             } else { Color.clear.frame(width: 44).accessibilityHidden(true) }
         Button {
+            guard ownsNotesHome else { return }
             if location == nil, browseOptions.query.isEmpty, !hasFilters {
                 app.notesFolderPositions[tabId, default: [:]][folderScrollContext] = "folder:" + f.id
             }
-            browseOptions.query = ""; go(f.id)
+            go(f.id)
+            var options = browseOptions
+            options.query = ""
+            setBrowseOptions(options)
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "folder").frame(width: 20).foregroundStyle(.tint)
@@ -819,8 +876,14 @@ struct NotesHomeView: View {
                                  type: browseOptions.typeFilter.rawValue, status: browseOptions.statusFilter)
     }
 
+    private var folderViewportVisit: ViewportVisit<NotesFolderScrollContext>? {
+        guard loadedNotes, ownsNotesHome, location != "trash", !showsSearchList else { return nil }
+        return ViewportVisit(context: folderScrollContext, searchSeed: app.notesSearchSeed, revision: browseVisitRevision)
+    }
+
     var folderView: some View {
         let context = folderScrollContext
+        let visit = folderViewportVisit
         let subs = isUserFolder ? folders.filter { $0.parentId == location } : []
         let visibleSections = sections
         let folderNotes = visibleSections.flatMap(\.notes)
@@ -894,11 +957,12 @@ struct NotesHomeView: View {
                 if selecting { bulkBar(visibleNotes, selectable: expandedNotes) }
             }
             .scrollPosition(id: $visibleFolderRow, anchor: .top)
-            .task(id: loadedNotes ? context : nil) {
-                guard loadedNotes, !Task.isCancelled else { return }
+            .task(id: visit) {
+                guard let visit, !Task.isCancelled, folderViewportVisit == visit else { return }
+                restoredFolderVisit = nil
                 visibleFolderRow = nil
                 await Task.yield()
-                guard !Task.isCancelled, app.activeTab?.id == tabId else { return }
+                guard !Task.isCancelled, folderViewportVisit == visit else { return }
                 if let saved = app.notesFolderPositions[tabId]?[context] {
                     let collapsedSection = visibleSections.first { section in
                         layout != "board" && isSectionCollapsed("notes:" + section.id) && section.notes.contains { "note:" + $0.id == saved }
@@ -908,10 +972,11 @@ struct NotesHomeView: View {
                         ?? (hiddenFolder ? sectionAnchor("subfolders") : saved)
                     proxy.scrollTo(target, anchor: .top)
                 }
+                restoredFolderVisit = visit
             }
             .onScrollPhaseChange { old, new in
-                guard old != .idle, new == .idle, app.activeTab?.id == tabId,
-                      let visibleFolderRow else { return }
+                guard old != .idle, new == .idle, let visit, folderViewportVisit == visit,
+                      restoredFolderVisit == visit, let visibleFolderRow else { return }
                 app.notesFolderPositions[tabId, default: [:]][context] = visibleFolderRow
             }
         }
