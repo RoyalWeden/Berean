@@ -31,6 +31,7 @@ struct LexiconSearchView: View {
     }
     @State private var response: Response?
     @State private var searchTask: Task<Void, Never>?
+    @State private var handledSearchRequest: UUID?
     @State private var scrollPosition = ScrollPosition(idType: String.self)
     @State private var scrollOffset: CGFloat = 0
     @State private var restoredScrollContext: ScrollContext?
@@ -45,6 +46,9 @@ struct LexiconSearchView: View {
         let initialLanguage = initial?.lang ?? tab.state["searchLang"]?.stringValue?.string ?? "all"
         _query = State(initialValue: initialQuery)
         _lang = State(initialValue: initialLanguage)
+        _handledSearchRequest = State(initialValue: model.lexiconSearchRequest.flatMap {
+            $0.tabID == tab.id ? $0.nonce : nil
+        })
 
         let context = ScrollContext(query: initialQuery, lang: initialLanguage)
         if !context.query.isEmpty, let entries = model.lexiconSearchEntries[context] {
@@ -99,6 +103,7 @@ struct LexiconSearchView: View {
         .onDisappear { searchTask?.cancel(); searchTask = nil }
         .onChange(of: app.lexiconSearchRequest) { _, request in
             guard let request, request.tabID == tabId, request == app.lexiconSearchRequest else { return }
+            handledSearchRequest = request.nonce
             let requested = ScrollContext(query: request.query, lang: request.lang)
             query = request.query
             lang = request.lang
@@ -111,6 +116,10 @@ struct LexiconSearchView: View {
 
     private func startSearch(_ requested: ScrollContext) {
         guard ownsSearch(requested) else { return }
+        // An explicit navigation request owns the field before its onChange
+        // hydration runs. A queued local edit must not replace that newer intent.
+        if let pending = app.lexiconSearchRequest, pending.tabID == tabId,
+           pending.nonce != handledSearchRequest { return }
         searchTask?.cancel()
         searchTask = nil
         app.lexiconSearches[tabId] = (requested.query, requested.lang)
