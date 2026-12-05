@@ -1045,23 +1045,19 @@ struct LexiconEntryView: View {
             }
             if !bookOptions.isEmpty {
                 occurrenceFilterDisclosure(.books, title: "Book", value: occurrenceBook.map { Reference.bookName($0) } ?? "All Books") {
-                    Button {
+                    occurrenceChoiceButton("All Books", selected: occurrenceBook == nil) {
                         occurrenceBook = nil
                         occurrenceFilterList = nil
-                    } label: { occurrenceChoice("All Books", selected: occurrenceBook == nil) }
-                    .buttonStyle(OptionButtonStyle())
+                    }
                     let matching = bookOptions.filter { matchesOccurrenceFilter(Reference.bookName($0)) }
                         .sorted { (Reference.bookOrder($0), $0) < (Reference.bookOrder($1), $1) }
                     if matching.isEmpty { occurrenceFilterEmpty("No matching books") }
                     ForEach(matching, id: \.self) { book in
-                        Button {
+                        occurrenceChoiceButton(Reference.bookName(book), count: books[book]?.count ?? 0,
+                                               selected: occurrenceBook == book) {
                             occurrenceBook = book
                             occurrenceFilterList = nil
-                        } label: {
-                            occurrenceChoice(Reference.bookName(book), count: books[book]?.count ?? 0,
-                                             selected: occurrenceBook == book)
                         }
-                        .buttonStyle(OptionButtonStyle())
                     }
                 }
             }
@@ -1077,13 +1073,10 @@ struct LexiconEntryView: View {
                     }
                     if ordered.isEmpty { occurrenceFilterEmpty("No matching translated words") }
                     ForEach(ordered, id: \.self) { word in
-                        Button {
+                        occurrenceChoiceButton(word, count: forms[word] ?? 0, selected: selectedRenderings.contains(word)) {
                             if selectedRenderings.contains(word) { selectedRenderings.remove(word) }
                             else { selectedRenderings.insert(word) }
-                        } label: {
-                            occurrenceChoice(word, count: forms[word] ?? 0, selected: selectedRenderings.contains(word))
                         }
-                        .buttonStyle(OptionButtonStyle())
                     }
                 }
             }
@@ -1142,6 +1135,7 @@ struct LexiconEntryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(height: 144)
+                .accessibilityElement(children: .contain)
                 .accessibilityLabel(list == .books ? "Books" : "Translated Words")
             }
         }
@@ -1168,7 +1162,18 @@ struct LexiconEntryView: View {
             }
             Image(systemName: "checkmark").opacity(selected ? 1 : 0).accessibilityHidden(true)
         }
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+    }
+
+    private func occurrenceChoiceButton(_ title: String, count: Int? = nil, selected: Bool,
+                                        action: @escaping () -> Void) -> some View {
+        Button(action: action) { occurrenceChoice(title, count: count, selected: selected) }
+            .buttonStyle(OptionButtonStyle(active: selected))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(count.map { $0 == 1 ? "1 passage" : "\($0) passages" } ?? "")
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder private var entryTools: some View {
