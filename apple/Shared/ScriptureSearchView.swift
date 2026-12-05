@@ -277,7 +277,6 @@ struct ScriptureSearchView: View {
         localCompletedRequest == request ? localResult
             : app.scriptureSearchResults[request] ?? ScriptureSearchResult(hits: [], truncatedTexts: [])
     }
-    @State private var loading = false
     @State private var showOptions = false
     @State private var showScope = false
     @FocusState private var fieldFocused: Bool
@@ -859,12 +858,10 @@ struct ScriptureSearchView: View {
         if let cached = app.scriptureSearchResults[request] {
             localResult = cached
             localCompletedRequest = request
-            loading = false
             return
         }
         let q = request.query
         guard q.utf16.count >= 2 else {
-            loading = false
             finishSearch(ScriptureSearchResult(hits: [], truncatedTexts: []), for: request)
             return
         }
@@ -878,8 +875,6 @@ struct ScriptureSearchView: View {
                 index.matches(bookId: book, chapter: chapter, verse: verse, tagIds: request.tagIDs, requireAll: request.matchAllTags)
             }
         }
-        loading = true
-        defer { if isCurrentSearch(request) { loading = false } }
         let targetTexts = Set(request.texts)
         let books = Set(request.books)
         if let strongs = await ScriptureSearch.strongs(q, lexicon: app.lexicon, chapterScope: request.chapter) {
@@ -991,7 +986,9 @@ struct ScriptureSearchView: View {
         .scrollIndicators(.never)
     }
 
-    private var searchPending: Bool { loading || completedRequest != request || loadedTagIDs != tagSelection.ids }
+    // Pending belongs to this exact request. A previous task's loading flag
+    // must not hide a completed cached request or detach its scroll context.
+    private var searchPending: Bool { completedRequest != request || loadedTagIDs != tagSelection.ids }
 
     @ViewBuilder private func crossRefMode(_ target: ResolvedPassage) -> some View {
         VStack(alignment: .leading, spacing: 0) {

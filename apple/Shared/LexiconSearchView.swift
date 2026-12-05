@@ -64,7 +64,7 @@ struct LexiconSearchView: View {
             VStack(spacing: 10) {
                 field
                     .focused($focused)
-                    .onSubmit { if let first = results.first { open(first.strongsNum) } }
+                    .onSubmit { if let first = results.first { open(first.strongsNum, for: context) } }
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -98,7 +98,7 @@ struct LexiconSearchView: View {
         }
         .onDisappear { searchTask?.cancel(); searchTask = nil }
         .onChange(of: app.lexiconSearchRequest) { _, request in
-            guard let request, request.tabID == tabId else { return }
+            guard let request, request.tabID == tabId, request == app.lexiconSearchRequest else { return }
             let requested = ScrollContext(query: request.query, lang: request.lang)
             query = request.query
             lang = request.lang
@@ -129,14 +129,14 @@ struct LexiconSearchView: View {
 
         searchTask = Task { @MainActor in
             do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
-            guard !Task.isCancelled, ownsSearch(requested) else { return }
+            guard !Task.isCancelled, ownsLiveSearch(requested) else { return }
             persistSearch(requested)
             guard !requested.query.isEmpty else { response = nil; return }
             let found = await app.lexicon.search(requested.query, lang: requested.lang)
-            guard !Task.isCancelled, ownsSearch(requested) else { return }
+            guard !Task.isCancelled, ownsLiveSearch(requested) else { return }
             let seen = Set(found.map(\.strongsNum))
             let folded = await app.lexicon.searchFoldedTransliteration(requested.query, lang: requested.lang).filter { !seen.contains($0.strongsNum) }
-            guard !Task.isCancelled, ownsSearch(requested) else { return }
+            guard !Task.isCancelled, ownsLiveSearch(requested) else { return }
             let entries = folded + found
             if app.lexiconSearchEntries[requested] == nil, app.lexiconSearchEntries.count >= 32,
                let expired = app.lexiconSearchEntries.keys.first {
@@ -150,6 +150,12 @@ struct LexiconSearchView: View {
     private func ownsSearch(_ requested: ScrollContext) -> Bool {
         guard context == requested, let tab = app.activeTab, tab.id == tabId, tab.tabType == .lexicon else { return false }
         return tab.state["strongsNum"]?.stringValue?.string.isEmpty != false
+    }
+
+    private func ownsLiveSearch(_ requested: ScrollContext) -> Bool {
+        // History and explicit search update the model before the field observes them.
+        guard ownsSearch(requested), let live = app.lexiconSearches[tabId] else { return false }
+        return ScrollContext(query: live.query, lang: live.lang) == requested
     }
 
     private func persistSearch(_ requested: ScrollContext) {
@@ -173,7 +179,7 @@ struct LexiconSearchView: View {
             // offsets when changing between language result sets.
             VStack(spacing: 0) {
                 ForEach(results, id: \.strongsNum) { e in
-                    Button { open(e.strongsNum) } label: {
+                    Button { open(e.strongsNum, for: requested) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(e.strongsNum).font(.body.monospaced()).foregroundStyle(Color.accentColor).frame(minWidth: 64, alignment: .leading)
                             VStack(alignment: .leading, spacing: 2) {
@@ -192,7 +198,9 @@ struct LexiconSearchView: View {
                     .buttonStyle(SearchResultButtonStyle())
                     .id(e.strongsNum)
                     .contextMenu {
-                        Button("Open in New Tab", systemImage: "plus.square.on.square") { app.openLexicon(e.strongsNum) }
+                        Button("Open in New Tab", systemImage: "plus.square.on.square") {
+                            open(e.strongsNum, for: requested, inNewTab: true)
+                        }
                     }
                     Divider().padding(.leading, 84)
                 }
@@ -258,10 +266,14 @@ struct LexiconSearchView: View {
         }
     }
 
-    private func open(_ id: String) {
-        guard ownsSearch(context), results.contains(where: { $0.strongsNum == id }) else { return }
-        savePosition(for: context)
-        app.navigateLexicon(id, in: tabId)
+    private func open(_ id: String, for requested: ScrollContext, inNewTab: Bool = false) {
+        guard ownsLiveSearch(requested), results.contains(where: { $0.strongsNum == id }) else { return }
+        if inNewTab {
+            app.openLexicon(id)
+        } else {
+            savePosition(for: requested)
+            app.navigateLexicon(id, in: tabId)
+        }
     }
 
     @ViewBuilder private var field: some View {
