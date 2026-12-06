@@ -29,3 +29,15 @@ fd4e5541 all3 owner builds and deep strict signatures PASS; runner85930 terminal
 Dedicated E666 copiedfd: new owned Notes browser tab (temporary10th) searchedAlias with Alias result; SearchH7225→Notes retains query/result. Scripture type filter showsNoMatching; another Search round trip retains query/empty filter result. Close only owned Notes browser returns9originaltabs; SearchH7225/KJVA/Genesis3results restored, Home/portrait/CaptureKeyboardOFF. Original2phone fullrows and3Mac title/content hashes PASS; all3ownerbinary hashes/signatures reverified after UI.
 
 Mac actual empty owned folder d6844c22-6641-4d9b-a3a2-a5665540f3bb / QA Navigation Folder 20261205: searchNavigationFolder→open gives empty query/SearchThisFolder; Back returnsNavigationFolder search/result. Cleared query and reopenedAlias, quitQA copy. Empty test folder intentionally retained in isolatedQA for future tests,0notes; no note/editor writes. Deep nonzero Notes scroll, layout offset matrix, iPhone external-seed/history and realVoiceOver remain unverified.
+
+## Search navigation latency follow-up in progress
+
+Local query edits now own an exact request/seed/typing revision; only those wait160ms. Remounts, externally seeded same/different query, history, mode and data revision changes run immediately against the existing owned connection. Task identity includes external seed even when text is identical; no stale cached IDs and no second query triggered merely by clearing a debounce flag. Root syntax/whitespace checks pass, all3newbuilds and nativeUI checks pending.
+
+786cdc45 all3ownerbuilds/signatures PASS (4620terminal0). Actual copied786Mac: replace localAli withFormatting leaves only Formatting result; Lexicon→Notes retains Formatting; CmdL→SearchNotesAlias shows Alias only; BackFormatting/ForwardAlias both correct,10tabs. FinalAlias note, QAquit. No Progress observed in settled AX, but no frame-timing/FPS claim. iPhone exact786smoke pending.
+
+## Final786 checkpoint
+
+All3ownerbuilds/signatures and binary hashes reverified after UI; original3Mac title/content and2phone full-row hashes unchanged,10/9tabs. Exact786phone: Alias query/result→SearchH7225→Notes retains Alias; owned temporary Notes tab closed, Search3results/nine originals restored, Home/portrait/CaptureKeyboardOFF. Ready evidence notes-search-final-data-signatures.json. No physical install. UI runtime auto-expired during inactivity before new Mac bind; first getApp was not executed, following getApp reinitialized the existing supported UI runtime. No manual reset/usage bypass.
+
+Next Codex: deep Notes/Search layout/offset and Lexicon full/compact matrix; review Notes complete-read errors (current independent try? reads may falsely show an empty list on failure) before broad caches. ClaudeCC28 committed invalidation remains independent ready audit, not externally dispatched. Physical rapid arrivals/inertia/VoiceOver remain open.

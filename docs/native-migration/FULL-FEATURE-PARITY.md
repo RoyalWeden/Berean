@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December5 follow-up786cdc45: restored/external/history Notes queries run immediately; only local typing waits160ms. Exact request/seed/edit leases reject stale tasks. All3ownerbuilds/signatures and scoped Mac/phone query-return/BackForward acceptance PASS. Deep scroll/layout/physical/VO and original parity remain open.
+
 December5 Notes browse sourcefd4e5541: all3ownerbuilds/signatures PASS; initial per-tab options and exact deferred viewport ownership implemented. Actual Mac query/filter/note return, external-search Back/Forward and folder-search Back; phone query/type-filter tab returns PASS. Original notes unchanged,10/9tabs. Broad committed Notes caches/deep scroll/physical motion/VO remain open. [Details](NOTES-BROWSE-OWNERSHIP-2026-12-05.md).
 
 December5 filter follow-up:53b6709c all3builds/signatures PASS; Mac native role/default activation/Genesis warm-reset and phone book/word/order/clear matrix accepted. Package unchanged from499tests. Real VO/deep scrolling and committed Notes cache remain open. See LEXICON-WARM-ENTRY-2026-12-05.md.

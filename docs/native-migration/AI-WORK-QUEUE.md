@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+Current786 refinement: restored/external/history Notes search delay removed while160ms local typing coalescing remains. All3builds/signatures and scoped Mac/phone acceptance PASS. Next Codex: deep offset/layout/Lexicon matrix and Notes complete-read error behavior; ClaudeCC28 still owns committed cache audit, no external dispatch.
+
 Current routing: Codex delivered fd4e5541 Notes initial browse options and viewport leases, all3builds and scoped Mac/phone acceptance. Next: navigation-triggered Notes query latency, deep Notes/Lexicon matrix and broader parity. ClaudeCC28 retains committed cache invalidation audit; CC26/27 physical/VO remain ready, not externally dispatched. Prior784930a0 exact CI47565691358 completed SUCCESS.
 
 Latest routing (prior filter checkpoint): Codex completed53 source role/default-action correction and scoped Mac/iPhone filter acceptance. CC27 retains physical/VoiceOver/individual AX/deep scrolling, not proven broken touch. CC28 remains Notes invalidation/cache audit only. Next Codex checks exact successorCI, Retry/rapid-entry matrix, then safe Notes return work.

@@ -901,3 +901,5 @@ Audience outline must represent measured visible verse-relative edges, scoped to
 ## December5 — Notes navigation owns browse hydration and viewport callbacks
 
 Seed per-tab options at construction and publish user edits synchronously before leaving a folder/search. External search/history seeds are read immediately, not only after onChange. Deferred viewport callbacks must match active tab/context/visit and settled FTS request before moving or changing bookmarks. Keep current bookmark storage and rich editor lifecycle. Defer broad Notes caches until committed revision validation covers local/folder/import/sync/direct DB/rollback paths; asynchronous notesRevision alone cannot prove freshness.
+
+December5 follow-up: debounce only semantic TextField query edits. Restored/external/history/mode/data-revision searches issue current DB reads immediately; no shared cache is introduced. Include external request seed in search task identity even for the same query, and retain successful typing token to avoid duplicate SQL from clearing a flag.
