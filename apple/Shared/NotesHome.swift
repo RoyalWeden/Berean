@@ -1364,6 +1364,24 @@ struct NotesHomeView: View {
         .contentShape(.rect(cornerRadius: 12))
     }
 
+    #if os(iOS)
+    private struct NoteActionIdentity: Hashable {
+        let id: String
+        let pinned: Bool
+        let status: String?
+        let folderId: String?
+        let updatedAt: Int64
+
+        init(_ note: Note) {
+            id = note.id
+            pinned = note.pinned
+            status = note.status
+            folderId = note.folderId
+            updatedAt = note.updatedAt
+        }
+    }
+    #endif
+
     func noteRow(_ n: Note, searchPosition: SearchPosition? = nil, gallery: Bool = false) -> some View {
         Button {
             if selecting {
@@ -1421,6 +1439,9 @@ struct NotesHomeView: View {
         #if os(iOS)
         .swipeActions(edge: .leading) { Button(n.pinned ? "Unpin" : "Pin") { try? app.notes?.setPinned(n.id, !n.pinned) }.tint(.orange) }
         .swipeActions(edge: .trailing) { Button("Delete", role: .destructive) { requestTrash([n]) } }
+        // UIKit can retain old action closures when it reuses the row. Rebuild the action host
+        // when this note changes while leaving the caller's scroll target ID stable.
+        .id(NoteActionIdentity(n))
         #endif
     }
 
