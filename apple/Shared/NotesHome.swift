@@ -43,6 +43,7 @@ struct NotesHomeView: View {
     @State private var localBrowseOptions: BrowseOptions
     @State private var appliedSearchSeed: Int
     @State private var browseVisitRevision = 0
+    @State private var localQueryEdit: SearchWork?
     @State private var searchResult: SearchResult?
     @AppStorage("notesHomeSort") private var sort = "modified"        // modified | created | name
     @AppStorage("nativeNotesHomeLayout") private var layout = "list"       // device-local list | gallery | board
@@ -125,6 +126,12 @@ struct NotesHomeView: View {
         let revision: Int
     }
 
+    private struct SearchWork: Equatable {
+        let request: SearchRequest
+        let seed: Int
+        let typingRevision: Int?
+    }
+
     private struct SearchResult {
         let request: SearchRequest
         let ids: Set<String>?
@@ -141,22 +148,29 @@ struct NotesHomeView: View {
         return localBrowseOptions
     }
 
-    private func setBrowseOptions(_ options: BrowseOptions) {
+    private func setBrowseOptions(_ options: BrowseOptions, fromQueryField: Bool = false) {
         guard ownsNotesHome, options != browseOptions else { return }
+        let previousRequest = searchRequest
         localBrowseOptions = options
         appliedSearchSeed = app.notesSearchSeed
         app.notesBrowseOptions[tabId] = options
         browseVisitRevision &+= 1
+        let request = searchRequest(for: options)
+        if request != previousRequest {
+            localQueryEdit = fromQueryField && !request.text.isEmpty
+                ? SearchWork(request: request, seed: app.notesSearchSeed, typingRevision: browseVisitRevision)
+                : nil
+        }
     }
 
-    private func browseBinding<Value>(_ keyPath: WritableKeyPath<BrowseOptions, Value>) -> Binding<Value> {
+    private func browseBinding<Value>(_ keyPath: WritableKeyPath<BrowseOptions, Value>, fromQueryField: Bool = false) -> Binding<Value> {
         let seed = app.notesSearchSeed
         let folder = location
         return Binding(get: { browseOptions[keyPath: keyPath] }, set: { value in
             guard app.notesSearchSeed == seed, location == folder else { return }
             var options = browseOptions
             options[keyPath: keyPath] = value
-            setBrowseOptions(options)
+            setBrowseOptions(options, fromQueryField: fromQueryField)
         })
     }
 
@@ -277,7 +291,7 @@ struct NotesHomeView: View {
     }
 
     var body: some View {
-        let request = searchRequest
+        let work = searchWork
         browserScaffold
         .sheet(isPresented: $choosingNewNotePassage) {
             NavigationStack {
@@ -321,7 +335,7 @@ struct NotesHomeView: View {
             appliedSearchSeed = app.notesSearchSeed
         }
         .task(id: app.notesRevision) { load(); loadedNotes = true }
-        .task(id: request) { await runSearch(request) }
+        .task(id: work) { await runSearch(work) }
         .alert("New Folder", isPresented: Binding(get: { newFolderParent != nil }, set: { if !$0 { newFolderParent = nil } })) {
             TextField("Name", text: $folderName)
             Button("Create") { if let p = newFolderParent, !folderName.trimmingCharacters(in: .whitespaces).isEmpty { _ = try? app.notes?.createFolder(folderName, parentId: p) }; newFolderParent = nil }
@@ -370,15 +384,29 @@ struct NotesHomeView: View {
     }
 
     private var searchRequest: SearchRequest {
-        SearchRequest(text: browseOptions.query.trimmingCharacters(in: .whitespacesAndNewlines), mode: browseOptions.searchMode, revision: app.notesRevision)
+        searchRequest(for: browseOptions)
     }
 
-    private func runSearch(_ request: SearchRequest) async {
-        guard !Task.isCancelled, ownsNotesHome, request == searchRequest else { return }
+    private func searchRequest(for options: BrowseOptions) -> SearchRequest {
+        SearchRequest(text: options.query.trimmingCharacters(in: .whitespacesAndNewlines), mode: options.searchMode, revision: app.notesRevision)
+    }
+
+    private var searchWork: SearchWork {
+        let request = searchRequest
+        let seed = app.notesSearchSeed
+        if let localQueryEdit, localQueryEdit.request == request, localQueryEdit.seed == seed { return localQueryEdit }
+        return SearchWork(request: request, seed: seed, typingRevision: nil)
+    }
+
+    private func runSearch(_ work: SearchWork) async {
+        guard !Task.isCancelled, ownsNotesHome, work == searchWork else { return }
+        let request = work.request
         guard !request.text.isEmpty else { searchResult = nil; return }
-        // Keep the store connection on the main actor, and coalesce keystrokes before issuing SQLite queries.
-        do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
-        guard !Task.isCancelled, ownsNotesHome, request == searchRequest else { return }
+        if work.typingRevision != nil {
+            do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+            guard !Task.isCancelled, ownsNotesHome, work == searchWork else { return }
+        }
+        // Keep the store connection on the main actor.
         let ids = try? app.notes?.matchingNoteIDs(request.text, mode: request.mode)
         searchResult = SearchResult(request: request, ids: ids)
     }
@@ -412,7 +440,7 @@ struct NotesHomeView: View {
     }
 
     var searchField: some View {
-        let query = browseBinding(\.query)
+        let query = browseBinding(\.query, fromQueryField: true)
         let seed = app.notesSearchSeed
         let folder = location
         return HStack(spacing: 6) {
