@@ -2,6 +2,8 @@
 
 ## Native development — 2026-12-05
 
+- Notes now offers Retry on loading failures and keeps the previous list visible if a refresh fails.
+- Fixed iPhone note menus and swipe actions keeping an outdated Pin or Unpin command.
 - Removed the typing delay when returning to a Notes search or opening it through navigation.
 - Fixed Notes browse state flashing default search/filter values on tab return and guarded delayed scroll restores against navigation changes on Mac and iPhone. Folder search Back preserves the original query.
 - Verified additional iPhone Scripture chapter-arrow, explicit verse and same-chapter opening paths after the scroll-ownership fix.

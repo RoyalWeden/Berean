@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December5 Notes reliability e291b9a2: complete nested-safe browse snapshots, initial failure Retry and refresh failure retaining last good list. Mac injected failure/repair/retry and phone complete-list refresh accepted; iPhone stale Pin/Unpin context/swipe actions fixed and repeated in-place toggles accepted. All3ownerbuilds/signatures and507tests/123suites PASS. Broader physical/VO/offset/parity remains open. [Details](NOTES-READ-RELIABILITY-2026-12-05.md).
+
 December5 follow-up786cdc45: restored/external/history Notes queries run immediately; only local typing waits160ms. Exact request/seed/edit leases reject stale tasks. All3ownerbuilds/signatures and scoped Mac/phone query-return/BackForward acceptance PASS. Deep scroll/layout/physical/VO and original parity remain open.
 
 December5 Notes browse sourcefd4e5541: all3ownerbuilds/signatures PASS; initial per-tab options and exact deferred viewport ownership implemented. Actual Mac query/filter/note return, external-search Back/Forward and folder-search Back; phone query/type-filter tab returns PASS. Original notes unchanged,10/9tabs. Broad committed Notes caches/deep scroll/physical motion/VO remain open. [Details](NOTES-BROWSE-OWNERSHIP-2026-12-05.md).

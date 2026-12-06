@@ -113,3 +113,5 @@ Presenter follow is ephemeral source-scoped viewport sampling, independent of id
 - Passage-picker books should be3columns on iPhone when they remain readable and2on desktop; apply shared logic where appropriate. Wrap long names and use fewer columns for constrained/large-type layouts rather than shrinking or clipping.
 
 - 2026-11-30: Advanced Search text filtering must feel simpler and look better on both iPhone and Mac. Remove three-dot action buttons from result rows; retain useful actions through the row's native context menu. Improve other related elements thoughtfully and research native patterns; do not reduce scope correctness or hide installed texts to make the interface appear simpler.
+
+December5 reaffirmation: Advanced Search text/book/chapter filters should be easy to navigate and select on both platforms, with obvious current scope and minimal scrolling/steps. Preserve underlying search capabilities; prioritize actual interaction checks.
