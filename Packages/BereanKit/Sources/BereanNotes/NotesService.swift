@@ -43,6 +43,12 @@ public struct NoteFolder: Equatable, Sendable, Identifiable {
     public var aiExcluded: Bool
 }
 
+public struct NotesBrowseSnapshot: Sendable {
+    public let notes: [Note]
+    public let folders: [NoteFolder]
+    public let trash: [Note]
+}
+
 /// One saved snapshot of a note (`note_versions` row).
 public struct NoteVersion: Equatable, Sendable, Identifiable {
     public var id, noteId, title, content, kind: String
@@ -95,6 +101,14 @@ public final class NotesService: @unchecked Sendable {
     public func folders() throws -> [NoteFolder] {
         try db.query("SELECT * FROM note_folders ORDER BY name COLLATE NOCASE").map { r in
             NoteFolder(id: r["id"]!.string!, name: r["name"]?.string ?? "", parentId: r["parent_id"]?.string, createdAt: Self.i64(r["created_at"]) ?? 0, aiExcluded: Self.i64(r["ai_excluded"]) == 1)
+        }
+    }
+
+    /// Reads all three lists in one SQLite snapshot. The limit applies to active notes only.
+    /// A nonpositive limit returns no active notes.
+    public func browseSnapshot(limit: Int = 100_000) throws -> NotesBrowseSnapshot {
+        try tx {
+            try NotesBrowseSnapshot(notes: all(limit: max(0, limit)), folders: folders(), trash: trash())
         }
     }
 
@@ -660,10 +674,18 @@ public final class NotesService: @unchecked Sendable {
         return ids
     }
 
-    func tx(_ body: () throws -> Void) throws {
+    func tx<T>(_ body: () throws -> T) throws -> T {
         let name = "ns_\(UInt32.random(in: 0...UInt32.max))"
         try db.exec("SAVEPOINT \(name)")
-        do { try body(); try db.exec("RELEASE \(name)") } catch { try? db.exec("ROLLBACK TO \(name)"); try? db.exec("RELEASE \(name)"); throw error }
+        do {
+            let result = try body()
+            try db.exec("RELEASE \(name)")
+            return result
+        } catch {
+            try? db.exec("ROLLBACK TO \(name)")
+            try? db.exec("RELEASE \(name)")
+            throw error
+        }
     }
 
     /// The system folder a note belongs to when not filed in a user folder (noteMovability.ts `systemFolderOf`).

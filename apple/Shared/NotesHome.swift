@@ -37,9 +37,9 @@ func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) 
 struct NotesHomeView: View {
     @Environment(AppModel.self) private var app
     let tabId: String
-    @State private var notes: [Note] = []
-    @State private var folders: [NoteFolder] = []
-    @State private var trash: [Note] = []
+    @State private var browseSnapshot: NotesBrowseSnapshot?
+    @State private var browseLoadFailed = false
+    @State private var browseRetryRevision = 0
     @State private var localBrowseOptions: BrowseOptions
     @State private var appliedSearchSeed: Int
     @State private var browseVisitRevision = 0
@@ -65,7 +65,6 @@ struct NotesHomeView: View {
     @State private var visibleHomeRow: String?
     @State private var restoredHomeVisit: ViewportVisit<NotesFolderScrollContext>?
     @State private var restoredFolderVisit: ViewportVisit<NotesFolderScrollContext>?
-    @State private var loadedNotes = false
     /// Select mode (original Notes home Edit): tap rows to select, then Pin / Move / Trash them together.
     @State private var selecting = false
     @State private var selectedNotes: Set<String> = []
@@ -124,6 +123,11 @@ struct NotesHomeView: View {
         let text: String
         let mode: NotesWordMode
         let revision: Int
+    }
+
+    private struct BrowseLoad: Equatable {
+        let notesRevision: Int
+        let retryRevision: Int
     }
 
     private struct SearchWork: Equatable {
@@ -203,10 +207,33 @@ struct NotesHomeView: View {
     }
 
     @ViewBuilder private var browserContents: some View {
-        if location == "trash" { trashList }
+        if !loadedNotes {
+            if browseLoadFailed {
+                ContentUnavailableView {
+                    Label("Couldn’t Load Notes", systemImage: "exclamationmark.circle")
+                } actions: {
+                    Button("Retry", action: retryBrowseLoad)
+                }
+            } else {
+                ProgressView("Loading notes…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        else if location == "trash" { trashList }
         else if showsSearchList { searchList }
         else if location == nil { foldersHome }
         else { folderView }
+    }
+
+    private var browseRefreshFailure: some View {
+        HStack {
+            Label("Couldn’t refresh notes.", systemImage: "exclamationmark.circle")
+                .font(.subheadline)
+            Spacer()
+            Button("Retry", action: retryBrowseLoad)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.quaternary)
     }
 
     /// Keep the browser and its toolbar as an opaque view boundary. Combining
@@ -218,7 +245,7 @@ struct NotesHomeView: View {
             // Search stays above the independently scrolling folder/list body.
             // A native large navigation title can reserve an empty title area in
             // this layout after returning from the editor or a different tab.
-            Text(Self.title(location, folders))
+            Text(browseTitle)
                 .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
@@ -227,13 +254,16 @@ struct NotesHomeView: View {
                 searchField
                 Divider()
             }
+            if loadedNotes, browseLoadFailed {
+                browseRefreshFailure
+            }
             browserContents
         }
         #if os(iOS)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         #else
-        .navigationTitle(Self.title(location, folders))
+        .navigationTitle(browseTitle)
         #endif
         .toolbar {
             #if os(iOS)
@@ -292,6 +322,7 @@ struct NotesHomeView: View {
 
     var body: some View {
         let work = searchWork
+        let browseLoad = currentBrowseLoad
         browserScaffold
         .sheet(isPresented: $choosingNewNotePassage) {
             NavigationStack {
@@ -334,7 +365,7 @@ struct NotesHomeView: View {
             localBrowseOptions = app.notesBrowseOptions[tabId] ?? BrowseOptions()
             appliedSearchSeed = app.notesSearchSeed
         }
-        .task(id: app.notesRevision) { load(); loadedNotes = true }
+        .task(id: browseLoad) { load(browseLoad) }
         .task(id: work) { await runSearch(work) }
         .alert("New Folder", isPresented: Binding(get: { newFolderParent != nil }, set: { if !$0 { newFolderParent = nil } })) {
             TextField("Name", text: $folderName)
@@ -376,11 +407,35 @@ struct NotesHomeView: View {
     var isUserFolder: Bool { if let l = location { return l != "all" && l != "trash" && !l.hasPrefix("sys:") } else { return false } }
     var parentLocation: String? { isUserFolder ? folders.first { $0.id == location }?.parentId : nil }
 
-    func load() {
-        guard let s = app.notes else { return }
-        notes = (try? s.all(limit: 100_000)) ?? []
-        folders = (try? s.folders()) ?? []
-        trash = (try? s.trash()) ?? []
+    private var browseTitle: String {
+        loadedNotes ? Self.title(location, folders) : (app.findTab(tabId)?.title ?? Self.title(location, folders))
+    }
+
+    private var notes: [Note] { browseSnapshot?.notes ?? [] }
+    private var folders: [NoteFolder] { browseSnapshot?.folders ?? [] }
+    private var trash: [Note] { browseSnapshot?.trash ?? [] }
+    private var loadedNotes: Bool { browseSnapshot != nil }
+
+    private var currentBrowseLoad: BrowseLoad {
+        BrowseLoad(notesRevision: app.notesRevision, retryRevision: browseRetryRevision)
+    }
+
+    private func retryBrowseLoad() {
+        browseRetryRevision &+= 1
+    }
+
+    private func load(_ request: BrowseLoad) {
+        guard !Task.isCancelled, ownsNotesHome, request == currentBrowseLoad else { return }
+        do {
+            guard let service = app.notes else {
+                browseLoadFailed = true
+                return
+            }
+            browseSnapshot = try service.browseSnapshot()
+            browseLoadFailed = false
+        } catch {
+            browseLoadFailed = true
+        }
     }
 
     private var searchRequest: SearchRequest {
