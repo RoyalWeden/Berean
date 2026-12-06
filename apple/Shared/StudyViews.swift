@@ -5,83 +5,1380 @@ import BereanText
 import BereanReference
 import BereanNotes
 
-/// A lexicon entry with definition, related words and occurrences (Lexicon tab and study inspector).
-struct LexiconEntryView: View {
-    @Environment(AppModel.self) private var app
-    let strongsId: String
-    var compact = false
-    @State private var entry: LexiconEntry?
-    @State private var related: [LexiconRelated] = []
-    @State private var occurrences: [LexiconOccurrence] = []
-    @State private var loaded = false
+private struct LexiconEntryGuide: View {
+    let close: () -> Void
+
+    private static let fields: [(title: String, description: String)] = [
+        ("Strong’s number", "Identifies a dictionary entry. H denotes Hebrew or Aramaic and G denotes Greek."),
+        ("Original word", "The dictionary headword in the original script. Hebrew reads right to left."),
+        ("Transliteration and pronunciation", "The headword written in Latin letters, followed by a pronunciation guide when available."),
+        ("Gloss", "A short English summary. Compare the definition and verse context for the range of meanings."),
+        ("Definition", "A fuller explanation of the word’s meanings and uses."),
+        ("Derivation", "The word’s origin or root. Select a linked Strong’s number to read that entry."),
+        ("BDB Notes and Extended", "Additional dictionary material. BDB stands for Brown–Driver–Briggs, a Hebrew lexicon. An occurrence count in these notes refers to usage, separate from the entry number."),
+        ("Derived Terms", "Related dictionary entries. Select one to explore its meaning and usage."),
+        ("Occurrences", "Passages indexed for this entry. Filter by edition, book, or translated word to narrow the list.")
+    ]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let e = entry {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(e.strongsNum).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        Text(e.lemma).font(.system(size: compact ? 28 : 36, weight: .regular, design: .serif))
-                        Text([e.transliteration, e.pronunciation].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(.secondary)
-                    }
-                    if !e.gloss.isEmpty { Text(e.gloss).font(.headline) }
-                    if !e.definition.isEmpty { section("Definition") { Text(e.definition).textSelection(.enabled) } }
-                    if !e.derivation.isEmpty { section("Derivation") { Text(e.derivation).textSelection(.enabled) } }
-                    if !e.extendedDef.isEmpty, !compact { section("Extended") { Text(e.extendedDef).textSelection(.enabled) } }
-                    if !related.isEmpty {
-                        section("Related") {
-                            ForEach(related, id: \.strongsNum) { r in
-                                Button { app.openLexicon(r.strongsNum) } label: {
-                                    HStack { Text(r.strongsNum).monospaced(); Text(r.lemma); Text(r.gloss).foregroundStyle(.secondary).lineLimit(1) }
-                                }.buttonStyle(.borderless)
-                            }
-                        }
-                    }
-                    section("Occurrences (\(occurrences.count)\(occurrences.count >= 1000 ? "+" : ""))") {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            ForEach(Array(occurrences.prefix(compact ? 40 : 400).enumerated()), id: \.offset) { _, o in
-                                Button { app.openScripture(bookId: o.bookId, chapter: o.chapter, verse: o.verseNum, textId: o.textId) } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(Reference.bookChapterVerseLabel(o.bookId, chapter: o.chapter, verse: o.verseNum))\(o.textId == "lxx" ? " LXX" : "")").font(.subheadline.weight(.semibold))
-                                        Text(highlighted(o)).font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                                    }
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }
-                } else if loaded {
-                    ContentUnavailableView("No entry for \(strongsId)", systemImage: "character.book.closed")
-                } else {
-                    ProgressView().frame(maxWidth: .infinity)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("How to Read a Lexicon Entry")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done", action: close)
+                    .keyboardShortcut(.cancelAction)
             }
             .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(Self.fields, id: \.title) { field in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(field.title).font(.subheadline.weight(.semibold))
+                                .accessibilityAddTraits(.isHeader)
+                            Text(field.description).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
         }
-        .task(id: strongsId) {
-            loaded = false
-            entry = await app.lexicon.entry(strongsId)
-            related = await app.lexicon.related(strongsId)
-            occurrences = await app.lexicon.occurrences(strongsId, quickLimit: compact ? 60 : nil)
-            loaded = true
+        #if os(macOS)
+        .frame(width: 380, height: 450)
+        #endif
+    }
+}
+
+/// A lexicon entry with definition, related words and occurrences (Lexicon tab and study inspector).
+struct LexiconEntryView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var app
+    let strongsId: String
+    let tabId: String
+    var compact = false
+    var compactBack: (returnsToVerses: Bool, action: () -> Void)?
+    private let inspectorKey: JSString?
+    private let inspectorEdition: ChapterEdition?
+    @State private var entry: LexiconEntry?
+    @State private var related: [LexiconRelated] = []
+    @State private var loadedRelatedNotes: [Note] = []
+    @State private var relatedNotesEntry = ""
+    @State private var relatedNotesExpanded = false
+    @State private var relatedNotesFailed = false
+    @State private var relatedNotesRevision: Int?
+    @State private var occurrences: [LexiconOccurrence] = []
+    @State private var occurrencesTruncated = false
+    @State private var previews: [OccurrenceKey: OccurrencePreview] = [:]
+    @State private var adjacent: (previous: String?, next: String?) = (nil, nil)
+    @State private var loaded = false
+    @State private var occurrencesLoading = false
+    @State private var loadedCore: LexiconEntrySnapshot?
+    @State private var previewsRenderingKey: String?
+    @State private var occurrenceLoadFailed = false
+    @State private var entryLoadRevision = UUID()
+    @State private var scrollPosition = ScrollPosition()
+    @State private var restoredScrollEntry: String?
+    @State private var didRestoreScroll = false
+    @State private var restoredWithChangedWordReplacement = false
+    @State private var showsOccurrenceFilters = false
+    @State private var occurrenceFilterList: OccurrenceFilterList?
+    @FocusState private var occurrenceFilterSearchFocused: Bool
+    @State private var occurrenceFilterQuery = ""
+    private enum OccurrenceFilterList { case books, words }
+
+    @State private var occurrenceEdition: String?
+    @State private var occurrenceBook: String?
+    @State private var visibleOccurrences = 40
+    /// ⌘F find inside the entry (original LexiconPanel find bar); highlights matches in the entry's prose.
+    @State private var findShown = false
+    @State private var showsEntryGuide = false
+    @State private var findSection = 0
+    @State private var pendingFindOccurrence: OccurrenceKey?
+    private enum FindSection: Hashable {
+        case headword, gloss, definition, derivation, extended
+        case related(String), occurrence(OccurrenceKey)
+    }
+    @State private var findQuery = ""
+    @FocusState private var findFocused: Bool
+    @State private var selectedRenderings: Set<String> = []
+    @State private var sortByMatches = false
+
+    struct WarmKey: Hashable {
+        let strongsID: String
+        let quickLimit: Int?
+
+        init(_ number: String, compact: Bool) {
+            strongsID = JSText.upper(JSText.trim(number))
+            quickLimit = compact ? 60 : nil
         }
     }
 
-    func highlighted(_ o: LexiconOccurrence) -> AttributedString {
-        let words = o.text.split(separator: " ").map(String.init)
-        var out = AttributedString()
-        for (i, w) in words.enumerated() {
-            if i > 0 { out += AttributedString(" ") }
-            var a = AttributedString(w)
-            if o.matchWordIndices.contains(i) { a.font = .callout.bold(); a.foregroundColor = .primary }
-            out += a
+    struct WarmSnapshot {
+        let core: LexiconEntrySnapshot
+        let renderingKey: String
+        let previews: [OccurrenceKey: OccurrencePreview]
+    }
+
+    @MainActor init(strongsId: String, tabId: String, model: AppModel, compact: Bool = false,
+                    inspectorKey: JSString? = nil, inspectorEdition: ChapterEdition? = nil,
+                    compactBack: (returnsToVerses: Bool, action: () -> Void)? = nil) {
+        self.strongsId = strongsId
+        self.tabId = tabId
+        self.compact = compact
+        self.inspectorKey = inspectorKey
+        self.inspectorEdition = inspectorEdition
+        self.compactBack = compactBack
+        let key = WarmKey(strongsId, compact: compact)
+        let savedOptions = model.lexiconOccurrenceOptions[tabId]?[strongsId]
+        let savedOffset = model.lexiconScrollOffsets[tabId]?[strongsId]
+        let changedRendering = savedOptions.map { $0.wordReplacerKey != model.wordReplacerKey } == true
+            || (savedOffset != nil && model.lexiconScrollRenderingKeys[tabId]?[strongsId] != model.wordReplacerKey)
+        _restoredWithChangedWordReplacement = State(initialValue: changedRendering)
+        let cachedNotes = model.cachedNotesCitingStrongs(strongsId)
+        if let notes = cachedNotes {
+            _loadedRelatedNotes = State(initialValue: notes)
+            _relatedNotesEntry = State(initialValue: strongsId)
+            _relatedNotesRevision = State(initialValue: model.notesRevision)
         }
+        if let snapshot = model.lexiconEntrySnapshots[key] {
+            _entry = State(initialValue: snapshot.core.entry)
+            _related = State(initialValue: snapshot.core.related)
+            _adjacent = State(initialValue: (snapshot.core.previous, snapshot.core.next))
+            _occurrences = State(initialValue: snapshot.core.occurrences)
+            _occurrencesTruncated = State(initialValue: snapshot.core.truncated)
+            _loaded = State(initialValue: true)
+            _loadedCore = State(initialValue: snapshot.core)
+            let ready = snapshot.renderingKey == model.wordReplacerKey
+            _previews = State(initialValue: ready ? snapshot.previews : [:])
+            _previewsRenderingKey = State(initialValue: ready ? snapshot.renderingKey : nil)
+            _occurrencesLoading = State(initialValue: !ready)
+            if !compact, ready, !changedRendering, cachedNotes != nil, model.lexiconOccurrenceReturns[tabId]?[strongsId] == nil,
+               let offset = savedOffset {
+                var position = ScrollPosition()
+                position.scrollTo(y: offset)
+                _scrollPosition = State(initialValue: position)
+            }
+        }
+        if !compact, let options = model.lexiconOccurrenceOptions[tabId]?[strongsId] {
+            let changed = changedRendering
+            _occurrenceEdition = State(initialValue: options.edition)
+            _occurrenceBook = State(initialValue: options.book)
+            _selectedRenderings = State(initialValue: changed ? [] : options.renderings)
+            _sortByMatches = State(initialValue: options.sortByMatches)
+            _visibleOccurrences = State(initialValue: changed ? 40 : options.pageLimit)
+            _restoredWithChangedWordReplacement = State(initialValue: changed)
+        }
+    }
+
+    private var relatedNotes: [Note] {
+        relatedNotesEntry == strongsId && relatedNotesRevision == app.notesRevision ? loadedRelatedNotes : []
+    }
+    private var relatedNotesError: Bool {
+        relatedNotesEntry == strongsId && relatedNotesRevision == app.notesRevision && relatedNotesFailed
+    }
+
+    private var warmKey: WarmKey { WarmKey(strongsId, compact: compact) }
+    private var occurrencesReady: Bool {
+        !occurrencesLoading && !occurrenceLoadFailed && loadedCore != nil && previewsRenderingKey == app.wordReplacerKey
+    }
+    private var hasPreparedOccurrences: Bool {
+        !occurrenceLoadFailed && loadedCore != nil && previewsRenderingKey != nil
+    }
+    private var restorationReady: Bool {
+        occurrencesReady && relatedNotesEntry == strongsId && relatedNotesRevision == app.notesRevision
+    }
+
+    private var ownsEntry: Bool {
+        guard let tab = app.activeTab, tab.id == tabId else { return false }
+        if compact {
+            guard tab.tabType == .bible, let inspectorKey, let inspectorEdition,
+                  ChapterEdition(BibleState(tab.state)) == inspectorEdition,
+                  let number = tab.state[inspectorKey]?.stringValue?.string else { return false }
+            return WarmKey(number, compact: true) == warmKey
+        }
+        return tab.tabType == .lexicon
+            && WarmKey(tab.state["strongsNum"]?.stringValue?.string ?? "", compact: false) == warmKey
+    }
+
+    struct OccurrenceOptions: Equatable {
+        let pageLimit: Int
+        let edition: String?
+        let book: String?
+        let renderings: Set<String>
+        let sortByMatches: Bool
+        let wordReplacerEnabled: Bool
+        let wordReplacerKey: String
+    }
+
+    private var occurrenceOptions: OccurrenceOptions {
+        OccurrenceOptions(pageLimit: visibleOccurrences, edition: occurrenceEdition,
+                          book: occurrenceBook, renderings: selectedRenderings, sortByMatches: sortByMatches,
+                          wordReplacerEnabled: app.wordReplacerEnabled, wordReplacerKey: app.wordReplacerKey)
+    }
+
+    private var editions: [String] {
+        Array(Set(occurrences.map(\.textId))).sorted()
+    }
+
+    private var editionOccurrences: [LexiconOccurrence] {
+        guard let occurrenceEdition else { return occurrences }
+        return occurrences.filter { $0.textId == occurrenceEdition }
+    }
+
+    private typealias IndexedOccurrence = (Int, LexiconOccurrence, Set<String>, OccurrencePreview, OccurrenceKey)
+
+    private func indexedOccurrences(_ scoped: [LexiconOccurrence]) -> [IndexedOccurrence] {
+        guard hasPreparedOccurrences else { return [] }
+        return scoped.enumerated().map { index, occurrence in
+            let preview = previews[OccurrenceKey(occurrence)] ?? Self.occurrencePreview(occurrence, strongsId: strongsId, replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
+            return (index, occurrence, preview.renderings, preview, OccurrenceKey(occurrence))
+        }
+    }
+
+    private func matchingOccurrences(_ indexed: [IndexedOccurrence]) -> [IndexedOccurrence] {
+        let filtered = indexed.filter { selectedRenderings.isEmpty || !$0.2.isDisjoint(with: selectedRenderings) }
+        return sortByMatches ? filtered.sorted {
+            (-$0.1.matchWordIndices.count, $0.0) < (-$1.1.matchWordIndices.count, $1.0)
+        } : filtered
+    }
+
+    /// The reader's word replacer (e.g. LORD → Yehovah) applied to lexicon prose, as the original does.
+    private func replaced(_ text: String) -> String {
+        // Lexicon prose sometimes starts with a stray space (" to procreate…").
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return app.wordReplacerEnabled ? WordReplacer.apply(text, rules: app.wordReplacerRules) : text
+    }
+
+    /// Gloss shown for an entry; Strong's "unrepresented in English" (H853) gets the original's plain explanation.
+    private func displayGloss(_ e: LexiconEntry) -> String {
+        if e.gloss.lowercased().contains("unrepresented in english") {
+            return replaced("Untranslated particle (\(e.strongsNum)) — marks the definite direct object in Hebrew; has no English equivalent and is not rendered in translation")
+        }
+        return replaced(e.gloss)
+    }
+
+    /// BDB notes with grammatical abbreviations expanded (italic, accent) — original LexiconPanel BdbNotesText.
+    /// Case- and diacritic-insensitive find highlights.
+    private func markFind(_ text: AttributedString) -> AttributedString {
+        let q = findQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard findShown, q.count >= 2 else { return text }
+        var out = text
+        var start = out.startIndex
+        while start < out.endIndex, let r = out[start...].range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) {
+            out[r].backgroundColor = Color.yellow.opacity(0.45)
+            start = r.upperBound
+        }
+        return out
+    }
+
+    private func findMatches(_ e: LexiconEntry, occurrenceRows: [IndexedOccurrence]) -> (sections: [FindSection], count: Int) {
+        let query = findQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard findShown, query.count >= 2 else { return ([], 0) }
+        let pronunciation = [e.transliteration, e.pronunciation].filter { !$0.isEmpty }.joined(separator: " · ")
+        let extended = e.strongsNum.hasPrefix("H") ? BdbNotes.tokens(replaced(e.extendedDef)).map { token in
+            switch token {
+            case .text(let text), .number(let text), .abbr(let text, _): text
+            }
+        }.joined() : replaced(e.extendedDef)
+        var fields: [(FindSection, String)] = [
+            (.headword, e.lemma), (.headword, pronunciation), (.gloss, displayGloss(e)),
+            (.definition, replaced(e.definition)), (.derivation, replaced(e.derivation)), (.extended, extended)
+        ]
+        for row in related {
+            fields += [row.strongsNum, row.lemma, row.gloss].map { (.related(row.strongsNum), $0) }
+        }
+        for (_, occurrence, _, preview, key) in occurrenceRows {
+            let passage = ResolvedPassage(textId: occurrence.textId, bookId: occurrence.bookId,
+                                          chapter: occurrence.chapter, verse: occurrence.verseNum)
+            fields += [passage.label, textInfo(occurrence.textId).short, preview.words.joined(separator: " ")]
+                .map { (.occurrence(key), $0) }
+        }
+        var sections: [FindSection] = []
+        var count = 0
+        for (section, text) in fields {
+            var start = text.startIndex
+            while let match = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: start..<text.endIndex) {
+                count += 1
+                if sections.last != section { sections.append(section) }
+                start = match.upperBound
+            }
+        }
+        return (sections, count)
+    }
+
+    private func moveFind(_ direction: Int, in sections: [FindSection], rows: [IndexedOccurrence], proxy: ScrollViewProxy) {
+        guard !sections.isEmpty else { return }
+        findSection = (min(findSection, sections.count - 1) + direction + sections.count) % sections.count
+        scrollToFind(sections[findSection], rows: rows, proxy: proxy)
+    }
+
+    private func scrollToFind(_ section: FindSection, rows: [IndexedOccurrence], proxy: ScrollViewProxy) {
+        pendingFindOccurrence = nil
+        if case .occurrence(let key) = section {
+            guard let index = rows.firstIndex(where: { $0.4 == key }) else { return }
+            if index >= visibleOccurrences {
+                visibleOccurrences = min(rows.count, (index / 40 + 1) * 40)
+                pendingFindOccurrence = key
+            } else {
+                proxy.scrollTo(key, anchor: .top)
+            }
+        } else {
+            proxy.scrollTo(section, anchor: .top)
+        }
+    }
+
+    /// Definition / derivation text with Strong's cross-references as links (⌘-click opens a new tab on the Mac).
+    private func linkedText(_ text: String, lang: Character) -> some View {
+        var out = AttributedString()
+        for token in StrongsRefTokens.tokens(text, lang: lang) {
+            switch token {
+            case .text(let t): out += AttributedString(t)
+            case .ref(let id):
+                var a = AttributedString(id)
+                a.link = URL(string: "berean-lexicon:\(id)")
+                a.font = .body.monospaced()
+                a.foregroundColor = .accentColor
+                out += a
+            }
+        }
+        let marked = markFind(out)
+        return Group {
+            #if os(macOS)
+            if marked.runs.contains(where: { $0.link != nil }) {
+                ReferenceLinkText(text: marked)
+            } else {
+                Text(marked).textSelection(.enabled)
+            }
+            #else
+            Text(marked).textSelection(.enabled)
+            #endif
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Context menu for a Strong's number (original StrongsContextMenu.tsx).
+    @ViewBuilder private func strongsMenu(_ id: String, gloss: String) -> some View {
+        Button("Open", systemImage: "character.book.closed") { app.navigateLexicon(id, in: tabId) }
+        Button("Open in New Tab", systemImage: "plus.square.on.square") {
+            leaveInspector()
+            app.openLexicon(id, from: app.findTab(tabId))
+
+        }
+        Divider()
+        Button("Copy \(id)", systemImage: "doc.on.doc") { copyToPasteboard(id) }
+        Button("Copy Reference", systemImage: "number") { copyToPasteboard("Strong's \(id)") }
+        if !gloss.isEmpty { Button("Copy \(id) with Gloss", systemImage: "doc.on.doc") { copyToPasteboard("Strong's \(id) — \(gloss)") } }
+    }
+
+    /// Short form for Copy with Gloss.
+    private func entrySummary(_ e: LexiconEntry) -> String {
+        let translit = e.transliteration.isEmpty ? "" : " (\(e.transliteration))"
+        let gloss = displayGloss(e)
+        return "\(e.strongsNum) \(e.lemma)\(translit)" + (gloss.isEmpty ? "" : " — \(gloss)")
+    }
+
+    private func copyToPasteboard(_ s: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
+        #else
+        UIPasteboard.general.string = s
+        #endif
+    }
+
+    private var lexiconLinkAction: OpenURLAction {
+        OpenURLAction { url in
+            guard url.scheme == "berean-lexicon", let id = StrongsId.normalize(url.absoluteString.replacingOccurrences(of: "berean-lexicon:", with: "")) else { return .systemAction }
+            #if os(macOS)
+            if NSEvent.modifierFlags.contains(.command) { app.openLexicon(id); return .handled }
+            #endif
+            app.navigateLexicon(id, in: tabId)
+            return .handled
+        }
+    }
+
+    var body: some View {
+        let books = Dictionary(grouping: editionOccurrences, by: \.bookId)
+        let scoped = occurrenceBook.map { books[$0] ?? [] } ?? editionOccurrences
+        let indexed = indexedOccurrences(scoped)
+        let occurrenceMatches = matchingOccurrences(indexed)
+        let visibleRows = Array(occurrenceMatches.prefix(visibleOccurrences))
+        let matches = (entry?.strongsNum == warmKey.strongsID ? entry : nil)
+            .map { findMatches($0, occurrenceRows: occurrenceMatches) } ?? (sections: [], count: 0)
+        let sections = matches.sections
+        let matchingDestinations = Set(sections)
+        ScrollViewReader { proxy in
+            GeometryReader { viewport in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let e = entry, e.strongsNum == warmKey.strongsID {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(markFind(AttributedString(e.lemma))).font(.system(size: compact ? 28 : 36, weight: .regular, design: .serif))
+                            Text(markFind(AttributedString([e.transliteration, e.pronunciation].filter { !$0.isEmpty }.joined(separator: " · ")))).foregroundStyle(.secondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .id(FindSection.headword)
+                        .contextMenu {
+                            copyEntryButton(e)
+                            Button("Copy \(e.strongsNum)", systemImage: "number") { copyToPasteboard(e.strongsNum) }
+                            Button("Copy \(e.strongsNum) with Gloss", systemImage: "doc.on.doc") { copyToPasteboard(entrySummary(e)) }
+                            Button("Copy \(e.lemma)", systemImage: "character") { copyToPasteboard(e.lemma) }
+                        }
+                        if !e.gloss.isEmpty { linkedText(displayGloss(e), lang: e.strongsNum.first ?? "H").font(.headline).environment(\.openURL, lexiconLinkAction).id(FindSection.gloss) }
+                        if !e.definition.isEmpty { section("Definition") { linkedText(replaced(e.definition), lang: e.strongsNum.first ?? "H").environment(\.openURL, lexiconLinkAction) }.id(FindSection.definition) }
+                        if !e.derivation.isEmpty { section("Derivation") { linkedText(replaced(e.derivation), lang: e.strongsNum.first ?? "H").environment(\.openURL, lexiconLinkAction) }.id(FindSection.derivation) }
+                        if !e.extendedDef.isEmpty, !compact {
+                            if e.strongsNum.hasPrefix("H") {
+                                section("BDB Notes") { BdbSelectableText(text: replaced(e.extendedDef), findQuery: findShown ? findQuery : "").frame(maxWidth: .infinity, alignment: .leading) }.id(FindSection.extended)
+                            } else {
+                                section("Extended") { Text(markFind(AttributedString(replaced(e.extendedDef)))).textSelection(.enabled) }.id(FindSection.extended)
+                            }
+                        }
+                        if relatedNotesEntry == strongsId, !relatedNotes.isEmpty || relatedNotesError {
+                            DisclosureGroup(isExpanded: $relatedNotesExpanded) {
+                                if relatedNotesError {
+                                    Text("Notes could not be loaded. Reopen this entry to try again.")
+                                        .font(.callout).foregroundStyle(.secondary)
+                                } else {
+                                    ForEach(relatedNotes) { note in
+                                        Button {
+                                            leaveInspector()
+                                            app.openNote(note.id, fromList: tabId)
+                                        } label: {
+                                            NoteRowView(note: note)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.vertical, 4)
+                                                .contentShape(.rect)
+                                        }
+                                        .buttonStyle(OptionButtonStyle())
+                                        .contextMenu {
+                                            Button("Open in New Tab", systemImage: "plus.square.on.square") {
+                                                leaveInspector()
+                                                app.openNote(note.id, newTab: true, fromList: tabId)
+                                            }
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Label(relatedNotesError ? "My Notes" : "My Notes (\(relatedNotes.count))", systemImage: "note.text")
+                                    .font(.headline)
+                            }
+                        }
+                        if !related.isEmpty {
+                            section("Derived Terms") {
+                                ForEach(related, id: \.strongsNum) { r in
+                                    Button { app.navigateLexicon(r.strongsNum, in: tabId) } label: {
+                                        derivedTermLabel(r, expanded: matchingDestinations.contains(.related(r.strongsNum)))
+                                            .frame(minHeight: entryControlHeight)
+                                            .contentShape(.rect)
+                                    }.buttonStyle(OptionButtonStyle())
+                                    .contextMenu { strongsMenu(r.strongsNum, gloss: r.gloss) }
+                                    .id(FindSection.related(r.strongsNum))
+                                }
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Occurrences")
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                                .id("occurrences-heading")
+                            if occurrenceLoadFailed {
+                                Text("Occurrences couldn’t be loaded.").foregroundStyle(.secondary)
+                                Button("Try Again", systemImage: "arrow.clockwise") { entryLoadRevision = UUID() }
+                            } else if !hasPreparedOccurrences {
+                                ProgressView().accessibilityLabel("Loading occurrences")
+                            } else if occurrences.isEmpty {
+                                Text("No occurrences found").foregroundStyle(.secondary)
+                            } else {
+                                let forms = indexed.reduce(into: [String: Int]()) { counts, row in
+                                    for word in row.2 { counts[word, default: 0] += 1 }
+                                }
+                                Text(occurrenceCountLabel(occurrenceMatches.count))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                if occurrencesTruncated {
+                                    Text("This preview shows a sample. Open the full entry to see all occurrences.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                FlowLayout(spacing: 6) {
+                                    occurrenceFilters(books: books, forms: forms, canSort: scoped.count > 1 || sortByMatches)
+                                    Button("Search Scripture", systemImage: "magnifyingglass") {
+                                        leaveInspector()
+                                        app.openSearch(e.strongsNum, reuseTab: true, returningTo: tabId)
+                                    }
+                                    .buttonStyle(OptionButtonStyle())
+                                    .accessibilityHint("Search all texts for \(e.strongsNum)")
+                                    .help("Search Scripture for \(e.strongsNum)")
+                                    if compact {
+                                        Button("Open Full Lexicon", systemImage: "arrow.up.right.square", action: openFullLexicon)
+                                        .buttonStyle(OptionButtonStyle())
+                                    }
+                                }
+                                if hasOccurrenceOptions { activeOccurrenceOptions }
+                                if occurrenceMatches.isEmpty {
+                                    Text(occurrencesTruncated
+                                         ? "No loaded occurrences match these filters."
+                                         : "No occurrences match these filters.")
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                    if hasOccurrenceOptions {
+                                        Button("Reset Filters", systemImage: "arrow.counterclockwise", action: resetOccurrenceFilters)
+                                            .buttonStyle(OptionButtonStyle())
+                                    }
+                                }
+                            }
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                ForEach(visibleRows, id: \.4) { _, o, _, preview, key in
+                                    occurrenceRow(o, preview: preview, key: key,
+                                                  expanded: matchingDestinations.contains(.occurrence(key)))
+                                }
+                            }
+                            FlowLayout(spacing: 8) {
+                                if occurrenceMatches.count > visibleOccurrences {
+                                    Button("Show More", systemImage: "chevron.down") {
+                                        visibleOccurrences = min(visibleOccurrences + 40, occurrenceMatches.count)
+                                    }
+                                    .help("Show the next page of occurrences")
+                                    Button(occurrencesTruncated ? "Show All Loaded" : "Show All \(occurrenceMatches.count.formatted())") {
+                                        visibleOccurrences = occurrenceMatches.count
+                                    }
+                                }
+                                if visibleRows.count > 40 {
+                                    Button("Show Fewer", systemImage: "chevron.up") {
+                                        visibleOccurrences = 40
+                                        proxy.scrollTo("occurrences-heading", anchor: .top)
+                                    }
+                                }
+                            }
+                            .buttonStyle(OptionButtonStyle())
+                        }
+                    } else if occurrenceLoadFailed {
+                        ContentUnavailableView {
+                            Label("Couldn’t Load Entry", systemImage: "character.book.closed")
+                        } actions: {
+                            Button("Try Again") { entryLoadRevision = UUID() }
+                        }
+                    } else if loaded && entry == nil {
+                        ContentUnavailableView("No entry for \(strongsId)", systemImage: "character.book.closed")
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                }
+                .frame(width: max(1, viewport.size.width - 32), alignment: .leading)
+                .padding(16)
+            }
+            .scrollPosition($scrollPosition)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, offset in
+                guard !compact, occurrencesReady, ownsEntry,
+                      entry?.strongsNum == warmKey.strongsID,
+                      restoredScrollEntry == strongsId else { return }
+                app.lexiconScrollOffsets[tabId, default: [:]][strongsId] = offset
+                app.lexiconScrollRenderingKeys[tabId, default: [:]][strongsId] = app.wordReplacerKey
+            }
+            .task(id: restorationReady) {
+                guard !compact, restorationReady, ownsEntry,
+                      entry?.strongsNum == warmKey.strongsID else { return }
+                synchronizeOccurrenceOptions()
+                guard !didRestoreScroll || app.lexiconOccurrenceReturns[tabId]?[strongsId] != nil else { return }
+                var options = occurrenceOptions
+                let pendingReturn = app.lexiconOccurrenceReturns[tabId]?[strongsId]
+                var placed = false
+                defer {
+                    if (placed || occurrenceOptions != options), !Task.isCancelled, ownsEntry, restorationReady {
+                        restoredScrollEntry = strongsId
+                        didRestoreScroll = true
+                        if !placed, let pendingReturn, app.lexiconOccurrenceReturns[tabId]?[strongsId] == pendingReturn {
+                            app.lexiconOccurrenceReturns[tabId]?.removeValue(forKey: strongsId)
+                        }
+                    }
+                }
+                if let key = pendingReturn,
+                   let index = matchingOccurrences(indexedOccurrences(
+                       editionOccurrences.filter { occurrenceBook == nil || $0.bookId == occurrenceBook }
+                   )).firstIndex(where: { $0.4 == key }) {
+                    let requiredLimit = (index / 40 + 1) * 40
+                    visibleOccurrences = max(visibleOccurrences, requiredLimit)
+                    options = occurrenceOptions
+                    await Task.yield()
+                    guard !Task.isCancelled, ownsEntry, restorationReady, occurrenceOptions == options,
+                          app.lexiconOccurrenceReturns[tabId]?[strongsId] == key else { return }
+                    proxy.scrollTo(key, anchor: .center)
+                    app.lexiconOccurrenceReturns[tabId]?.removeValue(forKey: strongsId)
+                    // Discard the older browsing offset after an explicit return.
+                    app.lexiconScrollOffsets[tabId]?.removeValue(forKey: strongsId)
+                } else if !restoredWithChangedWordReplacement,
+                          let offset = app.lexiconScrollOffsets[tabId]?[strongsId] {
+                    await Task.yield()
+                    guard !Task.isCancelled, ownsEntry, restorationReady, occurrenceOptions == options else { return }
+                    scrollPosition.scrollTo(y: offset)
+                } else {
+                    scrollPosition.scrollTo(edge: .top)
+                }
+                if let pendingReturn, !Task.isCancelled, ownsEntry,
+                   app.lexiconOccurrenceReturns[tabId]?[strongsId] == pendingReturn {
+                    // The matching occurrence may have been filtered out while away.
+                    app.lexiconOccurrenceReturns[tabId]?.removeValue(forKey: strongsId)
+                }
+                placed = true
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if compact {
+                    compactEntryHeader
+                } else if findShown {
+                    HStack(spacing: 8) {
+                        TextField("Find in Entry", text: $findQuery).textFieldStyle(.plain).focused($findFocused)
+                            .onSubmit { moveFind(1, in: sections, rows: occurrenceMatches, proxy: proxy) }
+                            .onKeyPress(.escape) { findShown = false; findQuery = ""; return .handled }
+                        if findQuery.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 {
+                            Text(sections.count > 1
+                                 ? "\(min(findSection + 1, sections.count))/\(sections.count) results"
+                                 : matches.count == 1 ? "1 match" : "\(matches.count) matches")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        Button("Previous Matching Section", systemImage: "chevron.up") {
+                            moveFind(-1, in: sections, rows: occurrenceMatches, proxy: proxy)
+                        }
+                            .disabled(sections.count < 2)
+                        Button("Next Matching Section", systemImage: "chevron.down") {
+                            moveFind(1, in: sections, rows: occurrenceMatches, proxy: proxy)
+                        }
+                            .disabled(sections.count < 2)
+                        Button("Close Find", systemImage: "xmark") { findShown = false; findQuery = "" }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.interactivePlain)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .glassEffectCompat(interactive: true)
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                }
+            }
+            .onChange(of: sections) { _, updated in
+                findSection = 0
+                if let first = updated.first {
+                    scrollToFind(first, rows: occurrenceMatches, proxy: proxy)
+                } else {
+                    pendingFindOccurrence = nil
+                }
+            }
+            .task(id: pendingFindOccurrence) {
+                guard let key = pendingFindOccurrence, matchingDestinations.contains(.occurrence(key)),
+                      visibleRows.contains(where: { $0.4 == key }) else { return }
+                await Task.yield()
+                guard !Task.isCancelled, pendingFindOccurrence == key else { return }
+                proxy.scrollTo(key, anchor: .top)
+                pendingFindOccurrence = nil
+            }
+            }
+        }
+        .toolbar {
+            // Full Lexicon tab: previous / next entry and search live in the window toolbar (top right).
+            if !compact {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    toolbarAdjacentButton(adjacent.previous, title: "Previous Entry", symbol: "chevron.backward")
+                    toolbarAdjacentButton(adjacent.next, title: "Next Entry", symbol: "chevron.forward")
+                }
+                #if os(macOS)
+                if #available(macOS 26.0, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+                #endif
+                ToolbarItemGroup(placement: .primaryAction) {
+                    #if os(iOS)
+                    Menu {
+                        entryTools
+                    } label: {
+                        Label("Entry Tools", systemImage: "ellipsis.circle")
+                    }
+                    .menuIndicator(.hidden)
+                    #else
+                    entryTools
+                    #endif
+                    entryGuideButton
+                        .clickableCursor()
+                }
+            }
+        }
+        .id(strongsId)
+        .task(id: "\(strongsId)|\(app.wordReplacerKey)") {
+            let key = app.wordReplacerKey
+            guard ownsEntry, !occurrencesLoading, let core = loadedCore,
+                  previewsRenderingKey != key else { return }
+            let updated = await Self.preparePreviews(core.occurrences, strongsId: strongsId,
+                replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
+            guard !Task.isCancelled, ownsEntry, !occurrencesLoading, app.wordReplacerKey == key else { return }
+            // Commit a complete replacement together; keep the old rows and
+            // current page mounted while the new snippets are prepared.
+            if previewsRenderingKey != key { selectedRenderings = [] }
+            previews = updated
+            previewsRenderingKey = key
+            app.retainLexiconEntry(WarmSnapshot(core: core, renderingKey: key, previews: updated), for: warmKey)
+        }
+        .onChange(of: occurrenceOptions) { _, _ in synchronizeOccurrenceOptions() }
+        .task(id: "notes|\(strongsId)|\(app.notesRevision)") {
+            guard ownsEntry else { return }
+            let revision = app.notesRevision
+            if relatedNotesEntry == strongsId, relatedNotesRevision == revision { return }
+            if relatedNotesEntry != strongsId { relatedNotesExpanded = false }
+            loadedRelatedNotes = []
+            relatedNotesEntry = strongsId
+            relatedNotesRevision = nil
+            relatedNotesFailed = false
+            do {
+                let notes = try await app.notesCitingStrongs(strongsId)
+                guard !Task.isCancelled, ownsEntry, app.notesRevision == revision else { return }
+                loadedRelatedNotes = notes
+                relatedNotesRevision = revision
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, ownsEntry, app.notesRevision == revision else { return }
+                relatedNotesFailed = true
+                relatedNotesRevision = revision
+            }
+        }
+        .task(id: entryLoadRevision) {
+            guard ownsEntry else { return }
+            occurrenceLoadFailed = false
+            if let snapshot = app.lexiconEntrySnapshots[warmKey], snapshot.renderingKey == app.wordReplacerKey {
+                installCore(snapshot.core)
+                previews = snapshot.previews
+                previewsRenderingKey = snapshot.renderingKey
+                occurrencesLoading = false
+                app.retainLexiconEntry(snapshot, for: warmKey)
+                return
+            }
+            occurrencesLoading = true
+            do {
+                let core: LexiconEntrySnapshot
+                if let existing = loadedCore ?? app.lexiconEntrySnapshots[warmKey]?.core {
+                    core = existing
+                } else {
+                    // Cold entries still show their definition while occurrences load.
+                    if entry == nil {
+                        let first = await app.lexicon.entry(strongsId)
+                        guard !Task.isCancelled, ownsEntry else { return }
+                        entry = first
+                        loaded = first != nil
+                    }
+                    guard let fetched = try await app.lexicon.loadEntrySnapshot(strongsId, quickLimit: warmKey.quickLimit) else {
+                        guard !Task.isCancelled, ownsEntry else { return }
+                        loaded = true
+                        occurrencesLoading = false
+                        return
+                    }
+                    core = fetched
+                }
+                guard !Task.isCancelled, ownsEntry else { return }
+                var key: String
+                var updated: [OccurrenceKey: OccurrencePreview]
+                repeat {
+                    key = app.wordReplacerKey
+                    updated = await Self.preparePreviews(core.occurrences, strongsId: strongsId,
+                        replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
+                    guard !Task.isCancelled, ownsEntry else { return }
+                } while app.wordReplacerKey != key
+                installCore(core)
+                previews = updated
+                previewsRenderingKey = key
+                occurrencesLoading = false
+                app.retainLexiconEntry(WarmSnapshot(core: core, renderingKey: key, previews: updated), for: warmKey)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, ownsEntry else { return }
+                occurrenceLoadFailed = true
+                occurrencesLoading = false
+                loaded = true
+            }
+        }
+    }
+
+    private func synchronizeOccurrenceOptions() {
+        guard !compact, occurrencesReady, ownsEntry else { return }
+        let options = occurrenceOptions
+        let previous = app.lexiconOccurrenceOptions[tabId]?[strongsId]
+        let filtersChanged = previous.map {
+            $0.edition != options.edition || $0.book != options.book || $0.renderings != options.renderings
+                || $0.sortByMatches != options.sortByMatches || $0.wordReplacerKey != options.wordReplacerKey
+        } ?? false
+        let staleOffset = app.lexiconScrollOffsets[tabId]?[strongsId] != nil
+            && app.lexiconScrollRenderingKeys[tabId]?[strongsId] != options.wordReplacerKey
+        if filtersChanged || staleOffset {
+            app.lexiconScrollOffsets[tabId]?.removeValue(forKey: strongsId)
+            app.lexiconScrollRenderingKeys[tabId]?.removeValue(forKey: strongsId)
+        }
+        app.lexiconOccurrenceOptions[tabId, default: [:]][strongsId] = options
+    }
+
+    private func installCore(_ core: LexiconEntrySnapshot) {
+        loadedCore = core
+        entry = core.entry
+        related = core.related
+        adjacent = (core.previous, core.next)
+        occurrences = core.occurrences
+        occurrencesTruncated = core.truncated
+        loaded = true
+    }
+
+    private func derivedTermLabel(_ term: LexiconRelated, expanded: Bool) -> some View {
+        let number = Text(markFind(AttributedString(term.strongsNum))).monospaced().foregroundStyle(Color.accentColor)
+        let lemma = Text(markFind(AttributedString(term.lemma)))
+        let gloss = Text(markFind(AttributedString(term.gloss))).foregroundStyle(.secondary)
+        return HStack(alignment: compact ? .firstTextBaseline : .center, spacing: 8) {
+            if compact {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        number.fixedSize()
+                        lemma.fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !term.gloss.isEmpty {
+                        gloss.font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                number
+                lemma
+                gloss.lineLimit(expanded ? nil : 1)
+                Spacer(minLength: 0)
+            }
+            Image(systemName: "chevron.forward")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func occurrenceRow(_ occurrence: LexiconOccurrence, preview: OccurrencePreview,
+                               key: OccurrenceKey, expanded: Bool) -> some View {
+        let passage = ResolvedPassage(textId: occurrence.textId, bookId: occurrence.bookId,
+                                      chapter: occurrence.chapter, verse: occurrence.verseNum)
+        let verse = SharedScriptureVerse(passage: passage, text: occurrence.text, tagged: occurrence.textTagged,
+                                         bible: app.bible, clipboard: app.verseClipboard(textId: passage.textId))
+        return Button {
+            openOccurrence(passage, key: key)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(markFind(AttributedString(passage.label))).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                    Text(markFind(AttributedString(textInfo(passage.textId).short)))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                Text(markFind(highlighted(preview, expanded: expanded))).font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: entryControlHeight, alignment: .leading)
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(OptionButtonStyle())
+        .contextMenu {
+            Button("Open Verse", systemImage: "book") { openOccurrence(passage, key: key) }
+            Button("Open in New Tab", systemImage: "plus.square") { openOccurrence(passage, key: key, newTab: true) }
+            Divider()
+            if !preview.words.isEmpty {
+                Button("Copy Verse", systemImage: "doc.on.doc") {
+                    Task {
+                        Clipboard.copy(await verse.formattedText())
+                        AccessibilityNotification.Announcement("Verse copied").post()
+                    }
+                }
+            }
+            Button("Copy Reference", systemImage: "number") {
+                Clipboard.copy(verse.reference)
+                AccessibilityNotification.Announcement("Reference copied").post()
+            }
+        }
+        .id(key)
+    }
+
+    private func openOccurrence(_ passage: ResolvedPassage, key: OccurrenceKey, newTab: Bool = true) {
+        if !compact { app.lexiconOccurrenceReturns[tabId, default: [:]][strongsId] = key }
+        leaveInspector()
+        app.visitScripture(passage, reuseTab: !newTab, returningTo: tabId)
+    }
+
+    private func leaveInspector() {
+        #if os(iOS)
+        if compact { dismiss() }
+        #endif
+    }
+
+    private var hasOccurrenceOptions: Bool {
+        occurrenceEdition != nil || occurrenceBook != nil || !selectedRenderings.isEmpty || sortByMatches
+    }
+
+    private func openFullLexicon() {
+        let transfer = hasOccurrenceOptions
+            ? OccurrenceOptions(pageLimit: 40, edition: occurrenceEdition, book: occurrenceBook,
+                                renderings: selectedRenderings, sortByMatches: sortByMatches,
+                                wordReplacerEnabled: app.wordReplacerEnabled, wordReplacerKey: app.wordReplacerKey)
+            : nil
+        leaveInspector()
+        app.openLexicon(strongsId, reuseTab: true)
+        guard let transfer, let destination = app.activeTab,
+              destination.tabType == .lexicon,
+              destination.state["strongsNum"]?.stringValue?.string == strongsId else { return }
+        if app.lexiconOccurrenceOptions[destination.id]?[strongsId] != transfer {
+            app.lexiconScrollOffsets[destination.id]?.removeValue(forKey: strongsId)
+            app.lexiconOccurrenceOptions[destination.id, default: [:]][strongsId] = transfer
+        }
+    }
+
+    private func resetOccurrenceFilters() {
+        occurrenceEdition = nil
+        occurrenceBook = nil
+        selectedRenderings = []
+        sortByMatches = false
+        visibleOccurrences = 40
+        occurrenceFilterList = nil
+        occurrenceFilterQuery = ""
+    }
+
+    private var activeOccurrenceOptions: some View {
+        FlowLayout(spacing: 6) {
+            if let occurrenceEdition {
+                occurrenceOptionChip(textInfo(occurrenceEdition).short, kind: "edition") { self.occurrenceEdition = nil }
+            }
+            if let occurrenceBook {
+                occurrenceOptionChip(Reference.bookName(occurrenceBook), kind: "book") { self.occurrenceBook = nil }
+            }
+            if !selectedRenderings.isEmpty {
+                let title = selectedRenderings.count == 1
+                    ? selectedRenderings.first ?? ""
+                    : "\(selectedRenderings.count) translated words"
+                occurrenceOptionChip(title, kind: "translated words") { selectedRenderings = [] }
+            }
+            if sortByMatches {
+                occurrenceOptionChip("Most Matches", kind: "sort") { sortByMatches = false }
+            }
+        }
+    }
+
+    private func occurrenceOptionChip(_ title: String, kind: String, clear: @escaping () -> Void) -> some View {
+        Button {
+            clear()
+            visibleOccurrences = 40
+        } label: {
+            HStack(spacing: 5) {
+                Text(title).lineLimit(1)
+                Image(systemName: "xmark").font(.caption2.weight(.semibold))
+            }
+            .font(.caption)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(.quaternary, in: .capsule)
+            .frame(minHeight: entryControlHeight)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.interactivePlain)
+        .accessibilityLabel("Clear \(kind): \(title)")
+        .help("Clear \(kind)")
+    }
+
+    private func occurrenceCountLabel(_ matches: Int) -> String {
+        let total = occurrences.count.formatted()
+        if occurrencesTruncated {
+            return matches == occurrences.count ? "\(total) passages in preview" : "\(matches.formatted()) of \(total) preview passages"
+        }
+        if matches == occurrences.count { return matches == 1 ? "1 passage" : "\(total) passages" }
+        return "\(matches.formatted()) of \(total) passages"
+    }
+
+    private func occurrenceFilters(books: [String: [LexiconOccurrence]], forms: [String: Int], canSort: Bool) -> some View {
+        Button("Filters", systemImage: hasOccurrenceOptions ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
+            occurrenceFilterList = nil
+            occurrenceFilterQuery = ""
+            showsOccurrenceFilters = true
+        }
+        .buttonStyle(OptionButtonStyle(active: hasOccurrenceOptions || showsOccurrenceFilters))
+        .accessibilityHint(hasOccurrenceOptions ? "Occurrence filters are active" : "Filter and sort occurrences")
+        .popover(isPresented: $showsOccurrenceFilters, arrowEdge: .bottom) {
+            #if os(macOS)
+            occurrenceFilterPanel(books: books, forms: forms, canSort: canSort)
+                .padding(16)
+                .frame(width: 320)
+            #else
+            ScrollView {
+                occurrenceFilterPanel(books: books, forms: forms, canSort: canSort)
+                    .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .presentationCompactAdaptation(.sheet)
+            #endif
+        }
+    }
+
+    private func occurrenceFilterPanel(books: [String: [LexiconOccurrence]], forms: [String: Int], canSort: Bool) -> some View {
+        let bookOptions = Set(books.keys).union(occurrenceBook.map { [$0] } ?? [])
+        let wordOptions = Set(forms.keys).union(selectedRenderings)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Occurrence Filters").font(.headline)
+                Spacer()
+                Button("Done") { showsOccurrenceFilters = false }
+                    .buttonStyle(OptionButtonStyle())
+            }
+            Text("Narrow results").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            if editions.count > 1 {
+                Picker("Edition", selection: $occurrenceEdition) {
+                    Text("All Editions").tag(nil as String?)
+                    ForEach(editions, id: \.self) { edition in
+                        Text(textInfo(edition).short).tag(Optional(edition))
+                    }
+                }
+                .pickerStyle(.menu).clickableCursor().optionHover()
+            }
+            if !bookOptions.isEmpty {
+                occurrenceFilterDisclosure(.books, title: "Book", value: occurrenceBook.map { Reference.bookName($0) } ?? "All Books") {
+                    occurrenceChoiceButton("All Books", selected: occurrenceBook == nil) {
+                        occurrenceBook = nil
+                        occurrenceFilterList = nil
+                    }
+                    let matching = bookOptions.filter { matchesOccurrenceFilter(Reference.bookName($0)) }
+                        .sorted { (Reference.bookOrder($0), $0) < (Reference.bookOrder($1), $1) }
+                    if matching.isEmpty { occurrenceFilterEmpty("No matching books") }
+                    ForEach(matching, id: \.self) { book in
+                        occurrenceChoiceButton(Reference.bookName(book), count: books[book]?.count ?? 0,
+                                               selected: occurrenceBook == book) {
+                            occurrenceBook = book
+                            occurrenceFilterList = nil
+                        }
+                    }
+                }
+            }
+            if !wordOptions.isEmpty {
+                occurrenceFilterDisclosure(.words, title: "Translated Words",
+                                           value: selectedRenderings.isEmpty ? "Any" : "\(selectedRenderings.count) selected") {
+                    if !selectedRenderings.isEmpty {
+                        Button("Clear Selected Words", systemImage: "xmark") { selectedRenderings.removeAll() }
+                            .buttonStyle(OptionButtonStyle())
+                    }
+                    let ordered = wordOptions.filter(matchesOccurrenceFilter).sorted {
+                        (-(forms[$0] ?? 0), $0) < (-(forms[$1] ?? 0), $1)
+                    }
+                    if ordered.isEmpty { occurrenceFilterEmpty("No matching translated words") }
+                    ForEach(ordered, id: \.self) { word in
+                        occurrenceChoiceButton(word, count: forms[word] ?? 0, selected: selectedRenderings.contains(word)) {
+                            if selectedRenderings.contains(word) { selectedRenderings.remove(word) }
+                            else { selectedRenderings.insert(word) }
+                        }
+                    }
+                }
+            }
+            if canSort {
+                Divider()
+                Picker("Order", selection: $sortByMatches) {
+                    Text(compact ? "Default Order" : "Scripture Order").tag(false)
+                    Text("Most Matches").tag(true)
+                }
+                .pickerStyle(.menu).clickableCursor().optionHover()
+            }
+            if hasOccurrenceOptions {
+                Button("Reset Filters", action: resetOccurrenceFilters)
+                    .buttonStyle(OptionButtonStyle())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: occurrenceEdition) { visibleOccurrences = 40 }
+        .onChange(of: occurrenceBook) { visibleOccurrences = 40 }
+        .onChange(of: selectedRenderings) { visibleOccurrences = 40 }
+        .onChange(of: sortByMatches) { visibleOccurrences = 40 }
+    }
+
+    private func occurrenceFilterDisclosure<Choices: View>(_ list: OccurrenceFilterList, title: String, value: String,
+                                                            @ViewBuilder choices: () -> Choices) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                occurrenceFilterList = occurrenceFilterList == list ? nil : list
+                occurrenceFilterQuery = ""
+            } label: {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    Text(value).foregroundStyle(.secondary).lineLimit(1)
+                    Image(systemName: occurrenceFilterList == list ? "chevron.up" : "chevron.down")
+                        .font(.caption)
+                }
+            }
+            .buttonStyle(OptionButtonStyle(active: occurrenceFilterList == list))
+            if occurrenceFilterList == list {
+                HStack(spacing: 4) {
+                    TextField(list == .books ? "Find a book" : "Find a translated word", text: $occurrenceFilterQuery)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($occurrenceFilterSearchFocused)
+                        #if os(macOS)
+                        .onAppear { occurrenceFilterSearchFocused = true }
+                        #endif
+                    if !occurrenceFilterQuery.isEmpty {
+                        Button("Clear filter search", systemImage: "xmark.circle.fill") { occurrenceFilterQuery = "" }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(OptionButtonStyle())
+                    }
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 1) { choices() }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 144)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(list == .books ? "Books" : "Translated Words")
+            }
+        }
+    }
+
+    private func matchesOccurrenceFilter(_ value: String) -> Bool {
+        let query = occurrenceFilterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty || value.localizedStandardContains(query)
+    }
+
+    private func occurrenceFilterEmpty(_ title: String) -> some View {
+        Text(title)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(8)
+    }
+
+    private func occurrenceChoice(_ title: String, count: Int? = nil, selected: Bool) -> some View {
+        HStack {
+            Text(title)
+            Spacer(minLength: 4)
+            if let count {
+                Text(count, format: .number).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            Image(systemName: "checkmark").opacity(selected ? 1 : 0).accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+    }
+
+    private func occurrenceChoiceButton(_ title: String, count: Int? = nil, selected: Bool,
+                                        action: @escaping () -> Void) -> some View {
+        Button(action: action) { occurrenceChoice(title, count: count, selected: selected) }
+            .buttonStyle(OptionButtonStyle(active: selected))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(count.map { $0 == 1 ? "1 passage" : "\($0) passages" } ?? "")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var entryTools: some View {
+        Button("Find in Entry", systemImage: "text.magnifyingglass") {
+            findShown = true
+            findFocused = true
+        }
+        .keyboardShortcut("f")
+        .clickableCursor()
+        .help("Find in this entry (⌘F)")
+        Button("Search Lexicon", systemImage: "magnifyingglass") { app.openLexiconSearch() }
+            .clickableCursor()
+            .help("Search the Lexicon")
+        if let entry, entry.strongsNum == warmKey.strongsID {
+            copyEntryButton(entry)
+                .clickableCursor()
+        }
+    }
+
+    private func copyEntryButton(_ entry: LexiconEntry) -> some View {
+        Button {
+            copyToPasteboard(entry.dictionaryCopyText)
+        } label: {
+            Label("Copy Strong’s Number and Definition", systemImage: "doc.on.doc")
+                .frame(minWidth: compact ? entryControlHeight : nil, minHeight: compact ? entryControlHeight : nil)
+                .contentShape(.rect)
+        }
+        .help("Copy Strong’s number and definition")
+    }
+
+    private var entryGuideButton: some View {
+        Button { showsEntryGuide = true } label: {
+            Label("How to Read a Lexicon Entry", systemImage: "info.circle")
+                .labelStyle(.iconOnly)
+                .font(.body)
+                .frame(width: entryControlHeight, height: entryControlHeight)
+                .contentShape(.rect)
+                .optionHover()
+                .popover(isPresented: $showsEntryGuide, content: entryGuide)
+        }
+        .help("How to read a lexicon entry")
+    }
+
+    private func entryGuide() -> some View {
+        LexiconEntryGuide { showsEntryGuide = false }
+    }
+
+    private var compactEntryHeader: some View {
+        VStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    compactEntryHeading
+                    Spacer(minLength: 4)
+                    compactEntryActions
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    compactEntryHeading
+                    compactEntryActions
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            Divider()
+        }
+        .background(.bar)
+    }
+
+    private var compactEntryHeading: some View {
+        HStack(spacing: 8) {
+            if let compactBack {
+                let accessibilityLabel = compactBack.returnsToVerses ? "Back to Selected Verses" : "Back to Previous Entry"
+                Button(compactBack.returnsToVerses ? "Verses" : "Back", systemImage: "chevron.backward", action: compactBack.action)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .buttonStyle(OptionButtonStyle(active: true))
+                    .accessibilityLabel(accessibilityLabel)
+                    .help(accessibilityLabel)
+            }
+            Text(warmKey.strongsID)
+                .font(.subheadline.monospaced().weight(.semibold))
+                .accessibilityLabel("Strong’s \(warmKey.strongsID)")
+        }
+    }
+
+    private var compactEntryActions: some View {
+        HStack(spacing: 2) {
+            if let entry, entry.strongsNum == warmKey.strongsID {
+                copyEntryButton(entry)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(OptionButtonStyle())
+            }
+            entryGuideButton.buttonStyle(.interactivePlain)
+            entryNavigation
+        }
+    }
+
+    private var entryNavigation: some View {
+        HStack(spacing: 2) {
+            adjacentButton(adjacent.previous, title: "Previous Entry", symbol: "chevron.backward")
+            adjacentButton(adjacent.next, title: "Next Entry", symbol: "chevron.forward")
+        }
+    }
+
+    private var entryControlHeight: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        32
+        #endif
+    }
+
+    private func toolbarAdjacentButton(_ destination: String?, title: String, symbol: String) -> some View {
+        Button(title, systemImage: symbol) { if let destination { app.navigateLexicon(destination, in: tabId) } }
+            .disabled(destination == nil)
+            .clickableCursor(destination != nil)
+            .help(destination.map { "\(title), \($0)" } ?? title)
+    }
+
+    private func adjacentButton(_ destination: String?, title: String, symbol: String) -> some View {
+        Button {
+            if let destination { app.navigateLexicon(destination, in: tabId) }
+        } label: {
+            Image(systemName: symbol)
+                .frame(width: entryControlHeight, height: entryControlHeight)
+                .contentShape(.rect)
+                .optionHover()
+        }
+        .buttonStyle(.interactivePlain)
+        .disabled(destination == nil)
+        .accessibilityLabel(destination.map { "\(title), \($0)" } ?? title)
+        .help(destination.map { "\(title), \($0)" } ?? title)
+    }
+
+    struct OccurrenceKey: Hashable, Sendable {
+        let text: String
+        let book: String
+        let chapter: Int
+        let verse: Int
+
+        init(_ occurrence: LexiconOccurrence) {
+            text = occurrence.textId
+            book = occurrence.bookId
+            chapter = occurrence.chapter
+            verse = occurrence.verseNum
+        }
+    }
+
+    struct OccurrencePreview: Sendable {
+        let words: [Substring]
+        let matches: Set<Int>
+        let renderings: Set<String>
+    }
+
+    @concurrent private static func preparePreviews(
+        _ occurrences: [LexiconOccurrence], strongsId: String, replacerEnabled: Bool, rules: [WordReplacerRule]
+    ) async -> [OccurrenceKey: OccurrencePreview] {
+        var result: [OccurrenceKey: OccurrencePreview] = [:]
+        result.reserveCapacity(occurrences.count)
+        for occurrence in occurrences {
+            guard !Task.isCancelled else { return [:] }
+            result[OccurrenceKey(occurrence)] = occurrencePreview(occurrence, strongsId: strongsId, replacerEnabled: replacerEnabled, rules: rules)
+        }
+        return result
+    }
+
+    nonisolated private static func occurrencePreview(_ occurrence: LexiconOccurrence, strongsId: String, replacerEnabled: Bool, rules: [WordReplacerRule]) -> OccurrencePreview {
+        let hit = ScriptureHit(textId: occurrence.textId, bookId: occurrence.bookId, chapter: occurrence.chapter,
+                               verseNum: occurrence.verseNum, text: occurrence.text, textTagged: occurrence.textTagged,
+                               matchWordIndices: occurrence.matchWordIndices, matchedStrongs: [JSText.upper(JSText.trim(strongsId))])
+        let snippet = hit.strongsSnippet(replacerEnabled: replacerEnabled, rules: rules)
+        let words = (snippet?.text ?? occurrence.text).split(whereSeparator: \.isWhitespace)
+        let matches = Set(snippet?.indices ?? occurrence.matchWordIndices)
+        let renderings = Set(matches.compactMap { index -> String? in
+            guard words.indices.contains(index) else { return nil }
+            let word = words[index].filter { $0.isLetter || $0 == "'" || $0 == "’" }.lowercased()
+            return word.isEmpty ? nil : word
+        })
+        return OccurrencePreview(words: words, matches: matches, renderings: renderings)
+    }
+
+    private func highlighted(_ preview: OccurrencePreview, expanded: Bool) -> AttributedString {
+        let window = expanded ? preview.words.indices : VerseDisplay.matchingWordWindow(
+            wordCount: preview.words.count, matchIndices: preview.matches, maximumWords: compact ? 14 : 20)
+        var out = AttributedString(window.lowerBound > 0 ? "… " : "")
+        for index in window {
+            if index > window.lowerBound { out += AttributedString(" ") }
+            var text = AttributedString(String(preview.words[index]))
+            if preview.matches.contains(index) {
+                text.font = .callout.bold()
+                text.foregroundColor = .primary
+                text.backgroundColor = Color.yellow.opacity(0.30)
+            }
+            out += text
+        }
+        if window.upperBound < preview.words.count { out += AttributedString(" …") }
         return out
     }
 
     @ViewBuilder func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)   // VoiceOver heading rotor jumps between entry sections
             content()
         }
     }
@@ -90,50 +1387,488 @@ struct LexiconEntryView: View {
 /// Cross references for a verse: Classic (votes) or TSKe (grouped by heading), switchable as in the existing app.
 struct CrossRefsView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     let bookId: String, chapter: Int, verse: Int?, textId: String
+    var selectedVerses: [Int] = []
+    let sourceTabID: String
+    var performDestination: ((@escaping () -> Void) -> Void)?
     @AppStorage("crossrefSource") private var source = "tske"
-    @State private var classic: [CrossRef] = []
-    @State private var tske: [TskeGroup] = []
+    @State private var loadedReference: String?
+    @State private var groups: [ReferenceGroup] = []
+    @State private var expandedVerses: Set<Int> = []
+    @State private var failed = false
+    @State private var indirectNotes: [Note] = []
+    @State private var chapterScopeOverride: String?
+
+    private var selectionKey: String {
+        "\(textId)|\(bookId)|\(chapter)|\(verse.map(String.init) ?? "chapter")|\(selectedVerses)"
+    }
+
+    private var hasVerseScope: Bool { verse != nil || !selectedVerses.isEmpty }
+    private var showingChapter: Bool { !hasVerseScope || chapterScopeOverride == selectionKey }
+    private var scopedVerse: Int? { showingChapter ? nil : verse }
+    private var scopedSelection: [Int] { showingChapter ? [] : selectedVerses }
+
+    private struct ReferenceGroup {
+        let verse: Int
+        let heading: String?
+        let rows: [ReferenceRow]
+        var unavailable = false
+    }
+
+    private struct ReferenceRow {
+        let book: String
+        let chapter: Int
+        let verse: Int
+        let end: Int?
+        let text: String
+        let detail: String?
+        var textId = "kjva"
+        var noteID: String?
+
+        init(_ link: NoteCrossReferences.Link) {
+            (book, chapter, verse, end, text) = (link.bookId, link.chapter, link.verse ?? 0, link.endVerse, link.context)
+            textId = link.textId
+            detail = link.note.title.isEmpty ? "Untitled" : link.note.title
+            noteID = link.note.id
+        }
+
+        init(_ ref: CrossRef) {
+            (book, chapter, verse, end, text) = (ref.bookId, ref.chapter, ref.verse, ref.endVerse, ref.text)
+            detail = ref.votes > 0 ? String(ref.votes) : nil
+        }
+
+        init(_ ref: TskeRef) {
+            (book, chapter, verse, end, text) = (ref.bookId, ref.chapter, ref.verse, ref.endVerse, ref.text)
+            detail = ref.context
+        }
+    }
 
     var body: some View {
+        let scope = "\(selectionKey)|\(showingChapter)"
+        let reference = "\(scope)|\(source)|\(source == "notes" ? app.notesRevision : 0)"
+        let usesVerseGroups = showingChapter || scopedSelection.count > 1
+        let byVerse = usesVerseGroups ? Dictionary(grouping: groups, by: \.verse) : [:]
+        let expandable = Set(byVerse.compactMap { number, groups in
+            groups.contains { !$0.rows.isEmpty } ? number : nil
+        })
         VStack(spacing: 0) {
-            Picker("Source", selection: $source) { Text("TSKe").tag("tske"); Text("Classic").tag("classic") }
-                .pickerStyle(.segmented).padding(8)
-            if let verse {
-                List {
-                    if source == "classic" {
-                        ForEach(Array(classic.enumerated()), id: \.offset) { _, r in refRow(r.bookId, r.chapter, r.verse, r.endVerse, r.text, detail: r.votes > 0 ? "\(r.votes)" : nil) }
-                    } else {
-                        ForEach(Array(tske.enumerated()), id: \.offset) { _, g in
-                            Section(g.isReciprocal ? "Reciprocal" : (g.heading ?? "")) {
-                                ForEach(Array(g.refs.enumerated()), id: \.offset) { _, r in refRow(r.bookId, r.chapter, r.verse, r.endVerse, r.text, detail: r.context) }
+            HStack {
+                Text(ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter,
+                                     verse: scopedVerse, verseGroups: consecutiveVerseRuns(Set(scopedSelection))).label)
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if hasVerseScope {
+                    let label = showingChapter ? "Show selected verses" : "Show whole chapter"
+                    Button {
+                        chapterScopeOverride = showingChapter ? nil : selectionKey
+                    } label: {
+                        Label(label, systemImage: showingChapter ? "list.number" : "list.bullet")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: controlHeight, minHeight: controlHeight)
+                            .contentShape(.rect)
+                            .optionHover()
+                    }
+                    .buttonStyle(.interactivePlain)
+                    .help(label)
+                }
+                Menu {
+                    Button { source = "tske" } label: {
+                        Label("TSKe", systemImage: source == "tske" ? "checkmark" : "book")
+                    }
+                    Button { source = "classic" } label: {
+                        Label("Classic", systemImage: source == "classic" ? "checkmark" : "book")
+                    }
+                    Button { source = "notes" } label: {
+                        Label("My Notes", systemImage: source == "notes" ? "checkmark" : "note.text")
+                    }
+                } label: {
+                    Label(source == "notes" ? "My Notes" : source == "classic" ? "Classic" : "TSKe", systemImage: "line.3.horizontal.decrease")
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: controlHeight)
+                        .contentShape(.rect)
+                }
+                .menuStyle(.borderlessButton).clickableCursor()
+                .fixedSize()
+                .optionHover()
+                .menuIndicator(.hidden)
+                #if os(iOS)
+                .hoverEffect(.highlight)
+                #endif
+            }
+            .padding(.horizontal, 12)
+            if loadedReference != reference {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if failed {
+                ContentUnavailableView("Cross references unavailable", systemImage: "exclamationmark.circle",
+                                       description: Text("The selected source could not be loaded."))
+            } else if groups.isEmpty && indirectNotes.isEmpty {
+                ContentUnavailableView("No cross references", systemImage: "arrow.triangle.branch")
+            } else {
+                if expandable.count > 1 {
+                    verseGroupControls(expandable)
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if usesVerseGroups {
+                            ForEach(byVerse.keys.sorted(), id: \.self) { number in
+                                verseSection(number, groups: byVerse[number] ?? [])
+                            }
+                        } else {
+                            groupedReferenceRows(groups)
+                        }
+                        if !indirectNotes.isEmpty {
+                            referenceHeading("Notes Mentioning This Passage")
+                            ForEach(indirectNotes) { note in
+                                Button {
+                                    openSourceNote(note.id)
+                                } label: {
+                                    Label(note.title.isEmpty ? "Untitled" : note.title, systemImage: "note.text")
+                                        .frame(maxWidth: .infinity, minHeight: controlHeight, alignment: .leading)
+                                        .contentShape(.rect)
+                                }
+                                .buttonStyle(.interactivePlain)
+                                Divider()
                             }
                         }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
                 }
-                .overlay { if (source == "classic" ? classic.isEmpty : tske.isEmpty) { ContentUnavailableView("No cross references", systemImage: "arrow.triangle.branch") } }
-                .task(id: "\(bookId)|\(chapter)|\(verse)|\(textId)") {
-                    classic = await app.crossrefs.forVerse(bookId, chapter, verse, textId: textId).refs
-                    tske = await app.crossrefs.tskeForVerse(bookId, chapter, verse, textId: textId).groups
+                .id(reference)
+            }
+        }
+        .task(id: reference) { await load(reference) }
+        .onChange(of: scope) { expandedVerses.removeAll() }
+        .onChange(of: selectionKey) { chapterScopeOverride = nil }
+    }
+
+    private var controlHeight: CGFloat {
+        #if os(macOS)
+        32
+        #else
+        44
+        #endif
+    }
+
+    private func verseGroupControls(_ expandable: Set<Int>) -> some View {
+        let allExpanded = expandable.isSubset(of: expandedVerses)
+        let title = allExpanded ? "Collapse All" : "Expand All"
+        return HStack {
+            Text("By Verse")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Button {
+                if allExpanded { expandedVerses.subtract(expandable) }
+                else { expandedVerses.formUnion(expandable) }
+            } label: {
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: controlHeight)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.interactivePlain)
+            .help(allExpanded ? "Collapse all verse groups" : "Expand all verse groups")
+        }
+        .padding(.horizontal, 12)
+    }
+
+    @ViewBuilder private func verseSection(_ number: Int, groups: [ReferenceGroup]) -> some View {
+        let count = groups.reduce(0) { $0 + $1.rows.count }
+        let displayed = PsalmSuperscription.readerVerseLabel(number, bookId: bookId, chapter: chapter, textId: textId)
+        if count == 0 {
+            LabeledContent("Verse \(displayed)",
+                           value: groups.contains(where: \.unavailable) ? "Unavailable" : "No cross references")
+        } else {
+            let expanded = expandedVerses.contains(number)
+            Button {
+                if expanded { expandedVerses.remove(number) } else { expandedVerses.insert(number) }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
+                    Text(number == 0 ? "Chapter" : "Verse \(displayed)").font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 0)
+                    Text(count, format: .number)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
+                .frame(minHeight: controlHeight)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.interactivePlain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityHint("Contains \(count) cross references")
+            if expanded { groupedReferenceRows(groups) }
+        }
+    }
+
+    private func groupedReferenceRows(_ groups: [ReferenceGroup]) -> some View {
+        ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+            if let heading = group.heading {
+                referenceHeading(heading)
+                referenceRows(group.rows, fromVerse: group.verse)
             } else {
-                ContentUnavailableView("Select a verse", systemImage: "hand.tap", description: Text("Click a verse to see its cross references."))
+                referenceRows(group.rows, fromVerse: group.verse)
             }
         }
     }
 
-    func refRow(_ b: String, _ c: Int, _ v: Int, _ end: Int?, _ text: String, detail: String?) -> some View {
-        Button { app.openScripture(bookId: b, chapter: c, verse: v) } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(Reference.bookChapterVerseLabel(b, chapter: c, verse: v) + (end.map { "-\($0)" } ?? "")).font(.subheadline.weight(.semibold))
-                    Spacer()
-                    if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                }
-                Text(VerseDisplay.text(text, tagged: nil, textId: "kjva", replacerEnabled: true, rules: WordReplacer.defaultRules))
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
+    private func referenceHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func referenceRows(_ rows: [ReferenceRow], fromVerse: Int) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            refRow(row, fromVerse: fromVerse)
+                .padding(.vertical, 6)
+            Divider()
+        }
+    }
+
+    private func load(_ reference: String) async {
+        let result: (groups: [ReferenceGroup], error: Bool)
+        let targets = scopedSelection.isEmpty ? scopedVerse.map { [$0] } ?? [] : scopedSelection
+        let classic = source == "classic"
+        var indirect: [Note] = []
+        if source == "notes" {
+            if let data = try? app.notes?.crossReferences(bookId: bookId, chapter: chapter, textId: textId, selected: Set(targets)) {
+                indirect = data.indirect
+                result = (data.byVerse.keys.sorted().map { number in
+                    ReferenceGroup(verse: number, heading: nil, rows: (data.byVerse[number] ?? []).map(ReferenceRow.init))
+                }, false)
+            } else {
+                result = ([], true)
             }
-        }.buttonStyle(.plain)
+        } else if !targets.isEmpty {
+            var selectedGroups: [ReferenceGroup] = []
+            var hadError = false
+            for selected in targets {
+                guard !Task.isCancelled else { return }
+                let groupsForVerse: [ReferenceGroup]
+                let unavailable: Bool
+                if classic {
+                    let data = await app.crossrefs.forReaderVerse(bookId, chapter, selected, textId: textId)
+                    groupsForVerse = data.refs.isEmpty ? [] : [
+                        ReferenceGroup(verse: selected, heading: nil, rows: data.refs.map(ReferenceRow.init))
+                    ]
+                    unavailable = data.error
+                } else {
+                    let data = await app.crossrefs.tskeForReaderVerse(bookId, chapter, selected, textId: textId)
+                    groupsForVerse = tskeGroups(data.groups, verse: selected)
+                    unavailable = data.error
+                }
+                if targets.count > 1, groupsForVerse.isEmpty {
+                    selectedGroups.append(ReferenceGroup(verse: selected, heading: nil, rows: [], unavailable: unavailable))
+                } else {
+                    selectedGroups += groupsForVerse
+                }
+                hadError = hadError || unavailable
+            }
+            result = (selectedGroups, targets.count == 1 && hadError)
+        } else if classic {
+            let reader = await app.readerChapter(.init(book: bookId, chapter: chapter, text: textId))
+            guard !Task.isCancelled else { return }
+            let data = await app.crossrefs.forReaderChapter(bookId, chapter, verseNumbers: reader.rows.map(\.verseNum), textId: textId)
+            result = (data.verseRefs.map { ReferenceGroup(verse: $0.verseNum, heading: nil, rows: $0.refs.map(ReferenceRow.init)) }, data.error)
+        } else {
+            let reader = await app.readerChapter(.init(book: bookId, chapter: chapter, text: textId))
+            guard !Task.isCancelled else { return }
+            let data = await app.crossrefs.tskeForReaderChapter(bookId, chapter, verseNumbers: reader.rows.map(\.verseNum), textId: textId)
+            result = (data.verseRefs.flatMap { tskeGroups($0.groups, verse: $0.verseNum) }, data.error)
+        }
+        guard !Task.isCancelled else { return }
+        groups = result.groups
+        indirectNotes = indirect
+        failed = result.error
+        loadedReference = reference
+    }
+
+    private func tskeGroups(_ groups: [TskeGroup], verse: Int) -> [ReferenceGroup] {
+        groups.filter { !$0.refs.isEmpty }.map {
+            ReferenceGroup(verse: verse, heading: $0.isReciprocal ? "Reciprocal" : $0.heading, rows: $0.refs.map(ReferenceRow.init))
+        }
+    }
+
+    private func refRow(_ row: ReferenceRow, fromVerse: Int) -> some View {
+        let passage = ResolvedPassage(textId: row.textId, bookId: row.book, chapter: row.chapter,
+                                      verse: row.verse > 0 ? row.verse : nil, endVerse: row.end)
+        let preview = row.noteID != nil ? row.text : VerseDisplay.text(
+            row.text, tagged: nil, textId: passage.textId, replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules
+        )
+        return HStack(alignment: .top, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    openReference(passage, fromVerse: fromVerse)
+                } label: {
+                    HStack {
+                        Text(passage.textId == "kjva" ? passage.label : editionMarkedReference(passage.label, textId: passage.textId))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                        Spacer(minLength: 4)
+                        if row.noteID == nil, let detail = row.detail {
+                            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.interactivePlain)
+                let range = row.noteID == nil && row.verse > 0 && (row.end ?? row.verse) > row.verse ? passage : nil
+                if !preview.isEmpty || range != nil {
+                    CrossReferencePreview(text: preview, range: range)
+                }
+                if let noteID = row.noteID, let title = row.detail {
+                    Button {
+                        openSourceNote(noteID)
+                    } label: {
+                        Label(title, systemImage: "note.text")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .frame(minHeight: controlHeight, alignment: .leading)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.interactivePlain)
+                    .accessibilityLabel("Open source note, \(title)")
+                    .help("Open source note")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu { referenceActions(passage, fromVerse: fromVerse, sourceNote: row.noteID) }
+            VerseActionsMenu(label: "Actions for \(passage.label), \(textInfo(passage.textId).short)") {
+                referenceActions(passage, fromVerse: fromVerse, sourceNote: row.noteID)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func openReference(_ passage: ResolvedPassage, fromVerse: Int, newTab: Bool = true) {
+        openDestination {
+            app.recordStudyCrossReference(passage, sourceBook: bookId, chapter: chapter,
+                                          edition: textId, verse: fromVerse > 0 ? fromVerse : nil)
+            app.visitScripture(passage, reuseTab: !newTab, returningTo: sourceTabID)
+        }
+    }
+
+    private func openSourceNote(_ id: String) {
+        openDestination { app.openNote(id, fromList: sourceTabID) }
+    }
+
+    private func openDestination(_ action: @escaping () -> Void) {
+        if let performDestination {
+            performDestination(action)
+            return
+        }
+        #if os(iOS)
+        dismiss()
+        #endif
+        action()
+    }
+
+    @ViewBuilder private func referenceActions(_ passage: ResolvedPassage, fromVerse: Int, sourceNote: String?) -> some View {
+        Button("Open", systemImage: "arrow.up.right") {
+            openReference(passage, fromVerse: fromVerse)
+        }
+        let clipboard = app.verseClipboard(textId: passage.textId)
+        Button("Copy", systemImage: "doc.on.doc") {
+            Task {
+                var copied = clipboard.reference(passage.label)
+                if passage.textId == "lxx", let first = passage.verse {
+                    let raw = await app.bible.queryReaderChapter(passage.bookId, passage.chapter, textId: passage.textId)
+                    let rows = clipboard.readerRows(raw, bookId: passage.bookId, chapter: passage.chapter,
+                                                    from: first, through: passage.endVerse ?? first)
+                    copied = clipboard.passage(passage.label, rows: rows)
+                }
+                Clipboard.copy(copied)
+                AccessibilityNotification.Announcement("Reference copied").post()
+            }
+        }
+        if let sourceNote {
+            Button("Open Source Note", systemImage: "note.text") { openSourceNote(sourceNote) }
+        }
+        Button("Open in New Tab", systemImage: "plus.square") {
+            openReference(passage, fromVerse: fromVerse, newTab: true)
+        }
+    }
+}
+
+private struct CrossReferencePreview: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let text: String
+    let range: ResolvedPassage?
+    @State private var expanded = false
+    @State private var rangeRows: [ChapterVerseRow]?
+    @State private var collapsedHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
+
+    private func preview(_ text: String) -> some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var displayedText: String {
+        guard expanded, let range, let rangeRows, !rangeRows.isEmpty else { return text }
+        return rangeRows.map {
+            VerseDisplay.text($0.text, tagged: nil, textId: range.textId,
+                              replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
+        }.joined(separator: " ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            preview(displayedText)
+                .lineLimit(expanded ? nil : 3)
+                .fixedSize(horizontal: false, vertical: true)
+                .background {
+                    preview(text).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { collapsedHeight = $0 }
+                        .hidden().accessibilityHidden(true)
+                }
+                .background {
+                    preview(text).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { fullHeight = $0 }
+                        .hidden().accessibilityHidden(true)
+                }
+            if expanded, range != nil, rangeRows == nil {
+                ProgressView().controlSize(.small).accessibilityLabel("Loading verses")
+            }
+            if range != nil || expanded || fullHeight > collapsedHeight + 1 {
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy) { expanded.toggle() }
+                } label: {
+                    Label(expanded ? "Show Less" : "Show More", systemImage: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.vertical, 5)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.interactivePlain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            }
+        }
+        .task(id: expanded) {
+            guard expanded, rangeRows == nil,
+                  let range, let start = range.verse, let end = range.endVerse, end > start else { return }
+            let rows = await app.bible.queryReaderChapter(range.bookId, range.chapter, textId: range.textId)
+            guard !Task.isCancelled else { return }
+            rangeRows = rows.filter { (start...end).contains($0.verseNum) }
+        }
     }
 }
 
@@ -160,7 +1895,7 @@ struct SearchResultsView: View {
                 HStack {
                     Picker("Text", selection: $textId) { ForEach(availableTexts) { Text($0.name).tag($0.id) } }.frame(maxWidth: 260)
                     Picker("Match", selection: $mode) { Text("All words").tag(WordMode.all); Text("Any word").tag(WordMode.any); Text("Phrase").tag(WordMode.phrase) }
-                        .pickerStyle(.segmented).frame(maxWidth: 280)
+                        .pickerStyle(.segmented).frame(maxWidth: 280).clickableCursor()
                     Spacer()
                     Text(loading ? "Searching…" : "\(results.count) verses").foregroundStyle(.secondary)
                 }
@@ -170,11 +1905,11 @@ struct SearchResultsView: View {
                     ForEach(rows, id: \.self) { r in
                         Button { app.openScripture(bookId: r.bookId, chapter: r.chapter, verse: r.verseNum, textId: textId) } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(Reference.bookChapterVerseLabel(r.bookId, chapter: r.chapter, verse: r.verseNum)).font(.subheadline.weight(.semibold))
-                                Text(VerseDisplay.text(r.text, tagged: r.textTagged, textId: textId, replacerEnabled: true, rules: WordReplacer.defaultRules))
+                                Text(ResolvedPassage(textId: textId, bookId: r.bookId, chapter: r.chapter, verse: r.verseNum).label).font(.subheadline.weight(.semibold))
+                                Text(VerseDisplay.text(r.text, tagged: r.textTagged, textId: textId, replacerEnabled: true, rules: app.wordReplacerRules))
                                     .font(.callout).foregroundStyle(.secondary).lineLimit(3)
                             }
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.interactivePlain)
                     }
                 }
             }
@@ -184,7 +1919,7 @@ struct SearchResultsView: View {
             loading = true
             var rows: [VerseSearchRow] = []
             var seen = Set<String>()
-            for variant in WordReplacer.searchVariants(query, rules: WordReplacer.defaultRules) {
+            for variant in WordReplacer.searchVariants(query, rules: app.wordReplacerRules) {
                 for r in await app.bible.searchText(variant, textId: textId, mode: mode) where seen.insert("\(r.bookId)|\(r.chapter)|\(r.verseNum)").inserted { rows.append(r) }
             }
             results = rows
@@ -211,29 +1946,36 @@ extension VerseSearchRow: @retroactive Hashable {
 struct TagResultsView: View {
     @Environment(AppModel.self) private var app
     let tagName: String
+    @State private var loadedTagName: String?
     @State private var tag: VerseTagSummary?
     @State private var members: [TagMemberDetail] = []
     @State private var texts: [String: String] = [:]
 
     var body: some View {
+        let edition = app.defaultText
         List {
-            if let tag {
+            if loadedTagName != tagName {
+                ProgressView()
+            } else if let tag {
                 Section {
                     HStack { TagChip(name: tag.name, color: tag.color, slot: tag.colorSlot); Spacer()
                         Text("\(tag.verseCount) verse\(tag.verseCount == 1 ? "" : "s") · \(tag.chapterCount) chapter\(tag.chapterCount == 1 ? "" : "s")").foregroundStyle(.secondary) }
+                    Text(textInfo(edition).name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 ForEach(members) { m in
                     Section(m.label) {
-                        ForEach(m.wholeChapters, id: \.bookId) { c in
-                            Button { app.openScripture(bookId: c.bookId, chapter: c.chapter) } label: { Label(Reference.bookChapterLabel(c.bookId, chapter: Double(c.chapter)), systemImage: "book") }
+                        ForEach(Array(m.wholeChapters.enumerated()), id: \.offset) { _, c in
+                            Button { app.openScripture(bookId: c.bookId, chapter: c.chapter, textId: edition, reuseTab: false) } label: { Label(Reference.readerChapterLabel(c.bookId, c.chapter, textId: edition), systemImage: "book") }
                         }
-                        ForEach(m.verses, id: \.verse) { v in
-                            Button { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verse) } label: {
+                        ForEach(Array(m.verses.enumerated()), id: \.offset) { _, v in
+                            Button { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verse, textId: edition, reuseTab: false) } label: {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(Reference.bookChapterVerseLabel(v.bookId, chapter: v.chapter, verse: v.verse)).font(.headline)
+                                    Text(ResolvedPassage(textId: edition, bookId: v.bookId, chapter: v.chapter, verse: v.verse).label).font(.headline)
                                     Text(texts["\(v.bookId).\(v.chapter).\(v.verse)"] ?? "").foregroundStyle(.secondary).lineLimit(3)
                                 }
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.interactivePlain)
                         }
                     }
                 }
@@ -241,12 +1983,16 @@ struct TagResultsView: View {
                 ContentUnavailableView("No tag named #\(tagName)", systemImage: "tag", description: Text("Tag verses from the verse menu (Tag Verse…)."))
             }
         }
-        .task(id: "\(tagName)|\(app.tagsRevision)") {
+        .task(id: "\(tagName)|\(app.tagsRevision)|\(app.defaultText)|\(app.wordReplacerKey)") {
+            let replaceWords = app.wordReplacerEnabled
+            texts = [:]
             tag = (try? app.verseTags?.list())?.first { $0.name.caseInsensitiveCompare(tagName) == .orderedSame }
             members = tag.flatMap { try? app.verseTags?.members([$0.id]) } ?? []
+            loadedTagName = tagName
             let refs = members.flatMap { $0.verses.map { ($0.bookId, $0.chapter, $0.verse) } }
-            let rows = await app.bible.queryVerses(refs.map { (bookId: $0.0, chapter: $0.1, verse: $0.2) }, textId: app.defaultText)
-            texts = Dictionary(rows.map { ($0.key, VerseDisplay.text($0.value.text, tagged: nil, textId: app.defaultText, replacerEnabled: app.wordReplacerEnabled, rules: WordReplacer.defaultRules)) }, uniquingKeysWith: { a, _ in a })
+            let rows = await app.bible.queryReaderVerses(refs.map { (bookId: $0.0, chapter: $0.1, verse: $0.2) }, textId: edition)
+            guard !Task.isCancelled else { return }
+            texts = Dictionary(rows.map { ($0.key, VerseDisplay.text($0.value.text, tagged: nil, textId: edition, replacerEnabled: replaceWords, rules: app.wordReplacerRules)) }, uniquingKeysWith: { a, _ in a })
         }
     }
 }

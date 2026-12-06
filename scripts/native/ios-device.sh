@@ -36,13 +36,32 @@ BUNDLE="com.berean.native.ios.dev"
 grep -q "PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE" apple/Config/BereanIOS.xcconfig || { echo "Refusing: the iOS target is not $BUNDLE"; exit 1; }
 
 python3 scripts/native/gen_xcodeproj.py >/dev/null
+build_native_app() {
 xcodebuild -project apple/Berean.xcodeproj -scheme BereanIOS -configuration Debug \
   -destination "id=$UDID" -derivedDataPath build/apple/DerivedData \
-  -allowProvisioningUpdates build 2>&1 | grep -E "error:|warning: .*[Pp]rovision|BUILD (SUCCEEDED|FAILED)" || true
+  -allowProvisioningUpdates build 2>&1 | awk '/error:|warning: .*[Pp]rovision|BUILD (SUCCEEDED|FAILED)/' || {
+  BUILD_RESULT=$?
+  echo "Build failed — see above. If it mentions provisioning, sign in to your Apple account in Xcode ▸ Settings ▸ Accounts." >&2
+  exit "$BUILD_RESULT"
+}
+}
+build_native_app
 APP="build/apple/DerivedData/Build/Products/Debug-iphoneos/BereanIOS.app"
-[[ -d "$APP" ]] || { echo "Build failed — see above. If it mentions provisioning, open apple/Berean.xcodeproj once in Xcode and sign in to your Apple account (Xcode ▸ Settings ▸ Accounts)."; exit 1; }
+[[ -d "$APP" ]] || { echo "Build finished without the expected iPhone app: $APP" >&2; exit 1; }
 ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
 [[ "$ID" == "$BUNDLE" ]] || { echo "Refusing to install: built bundle id is $ID"; exit 1; }
+# Xcode can regenerate App Intents metadata without repeating its incremental
+# CodeSign step. Recreate only this generated product, preserving the failed app
+# for diagnosis; never change signing settings or install an invalid seal.
+if ! codesign --verify --deep --strict "$APP"; then
+  STALE_APP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/berean-ios-stale.XXXXXX")"
+  mv "$APP" "$STALE_APP_DIR/BereanIOS.app"
+  echo "Rebuilding an invalid generated signature. Previous build preserved at $STALE_APP_DIR/BereanIOS.app"
+  build_native_app
+fi
+codesign --verify --deep --strict "$APP" || { echo "Refusing to install: the rebuilt app signature is invalid." >&2; exit 1; }
+ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
+[[ "$ID" == "$BUNDLE" ]] || { echo "Refusing to install: rebuilt bundle id is $ID"; exit 1; }
 if codesign -d --entitlements - "$APP" 2>/dev/null | grep -qE "icloud|application-groups"; then echo "Refusing: the build has iCloud/App Group entitlements"; exit 1; fi
 xcrun devicectl device install app --device "$UDID" "$APP"
 xcrun devicectl device process launch --device "$UDID" "$BUNDLE" || echo "Installed. If launch was refused, unlock the iPhone (and trust the developer: Settings ▸ General ▸ VPN & Device Management)."
