@@ -1,5 +1,10 @@
 # Changelog
 
+## Native development — 2026-12-05
+
+- Fixed Notes browse state flashing default search/filter values on tab return and guarded delayed scroll restores against navigation changes on Mac and iPhone. Folder search Back preserves the original query.
+- Verified additional iPhone Scripture chapter-arrow, explicit verse and same-chapter opening paths after the scroll-ownership fix.
+
 All notable changes to Berean are recorded here.
 Format: `## [version] — YYYY-MM-DD` with bullet points below each entry.
 

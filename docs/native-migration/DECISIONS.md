@@ -897,3 +897,7 @@ Keep iPhone floating navigation available while scrolling. Scroll-direction opac
 ### December3 — audience geometry and constrained native text
 
 Audience outline must represent measured visible verse-relative edges, scoped to rendered tab/passage/stable Compare column identity. Never equate it with selection or copy raw audience pixel offsets into another layout. Coalesce transient samples, never persist/sync them, clear hidden/loading/closed output, and preserve paused source identity through column reorder. Keep Compare geometry observation in a small overlay. GeometryReader must obtain the parent's finite proposal for Lexicon wrapping; feeding a measured content width back into its own width collapsed full tabs and is rejected. Validate full tabs AND compact inspectors on both platforms after such changes.
+
+## December5 — Notes navigation owns browse hydration and viewport callbacks
+
+Seed per-tab options at construction and publish user edits synchronously before leaving a folder/search. External search/history seeds are read immediately, not only after onChange. Deferred viewport callbacks must match active tab/context/visit and settled FTS request before moving or changing bookmarks. Keep current bookmark storage and rich editor lifecycle. Defer broad Notes caches until committed revision validation covers local/folder/import/sync/direct DB/rollback paths; asynchronous notesRevision alone cannot prove freshness.

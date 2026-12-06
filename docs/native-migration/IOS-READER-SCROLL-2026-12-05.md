@@ -51,3 +51,7 @@ Focused package ReaderViewportTests + TabNavigationTests:7tests/2suites PASS (ru
 Actual ec30d2af synthetic phone repeats Genesis10:10→LXX anchored around9/10→KJV→explicit Genesis10 at verse1. Final H7225Search/KJVA/Genesis3results/9tabs verified after returning from Home, then Home/CaptureKeyboardOFF restored. An immediate post-sheet AX snapshot was transient and did not expose expected controls; next settled observation confirmed the final state. Do not claim zero-frame switching from settled snapshots.
 
 All3 owner ec30 app binary hashes/deep strict signatures and signing SHA reverified after UI. Mac original3 titles/content and phone original2 tuple-serialized FULL rows PASS;10/9active tabs; original phone Compare sync/local JSON unchanged. Durable `build/apple/qa-evidence/20261205/scroll-final-data-signatures.json` records source scopes. Only copied app bundles used for QA; owner Dev process/library and physical phone untouched. Next physical/race/VO acceptance is explicitly queued as ClaudeCC26.
+
+## Additional exact53 phone regression pass
+
+Dedicated E666 copied53 app: Genesis10 initially1, ScrollDown visibly reaches9/10 at top. NextGenesis11 visibly begins1; Previous returnsGenesis10. Explicit pickerGenesis10:25 selects25 and reveals it near the upper-middle; chapter-onlyGenesis10 then visibly begins1 and clears selection. Nine tabs remain. SearchH7225 restored and Home/keyboardCaptureOFF left. These are settled native UI/screenshot checks, not physical momentum or zero-frame proof.
