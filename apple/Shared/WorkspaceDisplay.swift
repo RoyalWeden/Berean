@@ -122,6 +122,11 @@ struct WorkspaceTabsPage: View {
     private var dockMetrics = IOSBrowserSearchDockMetrics()
     #endif
 
+    init(workspace: WorkspaceItem, onOpen: @escaping () -> Void) {
+        self.workspace = workspace
+        self.onOpen = onOpen
+    }
+
     var body: some View {
         let terms = query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace)
         let session = app.sessions.first { WorkspaceItem.Kind.live($0.id) == workspace.kind }

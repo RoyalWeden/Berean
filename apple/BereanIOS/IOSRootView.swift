@@ -623,6 +623,10 @@ struct TabCardsSheet: View {
     /// "custom" = workspace order (drag in list mode); "recent" = most recently used first (original Recent/Custom sort).
     @AppStorage("tabCardsSort") private var tabSort = "custom"
 
+    init(onNewTab: @escaping () -> Void) {
+        self.onNewTab = onNewTab
+    }
+
     private var isFiltering: Bool { spaceFilter != nil || typeFilter != nil || repeatedTitlesOnly }
     private var hasQuery: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canReorder: Bool { !isSelecting && tabSort != "recent" && !isFiltering && !hasQuery }
@@ -1252,6 +1256,10 @@ struct SessionsPage: View {
     @State private var browsingWorkspace: WorkspaceItem?
     private var dockMetrics = IOSBrowserSearchDockMetrics()
 
+    init(closeTabs: @escaping () -> Void) {
+        self.closeTabs = closeTabs
+    }
+
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = app.workspaceItems.filter { $0.matches(search) }
@@ -1376,6 +1384,10 @@ struct ArchivedTabsPage: View {
     let onOpen: () -> Void
     @State private var query = ""
     private var dockMetrics = IOSBrowserSearchDockMetrics()
+
+    init(onOpen: @escaping () -> Void) {
+        self.onOpen = onOpen
+    }
 
     private var searchTerms: [Substring] { query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace) }
 
