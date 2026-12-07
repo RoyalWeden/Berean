@@ -51,3 +51,18 @@ let invalid = PresenterVisibleRange(first: .init(verse: 1, fraction: .nan),
 precondition(invalid.projectedVerticalRange(in: source) == nil)
 precondition(invalid.portion(of: 1, in: source[1]!) == nil)
 print("Presenter coverage passed: partial edges, independent wrapping, sparse verse IDs, lazy interiors, gaps and invalid geometry")
+
+
+// Source gaps belong to the preceding verse; map through independently wrapped
+// audience spans without freezing at the end of the source's text rectangle.
+let gapFraction = PresenterFollowSpan.fraction(at: 110, start: 0, end: 120)
+close(gapFraction, 11 / 12)
+close(PresenterFollowSpan.offset(start: 10, span: 240, fraction: gapFraction), 230)
+close(PresenterFollowSpan.offset(start: 10, span: 240,
+    fraction: PresenterFollowSpan.fraction(at: 120, start: 0, end: 120)), 250)
+close(PresenterFollowSpan.fraction(at: 500, start: 300, end: 400), 1)
+close(PresenterFollowSpan.fraction(at: .nan, start: 0, end: 100), 0)
+close(PresenterFollowSpan.offset(start: 10, span: 0, fraction: 0.5), 10)
+close(PresenterFollowSpan.openingLead(offset: 2, readableHeight: 800), 2)
+close(PresenterFollowSpan.openingLead(offset: 300, readableHeight: 800), 240)
+print("Presenter follow spans passed: gap continuity, independent wrap, terminal clamp and opening ramp")

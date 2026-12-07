@@ -1,3 +1,5 @@
+import AppKit
+import QuartzCore
 import SwiftUI
 import BereanCore
 import BereanBible
@@ -5,6 +7,11 @@ import BereanText
 import BereanNotes
 import BereanWorkspace
 import BereanReference
+
+private struct PresenterScriptureFollow: Equatable {
+    let position: AppModel.PresenterAnchor.Position
+    var tracksMotion = false
+}
 
 /// A calm audience view. Pausing retains the rendered document as well as its
 /// focus, so subsequent edits/navigation never leak onto a paused display.
@@ -113,26 +120,32 @@ struct PresenterView: View {
         return anchor
     }
 
-    private var scriptureFollow: AppModel.PresenterAnchor.Position? {
-        guard !paused else { return nil }
-        if let comparison { return comparison.focus.map { .verse($0, fraction: 0) } ?? .opening }
+    private var scriptureFollow: PresenterScriptureFollow? {
+        guard !paused, !outputHidden else { return nil }
+        if let comparison {
+            return PresenterScriptureFollow(position: comparison.focus.map { .verse($0, fraction: 0) } ?? .opening)
+        }
         guard case .scripture(let tabID, let edition) = source, let tab = app.activeTab else { return nil }
         if let jump = app.scriptureJumpRequest, jump.tabID == tabID, jump.chapter == edition,
            let verse = BibleState(tab.state).verse {
-            return .verse(verse, fraction: 0)
+            return PresenterScriptureFollow(position: .verse(verse, fraction: 0))
         }
-        if let selectionFocus, matchesReader(selectionFocus) { return selectionFocus.position }
-        if let liveReaderAnchor { return liveReaderAnchor.position }
+        if let selectionFocus, matchesReader(selectionFocus) {
+            return PresenterScriptureFollow(position: selectionFocus.position)
+        }
+        if let liveReaderAnchor {
+            return PresenterScriptureFollow(position: liveReaderAnchor.position, tracksMotion: true)
+        }
         // Until the native viewport reports, use the retained reading position.
         let saved = app.scriptureReadingPositions[tabID]?[edition.key]?.persisted
             ?? ReaderViewports.position(in: tab.state, chapter: edition.key)
         if let saved {
-            if saved.atEnd { return .end }
-            if saved.offset <= 1 { return .opening }
-            if let verse = saved.verse { return .verse(verse, fraction: 0) }
+            if saved.atEnd { return PresenterScriptureFollow(position: .end) }
+            if saved.offset <= 1 { return PresenterScriptureFollow(position: .opening) }
+            if let verse = saved.verse { return PresenterScriptureFollow(position: .verse(verse, fraction: 0)) }
         }
         let verse = selected.min() ?? BibleState(tab.state).verse
-        return verse.map { .verse($0, fraction: 0) } ?? .opening
+        return PresenterScriptureFollow(position: verse.map { .verse($0, fraction: 0) } ?? .opening)
     }
     @State private var frozenSelection: Set<Int> = []
 
@@ -473,37 +486,51 @@ private struct PresenterVerseFrames: PreferenceKey {
 private struct PresenterScriptureViewport<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let edition: ChapterEdition
-    let follow: AppModel.PresenterAnchor.Position?
+    let follow: PresenterScriptureFollow?
     let isPaused: Bool
     let isVisible: Bool
     let onCoverage: (PresenterVisibleRange?) -> Void
     @ViewBuilder let content: Content
     @State private var position = ScrollPosition(edge: .top)
     @State private var frames: [Int: CGRect] = [:]
+    @State private var verseSpans: [Int: CGFloat] = [:]
     @State private var viewport = CGRect.zero
     @State private var isAtChapterOpening = false
-    @State private var pendingCoverage: PresenterVisibleRange?
     @State private var reportingTask: Task<Void, Never>?
-    @State private var lastCommand: ScrollCommand?
-    private enum ScrollCommand: Equatable {
-        case top, bottom, offset(CGFloat)
-    }
+    @State private var lastCommand: PresenterScrollCommand?
+    @State private var motion = PresenterScrollMotion()
 
     var body: some View {
         ScrollView {
             content.coordinateSpace(.named(PresenterVerseFrames.coordinateSpace))
+                .background {
+                    PresenterScrollProbe(motion: motion)
+                        .frame(width: 0, height: 0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
         }
         .scrollPosition($position)
-        .onChange(of: follow, initial: true) { _, next in
-            apply(next, frames: frames)
+        .onChange(of: follow, initial: true) { old, next in
+            let interpolate = old?.tracksMotion == true && next?.tracksMotion == true
+            if old?.tracksMotion == true, !interpolate, motion.isMoving {
+                lastCommand = nil
+            }
+            apply(next, interpolate: interpolate)
         }
         .onPreferenceChange(PresenterVerseFrames.self) { next in
             frames = next
-            apply(follow, frames: next)
+            // Match the reader's fraction from one verse start to the next,
+            // including the gap. The last verse uses its own height.
+            let ordered = next.sorted { $0.value.minY < $1.value.minY }
+            verseSpans = Dictionary(uniqueKeysWithValues: zip(ordered, ordered.dropFirst()).map { current, following in
+                (current.key, following.value.minY - current.value.minY)
+            })
+            apply(follow, interpolate: false)
             scheduleCoverage()
         }
         .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, _ in
-            apply(follow, frames: frames)
+            apply(follow, interpolate: false)
         }
         .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, next in
             viewport = next
@@ -514,6 +541,11 @@ private struct PresenterScriptureViewport<Content: View>: View {
         } action: { _, atOpening in
             isAtChapterOpening = atOpening
         }
+        .onChange(of: reduceMotion) { _, enabled in
+            guard enabled, motion.isMoving else { return }
+            lastCommand = nil
+            apply(follow, interpolate: false)
+        }
         .onChange(of: isPaused) { _, _ in scheduleCoverage() }
         .onChange(of: isVisible) { _, visible in
             reportingTask?.cancel()
@@ -521,6 +553,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
             if visible { scheduleCoverage() } else { onCoverage(nil) }
         }
         .onDisappear {
+            motion.detach()
             reportingTask?.cancel()
             reportingTask = nil
             onCoverage(nil)
@@ -553,42 +586,238 @@ private struct PresenterScriptureViewport<Content: View>: View {
 
     private func scheduleCoverage() {
         guard isVisible else { return }
-        pendingCoverage = PresenterVisibleRange.measure(frames: frames, viewport: viewport)
         guard reportingTask == nil else { return }
         // Coalesce live audience measurements without waiting for scrolling to
         // stop, and without publishing every subpixel into the main view tree.
         reportingTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled else { return }
-            onCoverage(pendingCoverage)
+            onCoverage(PresenterVisibleRange.measure(frames: frames, viewport: viewport))
             reportingTask = nil
         }
     }
 
-    private func apply(_ follow: AppModel.PresenterAnchor.Position?, frames: [Int: CGRect]) {
-        let command: ScrollCommand?
-        switch follow {
+    private func apply(_ follow: PresenterScriptureFollow?, interpolate: Bool) {
+        let command: PresenterScrollCommand?
+        switch follow?.position {
         case .opening: command = .top
         case .end: command = .bottom
         case .verse(let verse, let fraction):
             if let frame = frames[verse] {
-                command = .offset(max(0, frame.minY + frame.height * fraction - 40))
+                let span = verseSpans[verse] ?? frame.height
+                command = .offset(max(0, PresenterFollowSpan.offset(start: frame.minY, span: span, fraction: fraction) - 40))
             } else if let first = frames.keys.min(), verse < first {
                 command = .top
             } else { command = nil }
         case nil:
             lastCommand = nil
+            motion.cancel()
             return
         }
-        // Preferences can update while the audience scrolls. Reapplying an
-        // unchanged source target interrupts that scroll and creates stutter.
+        // Geometry observations must not restart motion at the same target.
         guard let command, command != lastCommand else { return }
         lastCommand = command
+        if interpolate && !reduceMotion, motion.follow(command) { return }
+        motion.cancel()
+        guard !motion.isUserScrolling else { return }
         switch command {
         case .top: position.scrollTo(edge: .top)
         case .bottom: position.scrollTo(edge: .bottom)
         case .offset(let y): position.scrollTo(y: y)
         }
+    }
+}
+
+private enum PresenterScrollCommand: Equatable {
+    case top, bottom, offset(CGFloat)
+}
+
+/// Locate the native audience scroll view without replacing the SwiftUI scroll
+/// host and its normal input handling.
+private struct PresenterScrollProbe: NSViewRepresentable {
+    let motion: PresenterScrollMotion
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        motion.probe = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        motion.probe = nsView
+    }
+}
+
+@MainActor
+private final class PresenterScrollMotion: NSObject {
+    weak var probe: NSView?
+    private weak var scrollView: NSScrollView?
+    private var displayLink: CADisplayLink?
+    private var from: CGFloat = 0
+    private var target: CGFloat = 0
+    private var start: CFTimeInterval = 0
+    private let duration = 1.0 / 24
+    private(set) var isUserScrolling = false
+    var isMoving: Bool { displayLink != nil }
+
+    #if DEBUG
+    private static let diagnosticsEnabled: Bool = {
+        let arguments = ProcessInfo.processInfo.arguments
+        return Bundle.main.bundleIdentifier == "com.berean.native.mac.dev"
+            && arguments.contains("--qa-library") && arguments.contains("--qa-presenter-follow")
+    }()
+    private static var reportedHostMiss = false
+    private var diagnostics = Diagnostics()
+
+    private struct Diagnostics {
+        var targets = 0
+        var ticks = 0
+        var hostHits = 0
+        var hostMisses = 0
+        var maxTickGap: CFTimeInterval = 0
+        var largestClipDelta: CGFloat = 0
+        private var previousTick: CFTimeInterval?
+
+        mutating func recordTick(delta: CGFloat) {
+            let now = CACurrentMediaTime()
+            if let previousTick { maxTickGap = max(maxTickGap, now - previousTick) }
+            previousTick = now
+            ticks += 1
+            largestClipDelta = max(largestClipDelta, delta)
+        }
+    }
+
+    private func recordHostMiss() {
+        guard Self.diagnosticsEnabled else { return }
+        diagnostics.hostMisses += 1
+        if !Self.reportedHostMiss {
+            Self.reportedHostMiss = true
+            Self.report("nativeHost=miss")
+        }
+    }
+
+    private static func report(_ summary: String) {
+        FileHandle.standardError.write(Data("[PresenterFollow] \(summary)\n".utf8))
+    }
+    #endif
+
+    func follow(_ command: PresenterScrollCommand) -> Bool {
+        guard let scroll = probe?.enclosingScrollView, scroll.window != nil else {
+            #if DEBUG
+            recordHostMiss()
+            #endif
+            return false
+        }
+        if scrollView !== scroll {
+            detach()
+            scrollView = scroll
+            NotificationCenter.default.addObserver(self, selector: #selector(beginUserScroll),
+                name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            NotificationCenter.default.addObserver(self, selector: #selector(userDidScroll),
+                name: NSScrollView.didLiveScrollNotification, object: scroll)
+            NotificationCenter.default.addObserver(self, selector: #selector(endUserScroll),
+                name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        }
+        #if DEBUG
+        if Self.diagnosticsEnabled { diagnostics.hostHits += 1 }
+        #endif
+        if isUserScrolling { return true }
+        let clip = scroll.contentView
+        let document = clip.documentRect
+        let opening = clip.isFlipped ? document.minY : document.maxY - clip.bounds.height
+        let y: CGFloat
+        switch command {
+        case .top: y = opening
+        case .bottom: y = clip.isFlipped ? document.maxY - clip.bounds.height : document.minY
+        case .offset(let offset): y = opening + (clip.isFlipped ? offset : -offset)
+        }
+        var destination = clip.bounds
+        destination.origin.y = y
+        let next = clip.constrainBoundsRect(destination).minY
+        let current = clip.bounds.minY
+        // Large steps include navigation and native viewport restorations. Keep
+        // their immediate placement instead of panning through unrelated verses.
+        guard abs(next - current) <= clip.bounds.height * 0.5 else { return false }
+        if next == current {
+            cancel()
+            return true
+        }
+        if isMoving, next == target { return true }
+        #if DEBUG
+        if Self.diagnosticsEnabled { diagnostics.targets += 1 }
+        #endif
+        from = current
+        target = next
+        start = CACurrentMediaTime()
+        if displayLink == nil {
+            let link = scroll.displayLink(target: self, selector: #selector(tick(_:)))
+            displayLink = link
+            link.add(to: .main, forMode: .common)
+        }
+        return true
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        guard let scroll = scrollView, probe?.enclosingScrollView === scroll, scroll.window != nil else {
+            #if DEBUG
+            recordHostMiss()
+            #endif
+            detach()
+            return
+        }
+        let fraction = min(1, max(0, (link.targetTimestamp - start) / duration))
+        let clip = scroll.contentView
+        let previousOrigin = clip.bounds.origin
+        var destination = clip.bounds
+        destination.origin.y = from + (target - from) * fraction
+        let origin = clip.constrainBoundsRect(destination).origin
+        if origin != previousOrigin {
+            clip.scroll(to: origin)
+            scroll.reflectScrolledClipView(clip)
+        }
+        #if DEBUG
+        if Self.diagnosticsEnabled {
+            diagnostics.recordTick(delta: abs(clip.bounds.minY - previousOrigin.y))
+        }
+        #endif
+        if fraction >= 1 { cancel(reason: "complete") }
+    }
+
+    @objc private func beginUserScroll(_ notification: Notification) {
+        isUserScrolling = true
+        cancel()
+    }
+
+    @objc private func userDidScroll(_ notification: Notification) {
+        // Discrete mouse-wheel events can arrive without a start/end pair.
+        cancel()
+    }
+
+    @objc private func endUserScroll(_ notification: Notification) {
+        isUserScrolling = false
+    }
+
+    func cancel(reason: String = "cancel") {
+        displayLink?.invalidate()
+        displayLink = nil
+        #if DEBUG
+        if Self.diagnosticsEnabled {
+            if diagnostics.targets > 0 {
+                Self.report("reason=\(reason) targets=\(diagnostics.targets) ticks=\(diagnostics.ticks)"
+                    + " maxTickGapMs=\(Int((diagnostics.maxTickGap * 1_000).rounded()))"
+                    + " largestClipDeltaPt=\(Int(diagnostics.largestClipDelta.rounded()))"
+                    + " nativeHostHits=\(diagnostics.hostHits) nativeHostMisses=\(diagnostics.hostMisses)")
+            }
+            diagnostics = Diagnostics()
+        }
+        #endif
+    }
+
+    func detach() {
+        cancel(reason: "detach")
+        NotificationCenter.default.removeObserver(self)
+        scrollView = nil
+        isUserScrolling = false
     }
 }
 

@@ -1109,15 +1109,27 @@ struct ChapterTextView: NSViewRepresentable {
             // Follow a point inside the study viewport, leaving the audience outline
             // near its center instead of pinning every visible range to its top edge.
             let readableHeight = max(0, clip.bounds.height - view.visibleTitleBarClearance - parent.actionClearance)
-            let sampleY = clip.bounds.minY + readableHeight * 0.3
+            let openingOffset = clip.bounds.minY - clip.documentRect.minY
+            let sampleY = clip.bounds.minY + PresenterFollowSpan.openingLead(offset: openingOffset, readableHeight: readableHeight)
             guard let anchor = readingAnchor(at: sampleY, in: view),
-                  let range = verseRanges[anchor.verse] else { return .opening }
+                  var index = parent.verses.firstIndex(where: { $0.verse == anchor.verse }),
+                  let range = verseRanges[anchor.verse],
+                  var first = view.firstVerseLineTop(in: range) else { return .opening }
             let readableTop = view.convert(NSPoint(x: clip.bounds.minX, y: sampleY), from: clip).y + view.visibleTitleBarClearance
-            guard let first = view.firstVerseLineTop(in: range),
-                  let last = view.lastVerseLineBottom(in: range), last > first else {
-                return .verse(anchor.verse, fraction: 0)
+            // TextKit can resolve a gap to the following glyph. Own that gap
+            // with the preceding verse instead of holding at zero then jumping.
+            if readableTop < first, index > 0,
+               let previousRange = verseRanges[parent.verses[index - 1].verse],
+               let previousTop = view.firstVerseLineTop(in: previousRange) {
+                index -= 1
+                first = previousTop
             }
-            return .verse(anchor.verse, fraction: min(1, max(0, (readableTop - first) / (last - first))))
+            let verse = parent.verses[index].verse
+            let nextTop = parent.verses.dropFirst(index + 1).lazy.compactMap { row in
+                self.verseRanges[row.verse].flatMap { view.firstVerseLineTop(in: $0) }
+            }.first
+            let end = nextTop ?? verseRanges[verse].flatMap { view.lastVerseLineBottom(in: $0) } ?? first
+            return .verse(verse, fraction: PresenterFollowSpan.fraction(at: readableTop, start: first, end: end))
         }
 
         func verse(at index: Int) -> Int? {

@@ -580,3 +580,23 @@ struct ReaderStudyPreview: Identifiable, Sendable {
     /// Note excerpts use the same rich preview renderer as Notes, never raw Markdown.
     var isNoteExcerpt = false
 }
+
+
+/// Follow positions include the whitespace before the next verse, so a source
+/// and audience with different wrapping still move continuously across rows.
+enum PresenterFollowSpan {
+    static func fraction(at y: CGFloat, start: CGFloat, end: CGFloat) -> CGFloat {
+        guard y.isFinite, start.isFinite, end.isFinite, end > start else { return 0 }
+        return min(1, max(0, (y - start) / (end - start)))
+    }
+
+    static func offset(start: CGFloat, span: CGFloat, fraction: CGFloat) -> CGFloat {
+        guard start.isFinite else { return 0 }
+        guard span.isFinite, span > 0, fraction.isFinite else { return start }
+        return start + span * min(1, max(0, fraction))
+    }
+
+    static func openingLead(offset: CGFloat, readableHeight: CGFloat) -> CGFloat {
+        min(max(0, readableHeight) * 0.3, max(0, offset))
+    }
+}
