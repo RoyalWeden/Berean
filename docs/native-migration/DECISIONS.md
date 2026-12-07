@@ -1,5 +1,9 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December7 History: keep existing fresh-reader-tab opening; closing it returns to the History host/options. Floating local Find is never implicit Go. Expose Category/StudyOnly in current-value menu, active category accent, retain Mac header and300row paging/return anchors. History search context follows exact workspace/tab/type rather than a global preference bridge.
+
+December7 follow-up: keep utility glyphs in fixed44pt phone tap targets at an explicit19pt size; scale query text and dock envelope with Dynamic Type. A private stored DynamicProperty can lower synthesized initializer access on hosted Swift; declare explicit view input initializers, retaining private mutable metrics. Local Xcode27 builds do not substitute for hosted older-compiler checks.
+
 December7: eligible iPhone browser search is a child-owned local query overlay, replacing reserved inline search/root dock space. Ancestor provides guarded tab/destination context and a root-menu value directly; no preference-stored callbacks/descriptors. More exposes explicit global Go; typing local Find never creates/replaces tabs. Selection/receipts replace the same bottom region. Apply content-only end clearance and keyboard-aware 44pt controls, preserve desktop layout and strict Notes/viewport leases. Match platform glass with ReduceTransparency behavior; avoid opacity hacks or duplicated dock stacks. [Implementation and accepted scope](BROWSER-SEARCH-DOCK-2026-12-07.md).
 
 December5: grouped labeled choice controls must preserve button role AND default accessibility activation. Native44pt touch targets and quiet selected fill/checkmark remain. Verify physical screenshot dimensions before pointer targeting; proxy omissions do not prove broken touch, and proxy checks do not prove real VoiceOver.
