@@ -1576,7 +1576,17 @@ private struct SearchOptionsPickerStyle: ViewModifier {
                 .frame(minHeight: 44, alignment: .leading)
         }
         #else
-        content.pickerStyle(.menu).clickableCursor().optionHover()
+        HStack(spacing: 8) {
+            Text(title)
+                .frame(width: 80, alignment: .trailing)
+                .accessibilityHidden(true)
+            content.pickerStyle(.menu)
+                .labelsHidden()
+                .accessibilityLabel(title)
+                .clickableCursor()
+                .optionHover()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
         #endif
     }
 }
