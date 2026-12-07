@@ -565,24 +565,26 @@ struct NotesHomeView: View {
     private func searchOptionsMenu(targetSize: CGFloat = 36) -> some View {
         let seed = app.notesSearchSeed
         let folder = location
+        let hasActiveOptions = hasFilters || browseOptions.searchMode != .all || (hasFolderScope && browseOptions.searchEverywhere)
         return Menu {
             Section("View") { viewOptions }
             Section("Search and Filters") {
                 if hasFolderScope {
-                    Picker("Search Scope", selection: browseBinding(\.searchEverywhere)) {
+                    searchOptionsPicker("Search Scope", value: browseOptions.searchEverywhere ? "All Notes" : "This Folder",
+                                        selection: browseBinding(\.searchEverywhere)) {
                         Text("This Folder").tag(false)
                         Text("All Notes").tag(true)
                     }
                 }
-                Picker("Match", selection: browseBinding(\.searchMode)) {
+                searchOptionsPicker("Match", value: matchOptionLabel(browseOptions.searchMode), selection: browseBinding(\.searchMode)) {
                     Text("All Words").tag(NotesWordMode.all)
                     Text("Any Word").tag(NotesWordMode.any)
                     Text("Exact Phrase").tag(NotesWordMode.phrase)
                 }
-                Picker("Type", selection: browseBinding(\.typeFilter)) {
+                searchOptionsPicker("Type", value: browseOptions.typeFilter.rawValue, selection: browseBinding(\.typeFilter)) {
                     ForEach(NoteTypeFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                Picker("Status", selection: browseBinding(\.statusFilter)) {
+                searchOptionsPicker("Status", value: statusOptionLabel, selection: browseBinding(\.statusFilter)) {
                     Text("All Statuses").tag("all")
                     Text("No Status").tag("no-status")
                     ForEach(Self.statuses, id: \.id) { Text($0.label).tag($0.id) }
@@ -598,9 +600,12 @@ struct NotesHomeView: View {
             Button("Import Markdown…") { app.importMarkdownFiles() }
             #endif
         } label: {
-            Image(systemName: hasFilters || browseOptions.searchMode != .all || (hasFolderScope && browseOptions.searchEverywhere)
+            Image(systemName: hasActiveOptions
                   ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 .frame(minWidth: targetSize, minHeight: targetSize)
+                #if os(iOS)
+                .foregroundStyle(hasActiveOptions ? Color.accentColor : Color.primary)
+                #endif
         }
         #if os(macOS)
         .menuStyle(.borderlessButton).clickableCursor()
@@ -608,6 +613,36 @@ struct NotesHomeView: View {
         .menuIndicator(.hidden)
         .accessibilityLabel("Notes Options")
         .help("Sort, group, and filter notes")
+    }
+
+    private func matchOptionLabel(_ mode: NotesWordMode) -> String {
+        switch mode {
+        case .all: "All Words"
+        case .any: "Any Word"
+        case .phrase: "Exact Phrase"
+        }
+    }
+
+    private var statusOptionLabel: String {
+        switch browseOptions.statusFilter {
+        case "all": "All Statuses"
+        case "no-status": "No Status"
+        case let id: Self.statuses.first { $0.id == id }?.label ?? id
+        }
+    }
+
+    @ViewBuilder private func searchOptionsPicker<Value: Hashable, Choices: View>(
+        _ title: LocalizedStringKey, value: String, selection: Binding<Value>, @ViewBuilder choices: () -> Choices
+    ) -> some View {
+        #if os(iOS)
+        Menu("\(title): \(value)") {
+            Picker(title, selection: selection, content: choices)
+                .pickerStyle(.inline)
+                .labelsHidden()
+        }
+        #else
+        Picker(title, selection: selection, content: choices)
+        #endif
     }
 
     var searchField: some View {

@@ -117,6 +117,9 @@ struct LexiconSearchView: View {
         }
         #endif
         .navigationTitle("Lexicon")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .onChange(of: context) { _, requested in startSearch(requested) }
         .onAppear {
             #if os(macOS)
