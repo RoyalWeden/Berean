@@ -45,8 +45,9 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer, originIdentity == identity else { return false }
             let velocity = pan.velocity(in: pan.view)
-            let inward = startsOnRight ? -velocity.x : velocity.x
-            let accepts = inward > abs(velocity.y) * 1.5
+            let direction = HorizontalNavigationIntent.initialDirection(
+                translation: pan.translation(in: pan.view?.window), velocity: velocity)
+            let accepts = direction == (startsOnRight ? 1 : -1)
             IOSNavigationGestureDiagnostics.mark(accepts ? "history-begin-allowed" : "history-reject-direction")
             return accepts
         }

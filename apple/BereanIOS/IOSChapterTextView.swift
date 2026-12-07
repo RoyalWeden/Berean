@@ -1562,12 +1562,15 @@ struct IOSChapterTextView: UIViewRepresentable {
             }
             guard let swipe = gesture as? UIPanGestureRecognizer else { return false }
             let velocity = swipe.velocity(in: view)
-            let horizontal = abs(velocity.x) > 1.5 * abs(velocity.y)
-            let available = parent.canSwipeChapter(velocity.x < 0 ? 1 : -1)
-            IOSNavigationGestureDiagnostics.mark(!horizontal ? "chapter-reject-vertical" : available ? "chapter-begin-allowed" : "chapter-reject-owner-or-destination")
+            let translation = swipe.translation(in: view.window)
+            let direction = HorizontalNavigationIntent.initialDirection(translation: translation, velocity: velocity)
+            let available = direction.map(parent.canSwipeChapter) == true
+            IOSNavigationGestureDiagnostics.mark(direction == nil ? "chapter-reject-vertical" : available ? "chapter-begin-allowed" : "chapter-reject-owner-or-destination")
             IOSNavigationGestureDiagnostics.measure("chapter-velocity-x", velocity.x)
             IOSNavigationGestureDiagnostics.measure("chapter-velocity-y", velocity.y)
-            return horizontal && available
+            IOSNavigationGestureDiagnostics.measure("chapter-begin-translation-x", translation.x)
+            IOSNavigationGestureDiagnostics.measure("chapter-begin-translation-y", translation.y)
+            return direction != nil && available
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
@@ -1612,8 +1615,9 @@ struct IOSChapterTextView: UIViewRepresentable {
             guard let view = gesture.view as? UITextView else { return }
             switch gesture.state {
             case .began:
-                let direction = gesture.velocity(in: view).x < 0 ? 1 : -1
-                guard permitsChapterSwipe(in: view), parent.canSwipeChapter(direction) else { return }
+                guard let direction = HorizontalNavigationIntent.initialDirection(
+                    translation: gesture.translation(in: view.window), velocity: gesture.velocity(in: view)),
+                    permitsChapterSwipe(in: view), parent.canSwipeChapter(direction) else { return }
                 cancelChapterPull()
                 chapterSwipe = ChapterSwipe(direction: direction, passageID: parent.passageId, positionEpoch: parent.positionEpoch)
             case .changed, .ended:

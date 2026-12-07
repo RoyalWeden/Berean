@@ -15,3 +15,12 @@ precondition(!HorizontalNavigationIntent.shouldCommit(inward: .infinity, vertica
 precondition(!HorizontalNavigationIntent.shouldCommit(inward: 120, vertical: .nan, width: 390))
 precondition(!HorizontalNavigationIntent.shouldCommit(inward: 120, vertical: 0, width: 0))
 print("Horizontal navigation passed: deliberate release, retract/reverse cancel, vertical rejection, size bounds and invalid input")
+
+precondition(HorizontalNavigationIntent.initialDirection(translation: CGPoint(x: -40, y: 1), velocity: .zero) == 1)
+precondition(HorizontalNavigationIntent.initialDirection(translation: CGPoint(x: 40, y: 1), velocity: .zero) == -1)
+precondition(HorizontalNavigationIntent.initialDirection(translation: CGPoint(x: -40, y: 1), velocity: CGPoint(x: 12, y: 0)) == 1)
+precondition(HorizontalNavigationIntent.initialDirection(translation: CGPoint(x: 1, y: 1), velocity: CGPoint(x: -90, y: 1)) == 1)
+precondition(HorizontalNavigationIntent.initialDirection(translation: CGPoint(x: 1, y: 40), velocity: CGPoint(x: -90, y: 1)) == nil)
+precondition(HorizontalNavigationIntent.initialDirection(translation: .zero, velocity: .zero) == nil)
+precondition(HorizontalNavigationIntent.initialDirection(translation: CGPoint(x: CGFloat.nan, y: 0), velocity: CGPoint(x: -90, y: 1)) == nil)
+print("Swipe direction passed: zero-velocity travel, stable direction, early velocity fallback and vertical/invalid rejection")
