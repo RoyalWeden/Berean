@@ -510,7 +510,11 @@ struct ScriptureSearchView: View {
             }
             .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 3)
             .frame(minHeight: headerControlSize + 6)
+            #if os(iOS)
+            .glassEffectCompat(interactive: true)
+            #else
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+            #endif
             FlowLayout(spacing: 6) { activeSearchFilters }
             if chapterStatus == .ready, query.utf16.count >= 2 { summaryRow }
         }
