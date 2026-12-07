@@ -237,7 +237,6 @@ struct IOSRootView: View {
         case .note where tab.state["noteId"]?.stringValue == nil: return .notes
         case .lexicon where tab.state["strongsNum"]?.stringValue?.string.isEmpty != false: return .lexicon
         case .history: return .history
-        case .pdf where app.pdfDocumentVisit(for: tab.id) == nil: return .pdfLibrary
         default: return nil
         }
     }
@@ -399,7 +398,6 @@ struct IOSRootView: View {
                 TagManagerView().id(tab.id)
             case .pdf:
                 PdfTabView(tabId: tab.id).id(tab.id)
-                    .environment(\.iosBrowserSearchDock, browserDockContext(for: tab.id))
             case .youtube:
                 if #available(iOS 26.0, macOS 26.0, *) {
                     let visit = app.youtubePageVisit(for: tab.id)

@@ -112,96 +112,19 @@ struct PdfTabView: View {
 struct PdfLibraryView: View {
     @Environment(AppModel.self) private var app
     let tabId: String
-    @State private var loadState: LoadState = .loading
+    @State private var pdfs: [PdfRecord] = []
     @State private var filter = ""
     @State private var renaming: PdfRecord?
     @State private var newTitle = ""
     @State private var deleting: PdfRecord?
-    #if os(iOS)
-    @Environment(\.iosBrowserSearchDock) private var browserSearchDock
-    @FocusState private var searchFocused: Bool
-    private var dockMetrics = IOSBrowserSearchDockMetrics()
-    #endif
-
-    init(tabId: String) {
-        self.tabId = tabId
-    }
-
-    private enum LoadState {
-        case loading
-        case loadFailed
-        case loaded([PdfRecord], refreshFailed: Bool)
-    }
-
-    private var pdfs: [PdfRecord] {
-        guard case .loaded(let snapshot, _) = loadState else { return [] }
-        return snapshot
-    }
 
     private var shown: [PdfRecord] {
         filter.isEmpty ? pdfs : pdfs.filter { $0.title.localizedCaseInsensitiveContains(filter) }
     }
 
-    private var showsInlineFilter: Bool {
-        #if os(iOS)
-        if libraryDock != nil { return false }
-        #endif
-        return !pdfs.isEmpty
-    }
-
-    #if os(iOS)
-    private var libraryDock: IOSBrowserSearchDockContext? {
-        guard app.activeTab?.id == tabId, app.activeTab?.tabType == .pdf,
-              app.pdfDocumentVisit(for: tabId) == nil,
-              let dock = browserSearchDock, dock.tabID == tabId, dock.destination == .pdfLibrary
-        else { return nil }
-        return dock
-    }
-
-    @ViewBuilder private var floatingLibraryDock: some View {
-        if let dock = libraryDock {
-            if pdfs.isEmpty {
-                IOSBrowserNavigationDock(context: dock, metrics: dockMetrics)
-            } else {
-                let workspaceID = app.currentSessionId
-                let query = Binding(get: { filter }, set: { value in
-                    guard app.currentSessionId == workspaceID, libraryDock != nil, !pdfs.isEmpty else { return }
-                    filter = value
-                })
-                IOSBrowserSearchDock(context: dock, metrics: dockMetrics, focused: searchFocused,
-                    onClear: filter.isEmpty ? nil : { query.wrappedValue = "" },
-                    onDismissKeyboard: { searchFocused = false }) {
-                    TextField("Filter PDFs", text: query)
-                        .textFieldStyle(.plain)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .focused($searchFocused)
-                        .submitLabel(.done)
-                        .onSubmit { searchFocused = false }
-                } trailing: {
-                    EmptyView()
-                }
-                .onDisappear { searchFocused = false }
-            }
-        }
-    }
-    #endif
-
     var body: some View {
         VStack(spacing: 0) {
-            if case .loaded(_, refreshFailed: true) = loadState {
-                HStack {
-                    Label("Couldn’t Refresh PDFs", systemImage: "exclamationmark.circle")
-                        .font(.subheadline)
-                    Spacer()
-                    Button("Retry", action: reload)
-                        .buttonStyle(.bordered)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .background(.quaternary.opacity(0.5))
-            }
-            if showsInlineFilter {
+            if !pdfs.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Filter PDFs", text: $filter).textFieldStyle(.plain)
@@ -220,22 +143,23 @@ struct PdfLibraryView: View {
                         #endif
                 }
             }
-            #if os(iOS)
-            .contentMargins(.bottom, libraryDock == nil ? nil : dockMetrics.clearance, for: .scrollContent)
-            .scrollDismissesKeyboard(libraryDock == nil ? .automatic : .interactively)
-            #endif
             .overlay {
-                libraryStatus
+                if pdfs.isEmpty {
+                    ContentUnavailableView {
+                        Label("No PDFs", systemImage: "doc.richtext")
+                    } description: {
+                        Text("Import a PDF to read it beside Scripture, highlight passages and bookmark pages.")
+                    } actions: {
+                        Button("Import PDF…") { importPDFs() }.buttonStyle(.borderedProminent)
+                    }
+                }
             }
-            #if os(iOS)
-            .overlay(alignment: .bottom) { floatingLibraryDock }
-            #endif
         }
         .navigationTitle("PDFs")
         .toolbar {
             ToolbarItem { Button("Import PDF", systemImage: "plus") { importPDFs() }.help("Import a PDF") }
         }
-        .task(id: app.pdfsRevision) { reload() }
+        .task(id: app.pdfsRevision) { pdfs = (try? app.pdfs?.list()) ?? [] }
         .alert("Rename PDF", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $newTitle)
             Button("Rename") { if let p = renaming { try? app.pdfs?.rename(p.id, newTitle.trimmingCharacters(in: .whitespaces)) }; renaming = nil }
@@ -245,52 +169,6 @@ struct PdfLibraryView: View {
                             titleVisibility: .visible) {
             Button("Delete PDF", role: .destructive) { if let p = deleting { delete(p) }; deleting = nil }
         } message: { Text("Its highlights and bookmarks are deleted too.") }
-    }
-
-    @ViewBuilder private var libraryStatus: some View {
-        switch loadState {
-        case .loading:
-            ProgressView("Loading PDFs…")
-        case .loadFailed:
-            ContentUnavailableView {
-                Label("Couldn’t Load PDFs", systemImage: "exclamationmark.circle")
-            } actions: {
-                Button("Retry", action: reload)
-                    .buttonStyle(.borderedProminent)
-            }
-        case .loaded(let snapshot, _):
-            if snapshot.isEmpty {
-                ContentUnavailableView {
-                    Label("No PDFs", systemImage: "doc.richtext")
-                } description: {
-                    Text("Import a PDF to read it beside Scripture, highlight passages and bookmark pages.")
-                } actions: {
-                    Button("Import PDF…") { importPDFs() }.buttonStyle(.borderedProminent)
-                }
-            }
-            #if os(iOS)
-            if libraryDock != nil, !snapshot.isEmpty, shown.isEmpty {
-                ContentUnavailableView("No Matching PDFs", systemImage: "magnifyingglass",
-                                       description: Text("Try another search term."))
-            }
-            #endif
-        }
-    }
-
-    @MainActor private func reload() {
-        let available: [PdfRecord]?
-        do {
-            available = try app.pdfs?.list()
-        } catch {
-            available = nil
-        }
-        if let available {
-            loadState = .loaded(available, refreshFailed: false)
-        } else if case .loaded(let snapshot, _) = loadState {
-            loadState = .loaded(snapshot, refreshFailed: true)
-        } else {
-            loadState = .loadFailed
-        }
     }
 
     private func row(_ pdf: PdfRecord) -> some View {
