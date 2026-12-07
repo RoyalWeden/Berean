@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December7: iPhone Notes/Lexicon/main Tabs/Workspaces/Archived Tabs use floating glass local search with one bottom region, keyboard-aware controls and retained content space. Notes current-value submenus and Lexicon inline title reduce clutter; iPhone Advanced Search main shell uses glass. Final6d57629a all3ownerbuilds/signatures and scoped portrait UI PASS; original9 tabs/all3fullnotes unchanged after owned fixture cleanup. Desktop layout retained. Physical/large-type/VO/landscape/deep offset and remaining WorkspaceTabsPage rollout open. [Exact source, acceptance and limits](BROWSER-SEARCH-DOCK-2026-12-07.md).
+
 December5 filter follow-up:53b6709c all3builds/signatures PASS; Mac native role/default activation/Genesis warm-reset and phone book/word/order/clear matrix accepted. Package unchanged from499tests. Real VO/deep scrolling and committed Notes cache remain open. See LEXICON-WARM-ENTRY-2026-12-05.md.
 
 December5 continued: complete cancellable Lexicon snapshot API with5fixture tests; bounded full/compact entry+snippet cache, synchronous warm hydration, exact rule/entry/note leases and stable mounted replacement updates. Full499tests/121suites and4dd all3ownerbuilds/signatures PASS; scoped Mac/phone acceptance in LEXICON-WARM-ENTRY-2026-12-05.md. Deep phone/filter/VO matrix remains open.

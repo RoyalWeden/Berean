@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+- [iPhone browser search dock](BROWSER-SEARCH-DOCK-2026-12-07.md): Notes/Lexicon/Tabs/Workspaces/Archive overlays, source chain, actual portrait acceptance, safety proof and remaining rollout.
+
 - [PDF visit ownership](PDF-VISIT-OWNERSHIP-2026-12-07.md): late-save race, guarded PDF callbacks, history/archive/cold-page acceptance and synthetic fixture.
 
 - [December7 floating phone search](FLOATING-SEARCH-2026-12-07.md): true overlays, acceptance and coherent next rollout.

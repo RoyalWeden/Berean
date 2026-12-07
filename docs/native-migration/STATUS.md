@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December7: iPhone Notes/Lexicon/main Tabs/Workspaces/Archived Tabs use floating glass local search with one bottom region, keyboard-aware controls and retained content space. Notes current-value submenus and Lexicon inline title reduce clutter; iPhone Advanced Search main shell uses glass. Final6d57629a all3ownerbuilds/signatures and scoped portrait UI PASS; original9 tabs/all3fullnotes unchanged after owned fixture cleanup. Desktop layout retained. Physical/large-type/VO/landscape/deep offset and remaining WorkspaceTabsPage rollout open. [Exact source, acceptance and limits](BROWSER-SEARCH-DOCK-2026-12-07.md).
+
 December5 Notes reliability e291b9a2: complete nested-safe browse snapshots, initial failure Retry and refresh failure retaining last good list. Mac injected failure/repair/retry and phone complete-list refresh accepted; iPhone stale Pin/Unpin context/swipe actions fixed and repeated in-place toggles accepted. All3ownerbuilds/signatures and507tests/123suites PASS. Broader physical/VO/offset/parity remains open. [Details](NOTES-READ-RELIABILITY-2026-12-05.md).
 
 December5 follow-up786cdc45: restored/external/history Notes queries run immediately; only local typing waits160ms. Exact request/seed/edit leases reject stale tasks. All3ownerbuilds/signatures and scoped Mac/phone query-return/BackForward acceptance PASS. Deep scroll/layout/physical/VO and original parity remain open.
