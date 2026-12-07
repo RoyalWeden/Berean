@@ -41,8 +41,8 @@ private struct PassageBookSection: Identifiable {
         // Brenton interleaves Old Testament and Apocrypha in its book order.
         // Keep that order within each section and give each testament one identity.
         let grouped = Dictionary(grouping: books) { $0.testament.uppercased() }
-        let canonicalOrder = ["OT", "NT", "APOCRYPHA"]
-        let order = canonicalOrder + grouped.keys.filter { !canonicalOrder.contains($0) }.sorted()
+        let sectionOrder = ["OT", "APOCRYPHA", "NT"]
+        let order = sectionOrder + grouped.keys.filter { !sectionOrder.contains($0) }.sorted()
         return order.compactMap { id in grouped[id].map { Self(id: id, books: $0) } }
     }
 }
