@@ -37,3 +37,11 @@ Final read-only SQLite proof `browser-dock-final-data.json`: exact nine original
 ## Remaining / successor ownership
 
 This is scoped functional portrait acceptance, not a whole-app polish completion. Advanced Search main-shell glass compiled on all targets but its final visual state was not separately checked; earlier scope-overlay acceptance remains in FLOATING-SEARCH-2026-12-07. Physical iPhone, landscape/DynamicType/VoiceOver/ReduceTransparency, deep offsets/keyboard arrival timing, multi-workspace stale actions, receipts with a selected batch and broad Mac smoke remain open. Desktop branches retain prior geometry and all-target builds pass; do not infer a new Mac runtime pass. WorkspaceTabsPage inside a workspace retains inline search and is a bounded follow-up candidate. CC30 now becomes wider acceptance, CC31 PDF iPhone runtime is separate. Continuously update HANDOFF/CURRENT together during subsequent work.
+
+
+## Follow-up in progress
+WorkspaceTabsPage reuses extracted IOSModalSearchDock; Mac inline query/autofocus preserved. Actual6d D50 largest Accessibility size (Larger Accessibility Sizes ON, slider100%; original OFF/50% normal range) reproduces huge utility icons overflowing fixed44frames. Keep dynamic TextField but fix utility symbols to19medium. Root/helper/Workspace owned by delegated worker; NotesHome icon parent. Restore simulator preferences after final acceptance.
+
+
+## Hosted compiler failure and correction
+4338f3ea/run47789562590 native job146528146628 FAILED in Simulator build: synthesized init(onNewTab:dockMetrics:), init(closeTabs:dockMetrics:) and init(onOpen:dockMetrics:) become private because the dock metric is a private stored var. Hosted Xcode26.6/Swift6.3.3 differs from local Xcode27.2. Local all3 builds did not catch this.6ac9da7f declares explicit initializers for TabCardsSheet, SessionsPage, ArchivedTabsPage and new WorkspaceTabsPage, keeping private mutable DynamicProperty metrics intact. Local c084 icon/workspace build runner27733 is still active; final6ac must build again and get new exact hosted result. Older native failure is real, not an environmental pass. Legacy job still live at this writing.
