@@ -2133,6 +2133,37 @@ final class AppModel {
         return location
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    @ObservationIgnored private var exercisedNavigationGestureRace = false
+    #endif
+
+    /// Explicit, simulator-only negative test on a caller-owned Genesis tab.
+    /// Round-trip the visit in one actor turn while leaving its page/history
+    /// identical; the original touch must still be invalidated by generation.
+    func exerciseNavigationGestureRaceIfRequested(_ kind: String) {
+        #if DEBUG && targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        guard Bundle.main.bundleIdentifier == "com.berean.native.ios.dev",
+              arguments.contains("--qa-navigation-gestures"), !exercisedNavigationGestureRace,
+              let mode = arguments.firstIndex(of: "--qa-navigation-lease-race"), mode + 1 < arguments.count,
+              arguments[mode + 1] == kind,
+              let owner = arguments.firstIndex(of: "--qa-navigation-test-tab"), owner + 1 < arguments.count,
+              let tab = activeTab, tab.id == arguments[owner + 1], tab.tabType == .bible else { return }
+        let reader = BibleState(tab.state)
+        guard !reader.compareMode, reader.bookId == "GEN", ["kjva", "lxx"].contains(reader.translation) else { return }
+        exercisedNavigationGestureRace = true
+        let before = navigationGestureGeneration
+        let history = navigationHistory
+        let originalState = tab.state
+        update(tab.id) { $0.state["translation"] = .string(JSString(reader.translation == "kjva" ? "lxx" : "kjva")) }
+        update(tab.id) { $0.state = originalState }
+        navigationHistory = history
+        IOSNavigationGestureDiagnostics.mark("race-injected-" + kind)
+        IOSNavigationGestureDiagnostics.measure("race-generation-delta", CGFloat(navigationGestureGeneration &- before))
+        IOSNavigationGestureDiagnostics.flush()
+        #endif
+    }
+
     var navigationGestureVisit: NavigationGestureVisit {
         NavigationGestureVisit(workspaceID: currentSessionId, tabID: activeTab?.id,
             kind: activeTab?.type ?? "", location: activeTab.map(Self.navigationGestureLocation) ?? "",

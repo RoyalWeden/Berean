@@ -1783,6 +1783,7 @@ struct ScriptureView: View {
             onChapterSwipe: { cue in
                 guard ownsSwipe() || cue == nil else { return }
                 chapterSwipe = cue
+                if cue != nil { app.exerciseNavigationGestureRaceIfRequested("chapter") }
             },
             onChapterSwipeCommit: { direction in
                 guard ownsSwipe() else { return }

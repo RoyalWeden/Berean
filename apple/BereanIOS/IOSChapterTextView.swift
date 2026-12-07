@@ -1610,6 +1610,8 @@ struct IOSChapterTextView: UIViewRepresentable {
         private func ownsChapterSwipe() -> Bool {
             guard let visit = parent.navigationVisit,
                   chapterSwipeLease.validate(visit), parent.isNavigationVisitCurrent(visit) else {
+                IOSNavigationGestureDiagnostics.mark("chapter-reject-visit")
+                IOSNavigationGestureDiagnostics.flush()
                 chapterSwipeLease.cancel()
                 return false
             }

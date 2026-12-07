@@ -82,6 +82,8 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         let owner = context.coordinator
         guard let forward = owner.forward else { return }
         guard let origin = owner.lease.origin, owner.lease.validate(identity), isCurrent(origin) else {
+            IOSNavigationGestureDiagnostics.mark("history-reject-visit")
+            IOSNavigationGestureDiagnostics.flush()
             owner.lease.cancel()
             owner.forward = nil
             owner.armed = false
@@ -204,6 +206,7 @@ struct IOSRootView: View {
                     action: { [visit = historyGestureIdentity] in goFromHistoryEdge(forward: $0, expectedVisit: visit) },
                     onProgress: { forward, progress in
                         historySwipe = progress.map { HistorySwipePreview(forward: forward, progress: $0) }
+                        if progress != nil { app.exerciseNavigationGestureRaceIfRequested("history") }
                     }
                 ))
                 .overlay {
