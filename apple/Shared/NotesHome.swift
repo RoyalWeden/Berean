@@ -176,6 +176,8 @@ struct NotesHomeView: View {
                     onDismissKeyboard: { notesSearchFocused = false }) {
                     TextField(notesSearchPrompt, text: query)
                         .textFieldStyle(.plain)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
                         .focused($notesSearchFocused)
                         .submitLabel(.done)
                         .onSubmit { notesSearchFocused = false }

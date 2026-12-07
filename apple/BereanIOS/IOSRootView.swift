@@ -799,6 +799,7 @@ struct TabCardsSheet: View {
                 TextField("Search tabs", text: $query)
                     .textFieldStyle(.plain)
                     .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
                     .focused($searchFocused)
                     .submitLabel(.search)
                     .onSubmit { searchFocused = false }
@@ -1252,6 +1253,7 @@ private struct ModalTabSearchDock: View {
                 TextField(prompt, text: $query)
                     .textFieldStyle(.plain)
                     .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
                     .focused($focused)
                     .submitLabel(.search)
                     .onSubmit {
