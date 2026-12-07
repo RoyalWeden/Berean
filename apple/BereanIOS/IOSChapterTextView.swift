@@ -161,7 +161,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         view.addGestureRecognizer(pinch)
 
         if onChapterSwipe != nil {
-            let swipe = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipe(_:)))
+            let swipe = NavigationPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipe(_:)))
             swipe.maximumNumberOfTouches = 1
             swipe.delegate = context.coordinator
             view.addGestureRecognizer(swipe)
@@ -1562,7 +1562,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             }
             guard let swipe = gesture as? UIPanGestureRecognizer else { return false }
             let velocity = swipe.velocity(in: view)
-            let translation = swipe.translation(in: view.window)
+            let translation = NavigationPanGestureRecognizer.travel(of: swipe)
             let direction = HorizontalNavigationIntent.initialDirection(translation: translation, velocity: velocity)
             let available = direction.map(parent.canSwipeChapter) == true
             IOSNavigationGestureDiagnostics.mark(direction == nil ? "chapter-reject-vertical" : available ? "chapter-begin-allowed" : "chapter-reject-owner-or-destination")
@@ -1616,7 +1616,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             switch gesture.state {
             case .began:
                 guard let direction = HorizontalNavigationIntent.initialDirection(
-                    translation: gesture.translation(in: view.window), velocity: gesture.velocity(in: view)),
+                    translation: NavigationPanGestureRecognizer.travel(of: gesture), velocity: gesture.velocity(in: view)),
                     permitsChapterSwipe(in: view), parent.canSwipeChapter(direction) else { return }
                 cancelChapterPull()
                 chapterSwipe = ChapterSwipe(direction: direction, passageID: parent.passageId, positionEpoch: parent.positionEpoch)
@@ -1634,7 +1634,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             }
             // Use window coordinates so simultaneous text scrolling doesn't add
             // content-offset changes to the measured finger travel.
-            let travel = gesture.translation(in: view.window)
+            let travel = NavigationPanGestureRecognizer.travel(of: gesture)
             let inward = travel.x * CGFloat(-swipe.direction)
             let width = view.bounds.width
             IOSNavigationGestureDiagnostics.measure("chapter-travel-x", travel.x)

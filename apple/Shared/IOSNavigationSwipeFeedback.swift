@@ -1,5 +1,43 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
+
+/// Preserve total finger travel across UIKit's recognition transition. Fast
+/// coalesced input can reset UIPan's translation at .began/.ended; raw touch
+/// locations still include the distance that made the recognizer begin.
+final class NavigationPanGestureRecognizer: UIPanGestureRecognizer {
+    private var origin: CGPoint?
+    private var latest: CGPoint?
+
+    static func travel(of pan: UIPanGestureRecognizer) -> CGPoint {
+        if let tracked = pan as? NavigationPanGestureRecognizer,
+           let origin = tracked.origin, let latest = tracked.latest {
+            return CGPoint(x: latest.x - origin.x, y: latest.y - origin.y)
+        }
+        return pan.translation(in: pan.view?.window)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first {
+            let point = touch.location(in: view?.window)
+            origin = point
+            latest = point
+        }
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first { latest = touch.location(in: view?.window) }
+        super.touchesMoved(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first { latest = touch.location(in: view?.window) }
+        super.touchesEnded(touches, with: event)
+        // Keep the final sample through action dispatch/reset. The next touch
+        // replaces both points; no travel can leak into the next gesture.
+    }
+}
 
 /// Explicit simulator-only diagnostics. Aggregate recognizer reasons, never
 /// reading/note content; write only at touch/recognizer completion, not per frame.

@@ -46,7 +46,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             guard let pan = recognizer as? UIPanGestureRecognizer, originIdentity == identity else { return false }
             let velocity = pan.velocity(in: pan.view)
             let direction = HorizontalNavigationIntent.initialDirection(
-                translation: pan.translation(in: pan.view?.window), velocity: velocity)
+                translation: NavigationPanGestureRecognizer.travel(of: pan), velocity: velocity)
             let accepts = direction == (startsOnRight ? 1 : -1)
             IOSNavigationGestureDiagnostics.mark(accepts ? "history-begin-allowed" : "history-reject-direction")
             return accepts
@@ -56,7 +56,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let recognizer = UIPanGestureRecognizer()
+        let recognizer = NavigationPanGestureRecognizer()
         recognizer.maximumNumberOfTouches = 1
         recognizer.delaysTouchesBegan = false
         recognizer.delegate = context.coordinator
@@ -77,7 +77,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         let owner = context.coordinator
         guard let forward = owner.forward else { return }
         let enabled = forward ? forwardEnabled : backEnabled
-        let translation = recognizer.translation(in: recognizer.view?.window)
+        let translation = NavigationPanGestureRecognizer.travel(of: recognizer)
         let inward = owner.startsOnRight ? -translation.x : translation.x
         let width = recognizer.view?.bounds.width ?? 0
         switch recognizer.state {
