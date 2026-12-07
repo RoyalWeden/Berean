@@ -1,6 +1,43 @@
 #if os(iOS)
 import SwiftUI
 
+/// Explicit simulator-only diagnostics. Aggregate recognizer reasons, never
+/// reading/note content; write only at touch/recognizer completion, not per frame.
+@MainActor
+enum IOSNavigationGestureDiagnostics {
+    #if DEBUG && targetEnvironment(simulator)
+    private static var enabled: Bool {
+        Bundle.main.bundleIdentifier == "com.berean.native.ios.dev"
+            && ProcessInfo.processInfo.arguments.contains("--qa-navigation-gestures")
+    }
+    private static var counts: [String: Int] = [:]
+    private static var measurements: [String: Double] = [:]
+    #endif
+
+    static func mark(_ reason: String) {
+        #if DEBUG && targetEnvironment(simulator)
+        guard enabled, counts.count < 64 || counts[reason] != nil else { return }
+        counts[reason, default: 0] += 1
+        #endif
+    }
+
+    static func measure(_ key: String, _ value: CGFloat) {
+        #if DEBUG && targetEnvironment(simulator)
+        guard enabled, value.isFinite, measurements.count < 32 || measurements[key] != nil else { return }
+        measurements[key] = Double(value)
+        #endif
+    }
+
+    static func flush() {
+        #if DEBUG && targetEnvironment(simulator)
+        guard enabled,
+              let data = try? JSONSerialization.data(withJSONObject: ["counts": counts, "measurements": measurements],
+                  options: [.sortedKeys]) else { return }
+        try? data.write(to: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("berean-navigation-gestures.json"), options: .atomic)
+        #endif
+    }
+}
+
 struct IOSNavigationSwipeFeedback: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let progress: CGFloat

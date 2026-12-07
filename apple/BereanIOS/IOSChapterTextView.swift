@@ -143,10 +143,12 @@ struct IOSChapterTextView: UIViewRepresentable {
             guard let view else { return }
             coordinator?.finishBodyTap(in: view, at: point, timestamp: timestamp)
             coordinator?.finishChapterPull(view, at: point)
+            IOSNavigationGestureDiagnostics.flush()
         }
         touchStart.onCancel = { [weak coordinator = context.coordinator] in
             coordinator?.cancelBodyTap()
             coordinator?.cancelChapterPull()
+            IOSNavigationGestureDiagnostics.flush()
         }
         view.addGestureRecognizer(touchStart)
 
@@ -163,6 +165,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             swipe.maximumNumberOfTouches = 1
             swipe.delegate = context.coordinator
             view.addGestureRecognizer(swipe)
+            IOSNavigationGestureDiagnostics.mark("chapter-pan-installed")
         } else {
             for direction: UISwipeGestureRecognizer.Direction in [.left, .right] {
                 let swipe = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.legacySwipe(_:)))
@@ -1517,7 +1520,11 @@ struct IOSChapterTextView: UIViewRepresentable {
             if gesture is UIPanGestureRecognizer {
                 // Reserve the outer 24 points for the root's history swipe.
                 let x = point.x - view.bounds.minX
-                return x > 24 && x < view.bounds.width - 24
+                let accepts = x > 24 && x < view.bounds.width - 24
+                IOSNavigationGestureDiagnostics.mark(accepts ? "chapter-receive-interior" : "chapter-reject-edge")
+                IOSNavigationGestureDiagnostics.measure("chapter-touch-x", x)
+                IOSNavigationGestureDiagnostics.measure("chapter-view-width", view.bounds.width)
+                return accepts
             }
             guard gesture is UITapGestureRecognizer else { return true }
             let hit = readerTap(at: point, in: view)
@@ -1543,15 +1550,24 @@ struct IOSChapterTextView: UIViewRepresentable {
             guard let view = gesture.view as? UITextView else { return false }
             if gesture is UITapGestureRecognizer { traceTap("begin-tap", in: view); return true }
             if gesture is UIPinchGestureRecognizer { return view.selectedRange.length == 0 }
-            guard permitsChapterSwipe(in: view) else { return false }
+            guard permitsChapterSwipe(in: view) else {
+                IOSNavigationGestureDiagnostics.mark("chapter-reject-selection-or-pinch")
+                IOSNavigationGestureDiagnostics.measure("chapter-native-selection-length", CGFloat(view.selectedRange.length))
+                IOSNavigationGestureDiagnostics.measure("chapter-selection-count", CGFloat(parent.selectedVerses.count))
+                return false
+            }
             if gesture is UISwipeGestureRecognizer {
                 let x = gesture.location(in: view).x - view.bounds.minX
                 return x > 24 && x < view.bounds.width - 24
             }
             guard let swipe = gesture as? UIPanGestureRecognizer else { return false }
             let velocity = swipe.velocity(in: view)
-            return abs(velocity.x) > 1.5 * abs(velocity.y)
-                && parent.canSwipeChapter(velocity.x < 0 ? 1 : -1)
+            let horizontal = abs(velocity.x) > 1.5 * abs(velocity.y)
+            let available = parent.canSwipeChapter(velocity.x < 0 ? 1 : -1)
+            IOSNavigationGestureDiagnostics.mark(!horizontal ? "chapter-reject-vertical" : available ? "chapter-begin-allowed" : "chapter-reject-owner-or-destination")
+            IOSNavigationGestureDiagnostics.measure("chapter-velocity-x", velocity.x)
+            IOSNavigationGestureDiagnostics.measure("chapter-velocity-y", velocity.y)
+            return horizontal && available
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
@@ -1592,6 +1608,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
 
         @objc func swipe(_ gesture: UIPanGestureRecognizer) {
+            IOSNavigationGestureDiagnostics.mark("chapter-state-\(gesture.state.rawValue)")
             guard let view = gesture.view as? UITextView else { return }
             switch gesture.state {
             case .began:
@@ -1616,9 +1633,13 @@ struct IOSChapterTextView: UIViewRepresentable {
             let travel = gesture.translation(in: view.window)
             let inward = travel.x * CGFloat(-swipe.direction)
             let width = view.bounds.width
+            IOSNavigationGestureDiagnostics.measure("chapter-travel-x", travel.x)
+            IOSNavigationGestureDiagnostics.measure("chapter-travel-y", travel.y)
             let ready = HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: travel.y, width: width)
             if gesture.state == .ended {
                 cancelChapterSwipe()
+                IOSNavigationGestureDiagnostics.mark(ready ? "chapter-commit" : "chapter-release-cancel")
+                IOSNavigationGestureDiagnostics.flush()
                 if ready { (parent.onChapterSwipeCommit ?? parent.onStep)(swipe.direction) }
                 return
             }

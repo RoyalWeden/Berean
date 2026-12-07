@@ -28,7 +28,11 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard let view = gesture.view else { return false }
             let x = touch.location(in: view).x - view.bounds.minX
-            guard x <= 24 || x >= view.bounds.width - 24 else { return false }
+            let edge = x <= 24 || x >= view.bounds.width - 24
+            IOSNavigationGestureDiagnostics.mark(edge ? "history-receive-edge" : "history-reject-interior")
+            IOSNavigationGestureDiagnostics.measure("history-touch-x", x)
+            IOSNavigationGestureDiagnostics.measure("history-view-width", view.bounds.width)
+            guard edge else { return false }
             startsOnRight = x >= view.bounds.width - 24
             let isBack = startsOnRight == (backEdge == .right)
             guard isBack ? backEnabled : forwardEnabled else { return false }
@@ -42,7 +46,9 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             guard let pan = recognizer as? UIPanGestureRecognizer, originIdentity == identity else { return false }
             let velocity = pan.velocity(in: pan.view)
             let inward = startsOnRight ? -velocity.x : velocity.x
-            return inward > abs(velocity.y) * 1.5
+            let accepts = inward > abs(velocity.y) * 1.5
+            IOSNavigationGestureDiagnostics.mark(accepts ? "history-begin-allowed" : "history-reject-direction")
+            return accepts
         }
     }
 
@@ -66,6 +72,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        IOSNavigationGestureDiagnostics.mark("history-state-\(recognizer.state.rawValue)")
         let owner = context.coordinator
         guard let forward = owner.forward else { return }
         let enabled = forward ? forwardEnabled : backEnabled
@@ -91,6 +98,8 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             owner.forward = nil
             owner.armed = false
             onProgress(forward, nil)
+            IOSNavigationGestureDiagnostics.mark(commit ? "history-commit" : "history-release-cancel")
+            IOSNavigationGestureDiagnostics.flush()
             if commit { action(forward) }
         case .cancelled, .failed:
             owner.originIdentity = nil
