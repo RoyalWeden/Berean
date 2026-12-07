@@ -1697,6 +1697,10 @@ private struct ScriptureSearchScopePicker: View {
     @FocusState private var finding: Bool
     @ScaledMetric(relativeTo: .caption) private var selectionStripHeight: CGFloat = 36
     @ScaledMetric(relativeTo: .subheadline) private var bookGroupMinimumWidth: CGFloat = 108
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .body) private var scopeFindTextHeight: CGFloat = 24
+    private let scopeFindBottomGap: CGFloat = 8
+    #endif
 
     init(texts: [String], books: [String], testament: String, chapter: ScriptureChapterScope?, chapterTitle: String?, focusedText: String?,
          onTexts: @escaping ([String]) -> Void, onBooks: @escaping ([String]) -> Void,
@@ -1798,18 +1802,21 @@ private struct ScriptureSearchScopePicker: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+                #if os(iOS)
+                .contentMargins(.bottom, scopeFindDockHeight + scopeFindBottomGap + 12, for: .scrollContent)
+                #endif
                 .scrollDismissesKeyboard(.interactively)
                 .id(scopeListIdentity)
             }
+            #if os(iOS)
+            .overlay(alignment: .bottom) { floatingScopeFind }
+            #endif
+            #if os(macOS)
             Divider()
             scopeSummary
+            #endif
         }
         .padding(16)
-        #if os(iOS)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            floatingScopeFind
-        }
-        #endif
         .onChange(of: page) { _, _ in find = ""; finding = false }
         .onChange(of: books.isEmpty) { _, isEmpty in
             guard isEmpty, showingSelectedBooks else { return }
@@ -1850,6 +1857,8 @@ private struct ScriptureSearchScopePicker: View {
     }
 
     #if os(iOS)
+    private var scopeFindDockHeight: CGFloat { max(48, scopeFindTextHeight + 12) }
+
     private var floatingScopeFind: some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
@@ -1870,7 +1879,7 @@ private struct ScriptureSearchScopePicker: View {
             }
             .padding(.leading, 14)
             .padding(.trailing, find.isEmpty ? 14 : 4)
-            .frame(minHeight: 48)
+            .frame(minHeight: scopeFindDockHeight)
             .glassEffectCompat(interactive: true)
 
             if finding {
@@ -1884,8 +1893,7 @@ private struct ScriptureSearchScopePicker: View {
                 .glassEffectCompat(interactive: true)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.bottom, scopeFindBottomGap)
     }
     #else
     private var desktopScopeFind: some View {
@@ -1978,6 +1986,11 @@ private struct ScriptureSearchScopePicker: View {
         if hasAppliedScope {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
+                    #if os(iOS)
+                    if let chapterTitle {
+                        removalChip(chapterTitle, label: "Remove chapter filter, \(chapterTitle)") { onChapter(nil) }
+                    }
+                    #endif
                     if let focusedText {
                         let info = textInfo(focusedText)
                         removalChip("Results: \(info.short)", label: "Remove \(info.name) results filter", action: onClearFocus)
