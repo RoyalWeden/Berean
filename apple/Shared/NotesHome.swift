@@ -635,10 +635,12 @@ struct NotesHomeView: View {
         _ title: LocalizedStringKey, value: String, selection: Binding<Value>, @ViewBuilder choices: () -> Choices
     ) -> some View {
         #if os(iOS)
-        Menu("\(title): \(value)") {
+        Menu {
             Picker(title, selection: selection, content: choices)
                 .pickerStyle(.inline)
                 .labelsHidden()
+        } label: {
+            Text("\(Text(title)): \(value)")
         }
         #else
         Picker(title, selection: selection, content: choices)
