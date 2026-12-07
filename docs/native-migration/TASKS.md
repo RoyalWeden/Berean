@@ -737,3 +737,5 @@ Workspace writer prerequisite is integrated/verified atd2f96dae, not an unused p
 ## December7, 2026 checkpoint
 
 Delivered10546f0b: scope filters/order/Mac alignment, two floating iPhone modal searches and scoped Go current-tab acceptance. Next Codex/CC30: integrate suitable root list search with existing bottom dock; physical/large-type/VO and full routing/media remain open. CC28/CC29 remain independent Claude-ready tasks; no external dispatch.
+
+December7 later PDF follow-up supersedes105 ready source: **0cd3c916**, all3ownerbuilds/signatures PASS. PDF document-visit ownership and live page capture protect same-tab Go/Back and archive; actual Mac library/cross-type Back, ArchiveUndo and coldPage3 acceptance PASS. Original10Mac sync rows/3note contents unchanged; copyquit, owned PDF retained, phone9 unchanged. Precise race injection/iPhone PDF runtime remain open. See PDF-VISIT-OWNERSHIP-2026-12-07; full migration remains active.

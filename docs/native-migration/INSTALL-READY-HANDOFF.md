@@ -129,3 +129,5 @@ Latest e291b9a2 all3ownerbuilds/deep strict signatures/Dev IDs/no-cloud entitlem
 ## December7, 2026 checkpoint
 
 Appsource10546f0b: sequential Mac, generic signed-device and Simulator builds PASS, strict deep signatures/Dev IDs/no-cloud groups PASS, Signing.xcconfig SHA unchanged. Ownercheckout105, ready receipt/logs20261207; no physical installation. Final reply must include Mac open and npm run native:ios:device commands. D50 synthetic acceptance/cleanup described in HANDOFF/CURRENT.
+
+December7 later PDF follow-up supersedes105 ready source: **0cd3c916**, all3ownerbuilds/signatures PASS. PDF document-visit ownership and live page capture protect same-tab Go/Back and archive; actual Mac library/cross-type Back, ArchiveUndo and coldPage3 acceptance PASS. Original10Mac sync rows/3note contents unchanged; copyquit, owned PDF retained, phone9 unchanged. Precise race injection/iPhone PDF runtime remain open. See PDF-VISIT-OWNERSHIP-2026-12-07; full migration remains active.

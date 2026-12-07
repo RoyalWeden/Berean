@@ -659,3 +659,5 @@ Source d2f96dae: canonical workspace persistence and lifecycle fixes verified430
 ## December7, 2026 checkpoint
 
 Current appsource10546f0b is install-ready on all three owner targets, with scoped floating-search/filter/Go runtime acceptance. Main Notes/Lexicon dock integration and full original parity remain active; this is a checkpoint, not migration completion. Start with HANDOFF/CURRENT and FLOATING-SEARCH-2026-12-07.
+
+December7 later PDF follow-up supersedes105 ready source: **0cd3c916**, all3ownerbuilds/signatures PASS. PDF document-visit ownership and live page capture protect same-tab Go/Back and archive; actual Mac library/cross-type Back, ArchiveUndo and coldPage3 acceptance PASS. Original10Mac sync rows/3note contents unchanged; copyquit, owned PDF retained, phone9 unchanged. Precise race injection/iPhone PDF runtime remain open. See PDF-VISIT-OWNERSHIP-2026-12-07; full migration remains active.

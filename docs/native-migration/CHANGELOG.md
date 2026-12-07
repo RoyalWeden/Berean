@@ -2371,3 +2371,5 @@ deba10d5 removes false Searching summary during unavailable saved chapter scope 
 ## December7, 2026 checkpoint
 
 Implemented direct Search testament filters, consistent OT/Apocrypha/NT ordering, aligned Mac Search controls, and true floating iPhone scope/passage searches that reclaim layout space. Go prioritizes current-tab replacement across kinds; explicitNewTab remains distinct, with guarded YouTube visits/PDF history. All3ownerbuilds/signatures and scoped Mac/Simulator acceptance pass at10546f0b; broader physical/VO/media/route tests remain open.
+
+December7 later PDF follow-up supersedes105 ready source: **0cd3c916**, all3ownerbuilds/signatures PASS. PDF document-visit ownership and live page capture protect same-tab Go/Back and archive; actual Mac library/cross-type Back, ArchiveUndo and coldPage3 acceptance PASS. Original10Mac sync rows/3note contents unchanged; copyquit, owned PDF retained, phone9 unchanged. Precise race injection/iPhone PDF runtime remain open. See PDF-VISIT-OWNERSHIP-2026-12-07; full migration remains active.

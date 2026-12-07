@@ -911,3 +911,5 @@ Read active/folder/Trash lists together in a nested-safe savepoint and publish o
 ## December7, 2026 checkpoint
 
 Direct owner December7 direction supersedes two-step group Browse: applied testament buttons atomically replace incompatible books/chapter/focused-edition constraints; shared group presentation is OT→Apocrypha→NT. Floating phone Find overlays content with end clearance, removes redundant reserved rows/footers and keeps field identity outside content branches. Shared root browsers require one active-tab-owned dock region, not stacked search bars. Desktop passage layout and production state contracts remain unchanged.
+
+December7 PDF visit ownership: keep visit epochs process-only. Capture PDF page events immediately into observation-ignored memory so history/archive can snapshot current position; fold matching samples into existing coalesced session saves. Never let an old native view or deferred initial placement write into a same-ID replacement. Native coordinator teardown and exact visit/view/document checks complement the epoch. No schema or sync field changes.

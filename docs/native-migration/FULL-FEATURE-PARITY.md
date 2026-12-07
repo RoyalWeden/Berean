@@ -1484,3 +1484,5 @@ Mac contextual Tab/result browsing and rich Notes split preview are implemented,
 ## December7, 2026 checkpoint
 
 Search/picker usability improved on both native platforms; true bottom overlay search accepted on iPhone scope/passage sheets. Go current-tab cross-type/already-open and explicitNewTab distinction accepted for documented cases. These do not close all Q09/media/history/physical/a11y parity. See FLOATING-SEARCH-2026-12-07 and IOS-GO-CURRENT-TAB-2026-12-06.
+
+December7 later PDF follow-up supersedes105 ready source: **0cd3c916**, all3ownerbuilds/signatures PASS. PDF document-visit ownership and live page capture protect same-tab Go/Back and archive; actual Mac library/cross-type Back, ArchiveUndo and coldPage3 acceptance PASS. Original10Mac sync rows/3note contents unchanged; copyquit, owned PDF retained, phone9 unchanged. Precise race injection/iPhone PDF runtime remain open. See PDF-VISIT-OWNERSHIP-2026-12-07; full migration remains active.

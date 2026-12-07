@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+- [PDF visit ownership](PDF-VISIT-OWNERSHIP-2026-12-07.md): late-save race, guarded PDF callbacks, history/archive/cold-page acceptance and synthetic fixture.
+
 - [December7 floating phone search](FLOATING-SEARCH-2026-12-07.md): true overlays, acceptance and coherent next rollout.
 - [Advanced Search scope](ADVANCED-SEARCH-SCOPE-2026-12-05.md): direct groups, alignment, selection/alias/chapter evidence and superseded design.
 - [Go current-tab routing](IOS-GO-CURRENT-TAB-2026-12-06.md): reproduced bug, source ownership, actual ID/count/history matrix and remaining cases.
