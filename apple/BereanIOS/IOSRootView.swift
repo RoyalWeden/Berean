@@ -8,40 +8,73 @@ import BereanText
 import BereanNotes
 
 private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
-    let enabled: Bool
-    let edge: UIRectEdge
+    let backEnabled: Bool
+    let forwardEnabled: Bool
+    let backEdge: UIRectEdge
     let identity: String
-    let action: () -> Void
-    let onProgress: (CGFloat?) -> Void
+    let action: (Bool) -> Void
+    let onProgress: (Bool, CGFloat?) -> Void
 
-    final class Coordinator {
-        var identity: String?
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var backEnabled = false
+        var forwardEnabled = false
+        var backEdge: UIRectEdge = .left
+        var identity = ""
+        var originIdentity: String?
+        var forward: Bool?
+        var startsOnRight = false
         var armed = false
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let view = gesture.view else { return false }
+            let x = touch.location(in: view).x - view.bounds.minX
+            guard x <= 24 || x >= view.bounds.width - 24 else { return false }
+            startsOnRight = x >= view.bounds.width - 24
+            let isBack = startsOnRight == (backEdge == .right)
+            guard isBack ? backEnabled : forwardEnabled else { return false }
+            forward = !isBack
+            originIdentity = identity
+            armed = false
+            return true
+        }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer, originIdentity == identity else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            let inward = startsOnRight ? -velocity.x : velocity.x
+            return inward > abs(velocity.y) * 1.5
+        }
     }
+
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
-    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
-        let recognizer = UIScreenEdgePanGestureRecognizer()
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.delaysTouchesBegan = false
+        recognizer.delegate = context.coordinator
         updateUIGestureRecognizer(recognizer, context: context)
         return recognizer
     }
 
-    func updateUIGestureRecognizer(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
-        recognizer.edges = edge
-        recognizer.isEnabled = enabled
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.backEnabled = backEnabled
+        context.coordinator.forwardEnabled = forwardEnabled
+        context.coordinator.backEdge = backEdge
+        context.coordinator.identity = identity
+        recognizer.isEnabled = backEnabled || forwardEnabled
     }
 
-    func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         let owner = context.coordinator
-        let translation = recognizer.translation(in: recognizer.view)
-        let inward = edge == .right ? -translation.x : translation.x
+        guard let forward = owner.forward else { return }
+        let enabled = forward ? forwardEnabled : backEnabled
+        let translation = recognizer.translation(in: recognizer.view?.window)
+        let inward = owner.startsOnRight ? -translation.x : translation.x
         let width = recognizer.view?.bounds.width ?? 0
         switch recognizer.state {
-        case .began:
-            owner.identity = enabled ? identity : nil
-            owner.armed = false
-        case .changed:
-            guard enabled, owner.identity == identity else { onProgress(nil); return }
+        case .began, .changed:
+            guard enabled, owner.originIdentity == identity else { onProgress(forward, nil); return }
             let progress = abs(translation.x) >= abs(translation.y) * 1.5
                 ? HorizontalNavigationIntent.progress(distance: inward, width: width) : 0
             let armed = progress >= 1
@@ -50,18 +83,20 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
                 UISelectionFeedbackGenerator().selectionChanged()
             }
             owner.armed = armed
-            onProgress(progress)
+            onProgress(forward, progress)
         case .ended:
-            let commit = enabled && owner.identity == identity
+            let commit = enabled && owner.originIdentity == identity
                 && HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: translation.y, width: width)
-            owner.identity = nil
+            owner.originIdentity = nil
+            owner.forward = nil
             owner.armed = false
-            onProgress(nil)
-            if commit { action() }
+            onProgress(forward, nil)
+            if commit { action(forward) }
         case .cancelled, .failed:
-            owner.identity = nil
+            owner.originIdentity = nil
+            owner.forward = nil
             owner.armed = false
-            onProgress(nil)
+            onProgress(forward, nil)
         default: break
         }
     }
@@ -141,18 +176,14 @@ struct IOSRootView: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
                 .gesture(HistoryEdgeSwipe(
-                    enabled: app.canGoBack && !keyboardUp,
-                    edge: layoutDirection == .rightToLeft ? .right : .left,
+                    backEnabled: app.canGoBack && !keyboardUp,
+                    forwardEnabled: app.canGoForward && !keyboardUp,
+                    backEdge: layoutDirection == .rightToLeft ? .right : .left,
                     identity: historyGestureIdentity,
-                    action: { goFromHistoryEdge(forward: false) },
-                    onProgress: { historySwipe = $0.map { HistorySwipePreview(forward: false, progress: $0) } }
-                ))
-                .simultaneousGesture(HistoryEdgeSwipe(
-                    enabled: app.canGoForward && !keyboardUp,
-                    edge: layoutDirection == .rightToLeft ? .left : .right,
-                    identity: historyGestureIdentity,
-                    action: { goFromHistoryEdge(forward: true) },
-                    onProgress: { historySwipe = $0.map { HistorySwipePreview(forward: true, progress: $0) } }
+                    action: { goFromHistoryEdge(forward: $0) },
+                    onProgress: { forward, progress in
+                        historySwipe = progress.map { HistorySwipePreview(forward: forward, progress: $0) }
+                    }
                 ))
                 .overlay {
                     if let preview = historySwipe {
