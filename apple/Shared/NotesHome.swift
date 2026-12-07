@@ -296,12 +296,6 @@ struct NotesHomeView: View {
     private var browserScaffold: some View {
         VStack(spacing: 0) {
             #if os(iOS)
-            // A native large navigation title can reserve an empty title area in
-            // this layout after returning from the editor or a different tab.
-            Text(browseTitle)
-                .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
             if location != "trash", notesDock == nil {
                 searchField
                 Divider()
@@ -325,14 +319,15 @@ struct NotesHomeView: View {
             selecting = false
             selectedNotes = []
         }
-        .navigationTitle("")
+        .navigationTitle(browseTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         #else
         .navigationTitle(browseTitle)
         #endif
         .toolbar {
             #if os(iOS)
-            // iPhone: a compact bar (Back · Select · New Note · ⋯) so the title keeps its room.
+            // Icon-only actions leave space for the native inline folder title.
             if location != nil {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { go(parentLocation) } label: { Label("Back", systemImage: "chevron.backward") }
@@ -340,9 +335,12 @@ struct NotesHomeView: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if location != nil, location != "trash" {
-                    Button(selecting ? "Done" : "Select") {
+                    Button {
                         notesSearchFocused = false
                         withAnimation(.snappy) { selecting.toggle(); selectedNotes = [] }
+                    } label: {
+                        Label(selecting ? "Done" : "Select", systemImage: selecting ? "checkmark" : "checkmark.circle")
+                            .labelStyle(.iconOnly)
                     }
                 }
                 // Trash is for restoring or removing; a new note there makes no sense (CC-07 / A15).
