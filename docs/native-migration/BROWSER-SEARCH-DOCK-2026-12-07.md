@@ -74,3 +74,11 @@ Actual phone740: owned History3c9e74f9-d243-41f9-ae83-2ba4bb77c365 created via e
 Close owned History→originalAlias9tabs; Home AX-confirmed, portrait/CaptureKeyboardOFF. Largest Accessibility SizesOFF, standard slider remains0% rather than original50% after earlier proxy restoration issue. Functional History checks are at this smaller standard text size, not a normal/max-size visual acceptance. Original nine tab sync states and all three full note rows unchanged, quick_checkok, `history-phone-final-data.json`. No phone/production/owner-library writes outside isolatedD50 normal app actions.
 
 Remaining: History max-size/software-keyboard/landscape/VoiceOver/ReduceTransparency,300paging, deep returned-row/offset/cold/multiwindow/stale-menu races; broader history alias/invalid-row recovery and full native parity. CC33 PDF Library/Messages local search design remains ready, not dispatched. Keep strict Notes and PDF visit safety. Every successor updates HANDOFF/CURRENT while working and prepares all3owner-ready artifacts before handover.
+
+
+## PDF Library continuation in progress
+Codex claims CC33PDFLibrary only: root eligibility matches PdfTabView pdfDocumentVisit(nil), childlocalbindingownsworkspace/tab/library. Shared floatingFind whenpopulated, navigation-onlyempty retainsImport, nativeNoMatchingPDFs onlocalquery. Parentalsofound swallowedthrowinglist becomesfalseNoPDFs; bounded initialRetry/refreshretainlastgood recovery underway BOTHplatforms. NoPDFReader/visit/callbackchanges; parentbuild/UI and missing-tableQA recovery pending. Worker owns library/rootcontext/helperenum; parentdocs/testing.
+
+
+## Owner supersession — PDF deferred
+Owner December7 explicitly deferred PDF. Sourcee4c782ed is parked at native/deferred-pdf-library-20261207 and revertedcbb5c923 on active branch; no PDF build/fixture/UI acceptance occurred. Build attempt was not executed after automatic approval review usage failure; service later recovered. Continue READING-MOTION-2026-12-07 for latest Notes/swipe/cards/Presenter priorities. Prior verified browser/History changes remain.
