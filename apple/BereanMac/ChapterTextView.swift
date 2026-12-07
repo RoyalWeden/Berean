@@ -7,6 +7,7 @@ private final class ChapterPullScrollView: NSScrollView {
     private var travel = ChapterPullTravel()
     private var ignoresPullMomentum = false
     private var presenterGestureVisit: NavigationGestureVisit?
+    private var discardsPresenterGesture = false
     private var pull: ChapterPullCue?
     private var pullIntent = ChapterPullIntent(armDistance: 112, disarmDistance: 92)
     private var keyboardMonitor: Any?
@@ -283,10 +284,20 @@ private final class ChapterPullScrollView: NSScrollView {
         // A tab/chapter replacement must not inherit its remaining packets.
         if event.phase.contains(.began) || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
             presenterGestureVisit = nil
+            discardsPresenterGesture = false
         }
-        if let origin = presenterGestureVisit, origin != reader?.parent?.presenterScrollVisit {
+        if discardsPresenterGesture {
             if event.momentumPhase.contains(.ended) || event.phase.contains(.cancelled) {
                 presenterGestureVisit = nil
+                discardsPresenterGesture = false
+            }
+            return
+        }
+        if let origin = presenterGestureVisit, origin != reader?.parent?.presenterScrollVisit {
+            discardsPresenterGesture = true
+            if event.momentumPhase.contains(.ended) || event.phase.contains(.cancelled) {
+                presenterGestureVisit = nil
+                discardsPresenterGesture = false
             }
             return
         }
@@ -309,10 +320,12 @@ private final class ChapterPullScrollView: NSScrollView {
             }
         }
         if presenterGestureVisit != nil {
+            discardsPresenterGesture = true
             // A receiver can disappear/pause before its native parent updates.
             // Consume that old gesture rather than scrolling the new page.
             if event.momentumPhase.contains(.ended) || event.phase.contains(.cancelled) {
                 presenterGestureVisit = nil
+                discardsPresenterGesture = false
             }
             return
         }
