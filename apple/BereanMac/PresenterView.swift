@@ -362,8 +362,10 @@ struct PresenterView: View {
     private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse]) -> some View {
         let highlights: Set<Int> = mirrorsSelection ? (paused ? frozenSelection : selected) : []
         let renderedSource = loadedSource
-        return PresenterScriptureViewport(edition: edition, follow: scriptureFollow, isPaused: paused, isVisible: !outputHidden,
-            onCoverage: { publishCoverage($0, source: renderedSource) }) {
+        let typography = PresenterScriptureTypography(scale: scale, family: renderedAppearance.family,
+            spacing: renderedAppearance.spacing, numbers: renderedAppearance.numbers)
+        return PresenterScriptureViewport(edition: edition, follow: scriptureFollow, typography: typography,
+            isPaused: paused, isVisible: !outputHidden, onCoverage: { publishCoverage($0, source: renderedSource) }) {
             VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(verses, id: \.id) { verse in
                     HStack(alignment: .firstTextBaseline, spacing: 12 * scale) {
@@ -385,9 +387,9 @@ struct PresenterView: View {
                                 in: .rect(cornerRadius: 12 * scale))
                     .background {
                         GeometryReader { geometry in
-                            Color.clear.preference(key: PresenterVerseFrames.self, value: [
+                            Color.clear.preference(key: PresenterVerseFrames.self, value: .init(frames: [
                                 verse.id: geometry.frame(in: .named(PresenterVerseFrames.coordinateSpace))
-                            ])
+                            ]))
                         }
                         .allowsHitTesting(false)
                     }
@@ -474,12 +476,31 @@ private struct PresenterNoteScroll<Content: View>: View {
     }
 }
 
-private struct PresenterVerseFrames: PreferenceKey {
-    static let coordinateSpace = "presenter-scripture-content"
-    static let defaultValue: [Int: CGRect] = [:]
+private struct PresenterScriptureTypography: Equatable {
+    let scale: Double
+    let family: String
+    let spacing: Double
+    let numbers: Bool
+}
 
-    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, frame in frame })
+private struct PresenterScriptureLayoutKey: Equatable {
+    let typography: PresenterScriptureTypography
+    let size: CGSize
+}
+
+private struct PresenterVerseFrames: PreferenceKey {
+    struct Measurement: Equatable {
+        var layout: PresenterScriptureLayoutKey?
+        var frames: [Int: CGRect] = [:]
+    }
+
+    static let coordinateSpace = "presenterVerseContent"
+    static let defaultValue = Measurement()
+
+    static func reduce(value: inout Measurement, nextValue: () -> Measurement) {
+        let next = nextValue()
+        if let layout = next.layout { value.layout = layout }
+        value.frames.merge(next.frames, uniquingKeysWith: { _, frame in frame })
     }
 }
 
@@ -487,59 +508,120 @@ private struct PresenterScriptureViewport<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let edition: ChapterEdition
     let follow: PresenterScriptureFollow?
+    let typography: PresenterScriptureTypography
     let isPaused: Bool
     let isVisible: Bool
     let onCoverage: (PresenterVisibleRange?) -> Void
     @ViewBuilder let content: Content
     @State private var position = ScrollPosition(edge: .top)
-    @State private var frames: [Int: CGRect] = [:]
+    @State private var measuredRows = PresenterVerseFrames.Measurement()
     @State private var verseSpans: [Int: CGFloat] = [:]
-    @State private var viewport = CGRect.zero
+    @State private var viewport: ViewportSample?
     @State private var isAtChapterOpening = false
     @State private var reportingTask: Task<Void, Never>?
     @State private var lastCommand: PresenterScrollCommand?
     @State private var motion = PresenterScrollMotion()
+    @State private var localOwnership = false
+    @State private var localReflow: LocalReflow?
+
+    private static var readingLine: CGFloat { 40 }
+
+    private struct ViewportSample: Equatable {
+        let layout: PresenterScriptureLayoutKey
+        let visible: CGRect
+        let offset: CGFloat
+        let end: CGFloat
+
+        init(layout: PresenterScriptureLayoutKey, geometry: ScrollGeometry) {
+            self.layout = layout
+            visible = geometry.visibleRect
+            offset = geometry.contentOffset.y + geometry.contentInsets.top
+            end = max(0, geometry.contentSize.height + geometry.contentInsets.top
+                + geometry.contentInsets.bottom - geometry.containerSize.height)
+        }
+    }
+
+    private enum LocalAnchor {
+        case position(AppModel.PresenterAnchor.Position)
+        case offset(CGFloat)
+    }
+
+    private struct LocalReflow {
+        var layout: PresenterScriptureLayoutKey
+        let anchor: LocalAnchor
+        var destination: CGFloat?
+    }
 
     var body: some View {
+        GeometryReader { geometry in
+            scrollView(layout: PresenterScriptureLayoutKey(typography: typography, size: geometry.size))
+        }
+        .overlay(alignment: .top) {
+            chapterCapsule
+                .frame(maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea(.container, edges: .top)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func scrollView(layout: PresenterScriptureLayoutKey) -> some View {
         ScrollView {
             content.coordinateSpace(.named(PresenterVerseFrames.coordinateSpace))
                 .background {
-                    PresenterScrollProbe(motion: motion)
+                    PresenterScrollProbe(motion: motion, onUserScroll: claimLocalViewport)
                         .frame(width: 0, height: 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
+                .transformPreference(PresenterVerseFrames.self) { $0.layout = layout }
         }
         .scrollPosition($position)
         .onChange(of: follow, initial: true) { old, next in
+            if next != nil {
+                if motion.isUserScrolling { return }
+                if localOwnership { lastCommand = nil }
+                localOwnership = false
+                localReflow = nil
+            }
             let interpolate = old?.tracksMotion == true && next?.tracksMotion == true
             if old?.tracksMotion == true, !interpolate, motion.isMoving {
                 lastCommand = nil
             }
             apply(next, interpolate: interpolate)
         }
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting || phase == .decelerating { claimLocalViewport() }
+        }
         .onPreferenceChange(PresenterVerseFrames.self) { next in
-            frames = next
-            // Match the reader's fraction from one verse start to the next,
-            // including the gap. The last verse uses its own height.
-            let ordered = next.sorted { $0.value.minY < $1.value.minY }
+            guard next.layout == layout else { return }
+            stageLocalReflow(to: layout)
+            measuredRows = next
+            // Adjacent row starts include the inter-verse gap, as in the source.
+            let ordered = next.frames.sorted { $0.value.minY < $1.value.minY }
             verseSpans = Dictionary(uniqueKeysWithValues: zip(ordered, ordered.dropFirst()).map { current, following in
                 (current.key, following.value.minY - current.value.minY)
             })
-            apply(follow, interpolate: false)
+            if isPaused || localOwnership {
+                placeLocalReflow(in: layout)
+            } else {
+                apply(follow, interpolate: false)
+            }
             scheduleCoverage()
         }
-        .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, _ in
-            apply(follow, interpolate: false)
-        }
-        .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, next in
+        .onScrollGeometryChange(for: ViewportSample.self) {
+            ViewportSample(layout: layout, geometry: $0)
+        } action: { old, next in
+            guard next.layout == layout else { return }
+            stageLocalReflow(to: layout)
             viewport = next
+            if isPaused || localOwnership {
+                placeLocalReflow(in: layout)
+            } else if old.layout.size != next.layout.size {
+                apply(follow, interpolate: false)
+            }
+            let atOpening = next.offset <= 1
+            if isAtChapterOpening != atOpening { isAtChapterOpening = atOpening }
             scheduleCoverage()
-        }
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top <= 1
-        } action: { _, atOpening in
-            isAtChapterOpening = atOpening
         }
         .onChange(of: reduceMotion) { _, enabled in
             guard enabled, motion.isMoving else { return }
@@ -554,16 +636,78 @@ private struct PresenterScriptureViewport<Content: View>: View {
         }
         .onDisappear {
             motion.detach()
+            motion.onUserScroll = nil
             reportingTask?.cancel()
             reportingTask = nil
             onCoverage(nil)
         }
-        .overlay(alignment: .top) {
-            chapterCapsule
-                .frame(maxHeight: .infinity, alignment: .top)
-                .ignoresSafeArea(.container, edges: .top)
-                .allowsHitTesting(false)
+    }
+
+    private func claimLocalViewport() {
+        motion.cancel()
+        if !localOwnership { localOwnership = true }
+        if localReflow != nil { localReflow = nil }
+    }
+
+    private func stageLocalReflow(to layout: PresenterScriptureLayoutKey) {
+        guard isPaused || localOwnership else { return }
+        if var pending = localReflow {
+            if pending.layout != layout {
+                pending.layout = layout
+                pending.destination = nil
+                localReflow = pending
+            }
+        } else if let viewport, measuredRows.layout == viewport.layout, viewport.layout != layout,
+                  let anchor = localAnchor(at: viewport) {
+            localReflow = LocalReflow(layout: layout, anchor: anchor)
         }
+    }
+
+    private func localAnchor(at viewport: ViewportSample) -> LocalAnchor? {
+        guard !measuredRows.frames.isEmpty, viewport.visible.height > 0, viewport.offset.isFinite else { return nil }
+        if viewport.offset <= 1 { return .position(.opening) }
+        if viewport.end > 1, viewport.offset >= viewport.end - 1 { return .position(.end) }
+        let y = viewport.visible.minY + Self.readingLine
+        let row = measuredRows.frames.lazy.filter { $0.value.minY <= y }.max { $0.value.minY < $1.value.minY }
+        guard let row else { return .offset(viewport.offset) }
+        let span = verseSpans[row.key] ?? row.value.height
+        // Keep an anchor in the trailing padding when a short viewport is
+        // already beyond the last line without being at the scroll edge.
+        if y > row.value.minY + span { return .offset(viewport.offset) }
+        let fraction = PresenterFollowSpan.fraction(at: y, start: row.value.minY, end: row.value.minY + span)
+        return .position(.verse(row.key, fraction: fraction))
+    }
+
+    private func placeLocalReflow(in layout: PresenterScriptureLayoutKey) {
+        guard isPaused || localOwnership, var pending = localReflow, pending.layout == layout,
+              let viewport, viewport.layout == layout, measuredRows.layout == layout else { return }
+        if let destination = pending.destination {
+            if abs(viewport.offset - destination) <= 1 { localReflow = nil }
+            return
+        }
+        let command: PresenterScrollCommand?
+        switch pending.anchor {
+        case .position(let anchor): command = scrollCommand(for: anchor)
+        case .offset(let offset): command = .offset(offset)
+        }
+        guard let command else { return }
+        let destination: CGFloat
+        switch command {
+        case .top: destination = 0
+        case .bottom: destination = viewport.end
+        case .offset(let y): destination = min(viewport.end, max(0, y))
+        }
+        if abs(viewport.offset - destination) <= 1 {
+            localReflow = nil
+            return
+        }
+        pending.destination = destination
+        localReflow = pending
+        // The two observations agree on the rendered layout. A local correction
+        // writes only this ScrollPosition and does not enter the follow driver.
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { move(command) }
     }
 
     private var chapterCapsule: some View {
@@ -592,40 +736,50 @@ private struct PresenterScriptureViewport<Content: View>: View {
         reportingTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled else { return }
-            onCoverage(PresenterVisibleRange.measure(frames: frames, viewport: viewport))
+            if let viewport, measuredRows.layout == viewport.layout {
+                onCoverage(PresenterVisibleRange.measure(frames: measuredRows.frames, viewport: viewport.visible))
+            }
             reportingTask = nil
         }
     }
 
-    private func apply(_ follow: PresenterScriptureFollow?, interpolate: Bool) {
-        let command: PresenterScrollCommand?
-        switch follow?.position {
-        case .opening: command = .top
-        case .end: command = .bottom
+    private func scrollCommand(for anchor: AppModel.PresenterAnchor.Position) -> PresenterScrollCommand? {
+        switch anchor {
+        case .opening: return .top
+        case .end: return .bottom
         case .verse(let verse, let fraction):
-            if let frame = frames[verse] {
+            if let frame = measuredRows.frames[verse] {
                 let span = verseSpans[verse] ?? frame.height
-                command = .offset(max(0, PresenterFollowSpan.offset(start: frame.minY, span: span, fraction: fraction) - 40))
-            } else if let first = frames.keys.min(), verse < first {
-                command = .top
-            } else { command = nil }
-        case nil:
+                return .offset(max(0, PresenterFollowSpan.offset(start: frame.minY, span: span, fraction: fraction) - Self.readingLine))
+            }
+            if let first = measuredRows.frames.keys.min(), verse < first { return .top }
+            return nil
+        }
+    }
+
+    private func apply(_ follow: PresenterScriptureFollow?, interpolate: Bool) {
+        guard let follow else {
             lastCommand = nil
             motion.cancel()
             return
         }
         // Geometry observations must not restart motion at the same target.
-        guard let command, command != lastCommand else { return }
+        guard let command = scrollCommand(for: follow.position), command != lastCommand else { return }
         lastCommand = command
         if interpolate && !reduceMotion, motion.follow(command) { return }
         motion.cancel()
         guard !motion.isUserScrolling else { return }
+        move(command)
+    }
+
+    private func move(_ command: PresenterScrollCommand) {
         switch command {
         case .top: position.scrollTo(edge: .top)
         case .bottom: position.scrollTo(edge: .bottom)
         case .offset(let y): position.scrollTo(y: y)
         }
     }
+
 }
 
 private enum PresenterScrollCommand: Equatable {
@@ -636,21 +790,25 @@ private enum PresenterScrollCommand: Equatable {
 /// host and its normal input handling.
 private struct PresenterScrollProbe: NSViewRepresentable {
     let motion: PresenterScrollMotion
+    let onUserScroll: () -> Void
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         motion.probe = view
+        motion.onUserScroll = onUserScroll
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
         motion.probe = nsView
+        motion.onUserScroll = onUserScroll
     }
 }
 
 @MainActor
 private final class PresenterScrollMotion: NSObject {
     weak var probe: NSView?
+    var onUserScroll: (() -> Void)?
     private weak var scrollView: NSScrollView?
     private var displayLink: CADisplayLink?
     private var from: CGFloat = 0
@@ -786,11 +944,13 @@ private final class PresenterScrollMotion: NSObject {
     @objc private func beginUserScroll(_ notification: Notification) {
         isUserScrolling = true
         cancel()
+        onUserScroll?()
     }
 
     @objc private func userDidScroll(_ notification: Notification) {
         // Discrete mouse-wheel events can arrive without a start/end pair.
         cancel()
+        onUserScroll?()
     }
 
     @objc private func endUserScroll(_ notification: Notification) {

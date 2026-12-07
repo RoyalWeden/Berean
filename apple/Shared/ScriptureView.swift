@@ -582,6 +582,35 @@ struct ChapterExportActions: View {
     }
 }
 
+#if os(macOS)
+/// Audience scroll samples update the native overlay without rerendering the chapter's verse input.
+private struct ScripturePresenterCoverageReader: View {
+    @Environment(AppModel.self) private var app
+    let reader: ChapterTextView
+    let tabId: String
+    let edition: ChapterEdition
+
+    var body: some View {
+        var nativeReader = reader
+        if let coverage {
+            nativeReader.presenterRange = coverage.range
+            nativeReader.presenterPaused = coverage.paused
+        }
+        return nativeReader
+    }
+
+    private var coverage: AppModel.PresenterCoverage? {
+        guard app.presenterOpen, let coverage = app.presenterCoverage,
+              coverage.tabId == tabId, coverage.edition == edition,
+              coverage.columnID == nil, coverage.columnIdentity == nil,
+              let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible else { return nil }
+        let current = BibleState(tab.state)
+        guard !current.compareMode, ChapterEdition(current) == edition else { return nil }
+        return coverage
+    }
+}
+#endif
+
 /// A Scripture tab: chapter text with KJV italics and red letter, the word replacer's restorations (Yehovah,
 /// Yeshua, …) on by default as in the existing app, optional Strong's numbers that open the lexicon, and a
 /// selectable verse that drives the study inspector.
@@ -2968,17 +2997,10 @@ extension ScriptureView {
     }
 
     /// The continuous TextKit reader (cross-verse selection, clickable verse numbers / Strong's / tags).
-    private func presenterCoverage(_ st: BibleState) -> AppModel.PresenterCoverage? {
-        guard app.presenterOpen, let coverage = app.presenterCoverage,
-              coverage.tabId == tabId, coverage.edition == ChapterEdition(st),
-              coverage.columnID == nil, !st.compareMode else { return nil }
-        return coverage
-    }
-
     func macReader(_ st: BibleState, actionClearance: CGFloat, titleBarClearance: CGFloat) -> some View {
         let rv = readerVerses(st)
         let header = ChapterMap.readerNumberingSummary(st.bookId, st.chapter, textId: st.translation).map { [$0] } ?? []
-        return ChapterTextView(
+        let reader = ChapterTextView(
             passageId: "\(st.translation)|\(st.bookId)|\(st.chapter)",
             header: header,
             headerDetail: ChapterMap.readerNumberingNote(st.bookId, st.chapter, textId: st.translation),
@@ -2986,8 +3008,6 @@ extension ScriptureView {
             chapterStudy: chapterStudy,
             style: readerStyle(st),
             selectedVerses: selection,
-            presenterRange: presenterCoverage(st)?.range,
-            presenterPaused: presenterCoverage(st)?.paused == true,
             selectionFocus: selectedVerse, scrollTarget: scrollTarget,
             actionClearance: actionClearance,
             animateOutline: !reduceMotion && scenePhase == .active,
@@ -3046,6 +3066,7 @@ extension ScriptureView {
             onBookSearch: { app.openBookSearch($0, bookId: st.bookId, textId: st.translation, returningTo: tabId) },
             bookName: Reference.bookName(st.bookId),
             onLexiconSearch: { app.openLexiconSearch($0, newTab: true) })
+        return ScripturePresenterCoverageReader(reader: reader, tabId: tabId, edition: ChapterEdition(st))
             .task(id: strongsIDs(in: rv, enabled: st.showStrongs)) {
                 let ids = strongsIDs(in: rv, enabled: st.showStrongs)
                 var next: [String: String] = [:]
