@@ -606,6 +606,9 @@ struct TabCardsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
+    @State private var actionDockHeight: CGFloat = 0
+    private var dockMetrics = IOSBrowserSearchDockMetrics()
     @State private var showTabCleanup = false
     @State private var isSelecting = false
     @State private var selectedTabIDs: Set<String> = []
@@ -623,6 +626,14 @@ struct TabCardsSheet: View {
     private var isFiltering: Bool { spaceFilter != nil || typeFilter != nil || repeatedTitlesOnly }
     private var hasQuery: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canReorder: Bool { !isSelecting && tabSort != "recent" && !isFiltering && !hasQuery }
+    private var undoArchiveGroup: ArchivedGroup? {
+        guard let undoArchiveID else { return nil }
+        return app.archivedGroups.first { $0.id == undoArchiveID }
+    }
+    private var showsTabSearch: Bool { !isSelecting && movedTabsNotice == nil && undoArchiveGroup == nil }
+    private var bottomClearance: CGFloat {
+        showsTabSearch ? dockMetrics.clearance : max(dockMetrics.clearance, actionDockHeight + 12)
+    }
 
     private func typeTitle(_ type: TabType) -> String {
         type == .bible ? "Scripture" : type.rawValue.capitalized
@@ -672,14 +683,11 @@ struct TabCardsSheet: View {
         }
         return NavigationStack {
             List {
-                VStack(alignment: .leading, spacing: 4) {
-                    TabSearchField(prompt: "Search tabs", query: $query)
-                    if isFiltering {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { activeFilters }
-                                .fixedSize(horizontal: true, vertical: false)
-                            VStack(alignment: .leading, spacing: 4) { activeFilters }
-                        }
+                if isFiltering {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { activeFilters }
+                            .fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 4) { activeFilters }
                     }
                 }
                 if isSelecting && !eligible.isEmpty {
@@ -730,16 +738,12 @@ struct TabCardsSheet: View {
                                         onOpen: { dismiss() })
                 }
             }
+            .contentMargins(.bottom, bottomClearance, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: eligible) { _, eligible in selectedTabIDs.formIntersection(eligible) }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if isSelecting {
-                    batchArchiveBar
-                } else if let movedTabsNotice {
-                    moveReceipt(movedTabsNotice)
-                } else if let undoArchiveID, let group = app.archivedGroups.first(where: { $0.id == undoArchiveID }) {
-                    archiveReceipt(group)
-                }
+            .overlay(alignment: .bottom) { bottomDock }
+            .onChange(of: showsTabSearch) { _, shown in
+                if !shown { searchFocused = false }
             }
             .sheet(isPresented: $showTabCleanup) { TabCleanupView() }
             .navigationTitle("Tabs")
@@ -751,8 +755,11 @@ struct TabCardsSheet: View {
                     } else {
                         HStack {
                             if layout == "list" && canReorder { EditButton() }
-                            Button("Select") { isSelecting = true }
-                                .disabled(eligible.isEmpty)
+                            Button("Select") {
+                                searchFocused = false
+                                isSelecting = true
+                            }
+                            .disabled(eligible.isEmpty)
                         }
                     }
                 }
@@ -761,45 +768,109 @@ struct TabCardsSheet: View {
                         withAnimation(.snappy) { layout = layout == "grid" ? "list" : "grid" }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Menu(spaceFilter.map { "Space: \($0.title)" } ?? "Space", systemImage: "square.stack") {
-                            Picker("Tab Space", selection: $spaceFilter) {
-                                Text("All Spaces").tag(nil as SpaceId?)
-                                ForEach(SpaceId.allCases) { space in
-                                    Text(space.title).tag(Optional(space))
-                                }
-                            }
-                            .pickerStyle(.inline)
-                        }
-                        Menu(typeFilter.map { "Type: \(typeTitle($0))" } ?? "Tab Type", systemImage: "square.grid.2x2") {
-                            Picker("Tab Type", selection: $typeFilter) {
-                                Text("All Types").tag(nil as TabType?)
-                                ForEach(TabType.allCases, id: \.self) { type in
-                                    Text(typeTitle(type)).tag(Optional(type))
-                                }
-                            }
-                            .pickerStyle(.inline)
-                        }
-                        Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                            Picker("Sort", selection: $tabSort) {
-                                Text("Custom Order").tag("custom")
-                                Text("Recently Used").tag("recent")
-                            }
-                            .pickerStyle(.inline)
-                        }
-                        Toggle("Repeated Titles", isOn: $repeatedTitlesOnly)
-                        if isFiltering {
-                            Button("Clear Filters", systemImage: "xmark", action: clearTabFilters)
-                        }
-                    } label: {
-                        Label("Filter Tabs", systemImage: isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
-                    }
-                    .accessibilityValue([spaceFilter?.title, typeFilter.map(typeTitle), repeatedTitlesOnly ? "Repeated Titles" : nil].compactMap { $0 }.joined(separator: ", "))
-                }
                 ToolbarItem(placement: .topBarTrailing) { if !isSelecting { Button("Done") { dismiss() } } }
             }
         }
+    }
+
+    private var bottomDock: some View {
+        Group {
+            if isSelecting {
+                batchArchiveBar
+            } else if let movedTabsNotice {
+                moveReceipt(movedTabsNotice)
+            } else if let undoArchiveGroup {
+                archiveReceipt(undoArchiveGroup)
+            } else {
+                floatingTabSearch
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            if !showsTabSearch { actionDockHeight = height }
+        }
+    }
+
+    private var floatingTabSearch: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Search tabs", text: $query)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .focused($searchFocused)
+                    .submitLabel(.search)
+                    .onSubmit { searchFocused = false }
+                if !query.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                        .buttonStyle(.interactivePlain)
+                }
+                tabFilterMenu
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .frame(minHeight: dockMetrics.controlHeight)
+            .glassEffectCompat(interactive: true)
+
+            if searchFocused {
+                Button("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down") { searchFocused = false }
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .buttonStyle(.interactivePlain)
+                    .glassEffectCompat(interactive: true)
+            }
+        }
+        .padding(.horizontal, dockMetrics.horizontalPadding)
+        .padding(.bottom, dockMetrics.bottomGap)
+    }
+
+    private var tabFilterMenu: some View {
+        Menu {
+            Menu(spaceFilter.map { "Space: \($0.title)" } ?? "Space", systemImage: "square.stack") {
+                Picker("Tab Space", selection: $spaceFilter) {
+                    Text("All Spaces").tag(nil as SpaceId?)
+                    ForEach(SpaceId.allCases) { space in
+                        Text(space.title).tag(Optional(space))
+                    }
+                }
+                .pickerStyle(.inline)
+            }
+            Menu(typeFilter.map { "Type: \(typeTitle($0))" } ?? "Tab Type", systemImage: "square.grid.2x2") {
+                Picker("Tab Type", selection: $typeFilter) {
+                    Text("All Types").tag(nil as TabType?)
+                    ForEach(TabType.allCases, id: \.self) { type in
+                        Text(typeTitle(type)).tag(Optional(type))
+                    }
+                }
+                .pickerStyle(.inline)
+            }
+            Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                Picker("Sort", selection: $tabSort) {
+                    Text("Custom Order").tag("custom")
+                    Text("Recently Used").tag("recent")
+                }
+                .pickerStyle(.inline)
+            }
+            Toggle("Repeated Titles", isOn: $repeatedTitlesOnly)
+            if isFiltering {
+                Button("Clear Filters", systemImage: "xmark", action: clearTabFilters)
+            }
+        } label: {
+            Label("Filter Tabs", systemImage: isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.interactivePlain)
+        .menuIndicator(.hidden)
+        .accessibilityValue([spaceFilter?.title, typeFilter.map(typeTitle), repeatedTitlesOnly ? "Repeated Titles" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
     }
 
     private var batchArchiveBar: some View {
