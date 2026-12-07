@@ -63,3 +63,32 @@ CleanupviaCloseGenesis20 restored9originaltabs/Alias, thenHome verifiedscreensho
 GitHubf047PR24head confirmed OPENdraft/base native/m6-navigation. CI workflow accepts pull_request and main pushes; repeatedrunlist shows onlypreviousd4SUCCESS andecCANCELLED, newheadcheckruns containsGitGuardianneutral only. No created/live newCIhandle to watch; don't restartoldrun or alterPRreviewstate to manufacture green. Subsequentdocscommit must inspectlivechecks again.
 
 Hosted reconciliation: after the earlier no-run responses, f047 run47903435448 is now confirmedIN_PROGRESS. This is the exact source/docs checkpoint containing tested app74. Subsequent documentation heads need separate exact checks; do not call in-progress acceptance or rerun an old head.
+
+**Active phone gesture diagnosis:**63d4bbbf adds bounded aggregate recognizer counters/geometry only in DEBUG+Dev+Simulator with explicit --qa-navigation-gestures. No reading/note content or per-frame writes; device/Mac disabled. All3build in progress, latest qualified ready remains74. Reproduce delivered horizontal-fails/vertical-works with this trace before guessing the cause. No helper replacement/reset after earlier usage-limit failures.
+
+Gesture runtime diagnosis:63trace proves ShouldBegin velocity(0,0) rejected a delivered horizontal pan.41 uses travel-first direction; all3builds PASS, but actual retry stillcancels: tracebegintranslation-112.67, releasedtranslation0, statesbegan/ended/nochanged.320bca1d now preserves raw touch down/move/end window locations in a UIPan subclass shared by chapter/history; all3build in progress. Pure direction/threshold checks PASS; initial test harness .nan overload ambiguity corrected toCGFloat.nan. Installed41/D50currentlyownedGenesis20 extra c3867de6-d23e-4eb6-9bf7-8b4f676e43a9; baseline9tabs3notes captured beforetrace install. Do not call41UIaccepted. Nextinstall320 onD50, repeat identicalpan andinspecttrace, verify reverse/shortcancel/vertical/selection/history, closeonlyownedhost, removeflagforhandover.
+
+## 320bca1d — actual acceptance and handover
+
+All three owner builds passed (runner30852, terminal exit0). Deep signatures, Dev identities, no cloud/group entitlements and the unchanged signing configuration passed. Signatures and binary hashes were rechecked after UI testing. The primary ready receipt now points to320bca1d.
+
+The diagnostics established two separate faults. Source63 rejected a delivered pan because UIKit reported zero velocity. Source41 accepted its direction but still cancelled: travel was−112.67 points at recognition and0 at release. Source320 retains touch-down, move and end locations in window coordinates across that transition. Chapter and history pans use the same native subclass. Pure direction and commitment checks passed, including slow/zero-velocity input, reverse travel, vertical rejection, invalid input and threshold/retraction cases. The harness's initial ambiguous `.nan` literal was corrected to `CGFloat.nan`.
+
+Actual D50 checks on320:
+
+| Interaction | Observed result |
+| --- | --- |
+| Interior left swipe, Genesis20 | Opened Genesis21 |
+| Interior right swipe | Returned to Genesis20 |
+| Short left swipe | Stayed in Genesis20 |
+| Left-edge Back | Restored Genesis21 in the same tab |
+| Right-edge Forward | Restored Genesis20 in the same tab |
+| Verse-body tap | Selected20:1 and showed actions |
+| Full chapter swipe while selected | Kept chapter and selection |
+| Clear, then vertical drag | Cleared selection; scrolled to verses12–18 without navigation |
+
+The aggregate evidence `gesture-accepted-320bca1d.json` records two chapter commits, one cancelled release, two history commits, and edge/vertical/selection rejections. Physical screenshot coordinates used: interior1480,850→1120,850 and reverse; short1480→1390; Back1058,900→1380,900; Forward1620,900→1270,900; bodytap1350,410; vertical1350,1200→1350,600. The UI tool did not test a held gesture with retraction or capture the cue midgesture, so those visual cases remain open alongside pinch, RTL, VoiceOver, normal/default text size, physical momentum/FPS and Compare.
+
+The owned test tab `c3867de6-d23e-4eb6-9bf7-8b4f676e43a9` was closed through the app. Alias was restored, then the app was relaunched without `--qa-navigation-gestures` and returned to Home(page2), portrait, CaptureKeyboardOFF. `gesture-final-data-320bca1d.json` proves all nine original active tab rows and all three full note rows unchanged; quick_check is OK. Standard text-size restoration remains open (0% versus the original50% midpoint). Current D50 data container: `D9238762-F2B2-497D-AEE0-1F80AABDB826`; rediscover it after every install. The retained temporary counter file is historical evidence, not evidence that tracing is still enabled. No physical device, owner Mac or E666 interaction this pass.
+
+The shared package remains unchanged from its historical507tests/123suites. New app/pure-harness checks are the scoped evidence above. Prior75/run47904654839 was confirmed IN_PROGRESS; f047/run47903435448 was later CANCELLED when superseded. No restart/reset. The new source/docs need publication and their own hosted checks. CC35's basic normal-reader gesture cases are delivered; CC36 visit leases/verified neighbors/async step epochs and CC34 Compare continuous Presenter follow remain open. Every successor must maintain paired HANDOFF/CURRENT notes and verified owner builds. The broad migration goal remains ACTIVE; PDF work remains deferred.
