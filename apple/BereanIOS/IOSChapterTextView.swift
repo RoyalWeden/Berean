@@ -57,6 +57,8 @@ struct IOSChapterTextView: UIViewRepresentable {
     var animateOutline = true
     var scrollRevision: UUID?
     var positionEpoch: UInt64 = 0
+    var navigationVisit: NavigationGestureVisit?
+    var isNavigationVisitCurrent: (NavigationGestureVisit) -> Bool = { _ in true }
     let positionReader: ScripturePositionReader
     var restorePosition: () -> ScriptureReadingPosition? = { nil }
     var historyRestore: ScriptureHistoryRestore?
@@ -199,7 +201,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         let newHistory = historyRestore.map { $0.revision != coordinator.inboundHistory } ?? false
         let newTarget = incomingTarget.map { $0 != coordinator.inboundTarget } ?? false
         let newArrival = !samePassage || coordinator.inboundEpoch != positionEpoch || newHistory || newTarget
-        if newArrival || !selectedVerses.isEmpty {
+        if newArrival || previous.navigationVisit != navigationVisit || !selectedVerses.isEmpty {
             coordinator.cancelChapterSwipe(deferFeedback: true)
         }
         if newArrival {
@@ -840,8 +842,10 @@ struct IOSChapterTextView: UIViewRepresentable {
             var didArm = false
         }
         private var chapterSwipe: ChapterSwipe?
+        private var chapterSwipeLease = NavigationGestureLease<NavigationGestureVisit>()
 
         fileprivate func cancelChapterSwipe(deferFeedback: Bool = false) {
+            chapterSwipeLease.cancel()
             guard chapterSwipe != nil else { return }
             chapterSwipe = nil
             if deferFeedback {
@@ -1521,6 +1525,8 @@ struct IOSChapterTextView: UIViewRepresentable {
                 // Reserve the outer 24 points for the root's history swipe.
                 let x = point.x - view.bounds.minX
                 let accepts = x > 24 && x < view.bounds.width - 24
+                if accepts, let visit = parent.navigationVisit { chapterSwipeLease.begin(visit) }
+                else { chapterSwipeLease.cancel() }
                 IOSNavigationGestureDiagnostics.mark(accepts ? "chapter-receive-interior" : "chapter-reject-edge")
                 IOSNavigationGestureDiagnostics.measure("chapter-touch-x", x)
                 IOSNavigationGestureDiagnostics.measure("chapter-view-width", view.bounds.width)
@@ -1560,7 +1566,7 @@ struct IOSChapterTextView: UIViewRepresentable {
                 let x = gesture.location(in: view).x - view.bounds.minX
                 return x > 24 && x < view.bounds.width - 24
             }
-            guard let swipe = gesture as? UIPanGestureRecognizer else { return false }
+            guard let swipe = gesture as? UIPanGestureRecognizer, ownsChapterSwipe() else { return false }
             let velocity = swipe.velocity(in: view)
             let translation = NavigationPanGestureRecognizer.travel(of: swipe)
             let direction = HorizontalNavigationIntent.initialDirection(translation: translation, velocity: velocity)
@@ -1601,6 +1607,15 @@ struct IOSChapterTextView: UIViewRepresentable {
             }
         }
 
+        private func ownsChapterSwipe() -> Bool {
+            guard let visit = parent.navigationVisit,
+                  chapterSwipeLease.validate(visit), parent.isNavigationVisitCurrent(visit) else {
+                chapterSwipeLease.cancel()
+                return false
+            }
+            return true
+        }
+
         private func permitsChapterSwipe(in view: UITextView) -> Bool {
             parent.selectedVerses.isEmpty && view.selectedRange.length == 0 && pinchStartSize == nil
         }
@@ -1613,6 +1628,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         @objc func swipe(_ gesture: UIPanGestureRecognizer) {
             IOSNavigationGestureDiagnostics.mark("chapter-state-\(gesture.state.rawValue)")
             guard let view = gesture.view as? UITextView else { return }
+            guard ownsChapterSwipe() else { cancelChapterSwipe(); return }
             switch gesture.state {
             case .began:
                 guard let direction = HorizontalNavigationIntent.initialDirection(

@@ -6,7 +6,7 @@ private final class ChapterPullScrollView: NSScrollView {
     var reader: ChapterTextView.Coordinator?
     private var travel = ChapterPullTravel()
     private var ignoresPullMomentum = false
-    private var presenterGesturePassage: String?
+    private var presenterGestureVisit: NavigationGestureVisit?
     private var pull: ChapterPullCue?
     private var pullIntent = ChapterPullIntent(armDistance: 112, disarmDistance: 92)
     private var keyboardMonitor: Any?
@@ -281,32 +281,41 @@ private final class ChapterPullScrollView: NSScrollView {
         cancelViewportAction()
         // Retain the source passage for the entire physical gesture/momentum.
         // A tab/chapter replacement must not inherit its remaining packets.
-        if event.phase.contains(.began) { presenterGesturePassage = nil }
-        if let origin = presenterGesturePassage, origin != reader?.parent?.passageId {
+        if event.phase.contains(.began) || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
+            presenterGestureVisit = nil
+        }
+        if let origin = presenterGestureVisit, origin != reader?.parent?.presenterScrollVisit {
             if event.momentumPhase.contains(.ended) || event.phase.contains(.cancelled) {
-                presenterGesturePassage = nil
+                presenterGestureVisit = nil
             }
             return
         }
         let vertical = abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX)
-        if vertical || presenterGesturePassage != nil {
+        if vertical || presenterGestureVisit != nil {
             let input = PresenterRelativeScroll(delta: -event.scrollingDeltaY,
                 unit: event.hasPreciseScrollingDeltas ? .points : .lines)
             if relayPresenter(input) {
                 if !event.phase.isEmpty || !event.momentumPhase.isEmpty {
-                    presenterGesturePassage = reader?.parent?.passageId
+                    presenterGestureVisit = reader?.parent?.presenterScrollVisit
                 }
                 pullIntent.cancel()
                 travel.reset()
                 ignoresPullMomentum = false
                 publish(nil)
                 if event.momentumPhase.contains(.ended) || event.phase.contains(.cancelled) {
-                    presenterGesturePassage = nil
+                    presenterGestureVisit = nil
                 }
                 return
             }
         }
-        presenterGesturePassage = nil
+        if presenterGestureVisit != nil {
+            // A receiver can disappear/pause before its native parent updates.
+            // Consume that old gesture rather than scrolling the new page.
+            if event.momentumPhase.contains(.ended) || event.phase.contains(.cancelled) {
+                presenterGestureVisit = nil
+            }
+            return
+        }
         if ignoresPullMomentum, !event.momentumPhase.isEmpty {
             if event.momentumPhase.contains(.ended) { ignoresPullMomentum = false }
             return
@@ -393,6 +402,7 @@ struct ChapterTextView: NSViewRepresentable {
     var finishHistoryRestore: (ScriptureHistoryRestore, ScriptureReadingPosition?) -> Void = { _, _ in }
     var savePosition: (ScriptureReadingPosition) -> Void = { _ in }
     var onPresenterViewport: ((AppModel.PresenterAnchor.Position) -> Void)?
+    var presenterScrollVisit: NavigationGestureVisit?
     var onPresenterScroll: ((PresenterRelativeScroll) -> Bool)?
     var selectedVerseCopyText: (Bool) -> String?
     var rangeCopyText: (Set<Int>, Bool) -> String?

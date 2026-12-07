@@ -123,9 +123,19 @@ final class AppModel {
         set { workspaceStore.sessions = newValue }
         _modify { yield &workspaceStore.sessions }
     }
-    var currentSessionId = ""
+    /// Process-only visit generation for input leases. Passive viewport saves
+    /// never advance it; no schema, sync payload or history format is changed.
+    private(set) var navigationGestureGeneration: UInt64 = 0
+    private func advanceNavigationGestureGeneration() { navigationGestureGeneration &+= 1 }
+
+    var currentSessionId = "" {
+        didSet { if oldValue != currentSessionId { advanceNavigationGestureGeneration() } }
+    }
     var activeSpace: SpaceId = .scripture {
-        didSet { rememberWorkspaceSpace() }
+        didSet {
+            if oldValue != activeSpace { advanceNavigationGestureGeneration() }
+            rememberWorkspaceSpace()
+        }
     }
     private var workspaceSpaces = UserLibrary.defaults.dictionary(forKey: "nativeWorkspaceSpaces") as? [String: String] ?? [:]
 
@@ -829,7 +839,7 @@ final class AppModel {
     var printSettingsRevision = 0
     var customThemesRevision = 0
     /// Original "Clear all tab nav history".
-    func clearAllTabNavigation() { navigationHistory.removeAll() }
+    func clearAllTabNavigation() { advanceNavigationGestureGeneration(); navigationHistory.removeAll() }
     var tabNavEntryCount: Int { navigationHistory.count }
 
     @discardableResult
@@ -971,6 +981,7 @@ final class AppModel {
     }
 
     private func invalidatePdfDocument(for tabID: String) {
+        if activeTab?.id == tabID { advanceNavigationGestureGeneration() }
         pendingPdfPages.removeValue(forKey: tabID)
         pdfDocumentEpochs[tabID] = UUID()
     }
@@ -1131,6 +1142,7 @@ final class AppModel {
     }
 
     func select(_ tabId: String, in space: SpaceId, rememberPrevious: Bool = true) {
+        if activeTab?.id != tabId || activeSpace != space { advanceNavigationGestureGeneration() }
         if rememberPrevious, activeTab?.id != tabId { rememberActiveTab() }
         if let restore = scriptureHistoryRestore, restore.tabID != tabId { scriptureHistoryRestore = nil }
         sessions[sessionIndex].activeTabId[space] = tabId
@@ -1210,6 +1222,7 @@ final class AppModel {
         let ordered = orderedTabs
         let recent = workspaceRecentTabIDs[currentSessionId, default: []] + recentTabIDs
         let returnID = TabCloseDestination.resolve(closing: tabId, ordered: ordered.map(\.id), recent: recent)
+        if wasActive { advanceNavigationGestureGeneration() }
         navigationHistory.remove(tabId)
         defer {
             if wasActive, let id = returnID, let previous = findTab(id) { select(id, in: previous.spaceId, rememberPrevious: false) }
@@ -1293,6 +1306,7 @@ final class AppModel {
             return order.dropFirst(index + 1).first { !movedIDs.contains($0.id) }
                 ?? order.prefix(index).last { !movedIDs.contains($0.id) }
         }
+        if let active = activeTab, movedIDs.contains(active.id) { advanceNavigationGestureGeneration() }
         var updated = sessions
         updated[sourceIndex] = source
         updated[targetIndex] = destination
@@ -1335,6 +1349,10 @@ final class AppModel {
                 }
             }
             let after = sessions[sessionIndex].tabs[sp]![idx]
+            if activeTab?.id == tabId,
+               before.type != after.type || Self.navigationGestureLocation(before) != Self.navigationGestureLocation(after) {
+                advanceNavigationGestureGeneration()
+            }
             let locationChanged = (recordHistory || studyVerseFocus[tabId] != nil)
                 && Self.location(before) != Self.location(after)
             if locationChanged, studyVerseFocus[tabId] != nil {
@@ -1485,6 +1503,7 @@ final class AppModel {
         if current.tabType == .youtube || type == .youtube { invalidateYouTubePage(for: current.id) }
         if scriptureHistoryRestore?.tabID == current.id { scriptureHistoryRestore = nil }
         if compareHistoryRestore?.tabID == current.id { compareHistoryRestore = nil }
+        advanceNavigationGestureGeneration()
         navigationHistory.record(previous, in: current.id, limit: tabNavMaxStack)
         noteListReturnTabs.removeValue(forKey: current.id)
         notesBrowseOptions.removeValue(forKey: current.id)
@@ -2101,6 +2120,25 @@ final class AppModel {
         return base + "|compare|" + columns.joined(separator: ",")
     }
 
+    private static func navigationGestureLocation(_ tab: BereanWorkspace.Tab) -> String {
+        // Keep existing history identity semantics unchanged. Input leases also
+        // distinguish document destinations that history's generic keys omit.
+        var location = Self.location(tab)
+        switch tab.tabType {
+        case .pdf: location += "|pdf:" + (Self.pdfDocumentID(in: tab) ?? "-")
+        case .youtube: location += "|url:" + (tab.state["url"]?.stringValue?.string ?? "-")
+        case .bible: location += "|endChapter:" + (tab.state["endChapter"].map { JSON.stringify($0).string } ?? "-")
+        default: break
+        }
+        return location
+    }
+
+    var navigationGestureVisit: NavigationGestureVisit {
+        NavigationGestureVisit(workspaceID: currentSessionId, tabID: activeTab?.id,
+            kind: activeTab?.type ?? "", location: activeTab.map(Self.navigationGestureLocation) ?? "",
+            generation: navigationGestureGeneration)
+    }
+
     var canGoBack: Bool { activeTab.map { navigationHistory.canGoBack(in: $0.id) } ?? false }
     var canGoForward: Bool { activeTab.map { navigationHistory.canGoForward(in: $0.id) } ?? false }
 
@@ -2110,6 +2148,7 @@ final class AppModel {
     private func traverseHistory(forward: Bool) {
         guard let current = activeTab,
               let location = navigationHistory.traverse(in: current.id, current: historyLocation(current), forward: forward) else { return }
+        advanceNavigationGestureGeneration()
         restoreLocation(location, for: current.id)
     }
 
@@ -2509,6 +2548,7 @@ final class AppModel {
     /// Query/filter options live outside tab JSON, but still belong to in-tab history.
     private func recordAuxiliaryLocationChange(from previous: TabHistoryLocation) {
         guard let tab = activeTab, tab.id == previous.tab.id, previous != historyLocation(tab) else { return }
+        advanceNavigationGestureGeneration()
         navigationHistory.record(previous, in: tab.id, limit: tabNavMaxStack)
     }
 
@@ -2904,6 +2944,7 @@ final class AppModel {
     }
 
     private func advanceScripturePositionEpoch(for tabID: String, edition: ChapterEdition) {
+        if activeTab?.id == tabID { advanceNavigationGestureGeneration() }
         scripturePositionEpochs[tabID, default: [:]][edition, default: 0] &+= 1
     }
 

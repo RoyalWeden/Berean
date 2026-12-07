@@ -1709,10 +1709,12 @@ struct ScriptureView: View {
         let edition = ChapterEdition(st)
         let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: edition)
         let workspaceID = app.currentSessionId
+        let navigationVisit = app.navigationGestureVisit
         let ownsSwipe = {
             app.currentSessionId == workspaceID && app.activeTab?.id == tabId && app.activeTab?.tabType == .bible
                 && !state.compareMode && ChapterEdition(state) == edition
                 && app.scripturePositionEpoch(for: tabId, edition: edition) == positionEpoch
+                && app.navigationGestureVisit == navigationVisit
         }
         var style = readerStyle(st)
         let baseSize = pinchFontSize ?? style.fontSize
@@ -1733,6 +1735,8 @@ struct ScriptureView: View {
             animateOutline: !reduceMotion && scenePhase == .active,
             scrollRevision: scrollRevision,
             positionEpoch: positionEpoch,
+            navigationVisit: navigationVisit,
+            isNavigationVisitCurrent: { $0 == app.navigationGestureVisit },
             positionReader: positionReader,
             restorePosition: { restoreReaderPosition(st) },
             historyRestore: historyRestore(for: st),
@@ -1773,7 +1777,9 @@ struct ScriptureView: View {
             },
             onHighlight: { piece, color in highlightRange(piece.verse, piece.start, piece.end, color, st, rv) },
             onStep: { step($0) },
-            canSwipeChapter: { ownsSwipe() && canStep($0, from: st) },
+            canSwipeChapter: {
+                ownsSwipe() && chapterNeighbors?.source == edition && chapterNeighbors?.destination($0) != nil
+            },
             onChapterSwipe: { cue in
                 guard ownsSwipe() || cue == nil else { return }
                 chapterSwipe = cue
@@ -2186,8 +2192,11 @@ struct ScriptureView: View {
         guard let source = app.findTab(tabId), app.activeTab?.id == tabId else { return }
         let reader = BibleState(source.state)
         guard canStep(delta, from: reader) else { return }
+        let sourceEdition = ChapterEdition(reader)
+        let workspaceID = app.currentSessionId
+        let generation = app.navigationGestureGeneration
+        let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: sourceEdition)
         chapterStepTask = Task {
-            let sourceEdition = ChapterEdition(reader)
             let neighbors: AdjacentChapters
             if let chapterNeighbors, chapterNeighbors.source == sourceEdition {
                 neighbors = chapterNeighbors
@@ -2197,14 +2206,17 @@ struct ScriptureView: View {
             guard let target = neighbors.destination(delta) else { return }
             // Keep the outgoing passage visible until the replacement is ready.
             if !reader.compareMode { _ = await app.readerChapter(target) }
-            guard !Task.isCancelled, let current = app.activeTab, current.id == source.id else { return }
+            guard !Task.isCancelled, app.currentSessionId == workspaceID,
+                  app.navigationGestureGeneration == generation,
+                  reader.compareMode || app.scripturePositionEpoch(for: tabId, edition: sourceEdition) == positionEpoch,
+                  let current = app.activeTab, current.id == source.id else { return }
             let destination = BibleState(current.state)
             guard ChapterEdition(destination) == ChapterEdition(reader),
                   destination.compareMode == reader.compareMode,
                   destination.verse == reader.verse, destination.endVerse == reader.endVerse,
                   current.state["nativeSelectedVerses"] == source.state["nativeSelectedVerses"] else { return }
             if !reader.compareMode, let position = positionReader.capture(nil) {
-                app.saveScripturePosition(tabId: tabId, edition: sourceEdition, position: position)
+                app.saveScripturePosition(tabId: tabId, edition: sourceEdition, position: position, expectedEpoch: positionEpoch)
             }
             let atEnd = fromPull && delta < 0
             chapterStepArrival = reader.compareMode ? ChapterStepArrival(chapter: target, atEnd: atEnd) : nil
@@ -2999,6 +3011,7 @@ extension ScriptureView {
     /// The continuous TextKit reader (cross-verse selection, clickable verse numbers / Strong's / tags).
     func macReader(_ st: BibleState, actionClearance: CGFloat, titleBarClearance: CGFloat) -> some View {
         let rv = readerVerses(st)
+        let presenterScrollVisit = app.navigationGestureVisit
         let header = ChapterMap.readerNumberingSummary(st.bookId, st.chapter, textId: st.translation).map { [$0] } ?? []
         let reader = ChapterTextView(
             passageId: "\(st.translation)|\(st.bookId)|\(st.chapter)",
@@ -3033,8 +3046,10 @@ extension ScriptureView {
                 let next = AppModel.PresenterAnchor(tabId: tabId, edition: edition, position: position)
                 if app.presenterAnchor != next { app.presenterAnchor = next }
             } : nil,
+            presenterScrollVisit: presenterScrollVisit,
             onPresenterScroll: { input in
-                app.scrollPresenter(from: tabId, edition: ChapterEdition(st), input: input)
+                guard app.navigationGestureVisit == presenterScrollVisit else { return false }
+                return app.scrollPresenter(from: tabId, edition: ChapterEdition(st), input: input)
             },
             selectedVerseCopyText: { plain in selectionText(st, plain: plain) },
             rangeCopyText: { numbers, plain in

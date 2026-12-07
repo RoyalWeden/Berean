@@ -28,3 +28,25 @@ enum HorizontalNavigationIntent {
         progress(distance: inward, width: width) >= 1 && inward >= 1.5 * abs(vertical)
     }
 }
+
+/// A page visit is distinct from its display title, and a return to the same
+/// location after intervening navigation is still a new visit.
+struct NavigationGestureVisit: Equatable {
+    let workspaceID: String
+    let tabID: String?
+    let kind: String
+    let location: String
+    let generation: UInt64
+    static let empty = Self(workspaceID: "", tabID: nil, kind: "", location: "", generation: 0)
+}
+
+struct NavigationGestureLease<Visit: Equatable> {
+    private(set) var origin: Visit?
+    mutating func begin(_ visit: Visit) { origin = visit }
+    mutating func cancel() { origin = nil }
+    /// Once invalidated, A→B→A cannot revive the original touch.
+    @discardableResult mutating func validate(_ current: Visit) -> Bool {
+        guard let origin, origin == current else { cancel(); return false }
+        return true
+    }
+}

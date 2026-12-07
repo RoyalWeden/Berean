@@ -11,7 +11,8 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
     let backEnabled: Bool
     let forwardEnabled: Bool
     let backEdge: UIRectEdge
-    let identity: String
+    let identity: NavigationGestureVisit
+    let isCurrent: (NavigationGestureVisit) -> Bool
     let action: (Bool) -> Void
     let onProgress: (Bool, CGFloat?) -> Void
 
@@ -19,8 +20,8 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         var backEnabled = false
         var forwardEnabled = false
         var backEdge: UIRectEdge = .left
-        var identity = ""
-        var originIdentity: String?
+        var identity = NavigationGestureVisit.empty
+        var lease = NavigationGestureLease<NavigationGestureVisit>()
         var forward: Bool?
         var startsOnRight = false
         var armed = false
@@ -37,13 +38,13 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             let isBack = startsOnRight == (backEdge == .right)
             guard isBack ? backEnabled : forwardEnabled else { return false }
             forward = !isBack
-            originIdentity = identity
+            lease.begin(identity)
             armed = false
             return true
         }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer, originIdentity == identity else { return false }
+            guard let pan = recognizer as? UIPanGestureRecognizer, lease.validate(identity) else { return false }
             let velocity = pan.velocity(in: pan.view)
             let direction = HorizontalNavigationIntent.initialDirection(
                 translation: NavigationPanGestureRecognizer.travel(of: pan), velocity: velocity)
@@ -68,6 +69,10 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         context.coordinator.backEnabled = backEnabled
         context.coordinator.forwardEnabled = forwardEnabled
         context.coordinator.backEdge = backEdge
+        context.coordinator.lease.validate(identity)
+        if let forward = context.coordinator.forward, !(forward ? forwardEnabled : backEnabled) {
+            context.coordinator.lease.cancel()
+        }
         context.coordinator.identity = identity
         recognizer.isEnabled = backEnabled || forwardEnabled
     }
@@ -76,13 +81,20 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         IOSNavigationGestureDiagnostics.mark("history-state-\(recognizer.state.rawValue)")
         let owner = context.coordinator
         guard let forward = owner.forward else { return }
+        guard let origin = owner.lease.origin, owner.lease.validate(identity), isCurrent(origin) else {
+            owner.lease.cancel()
+            owner.forward = nil
+            owner.armed = false
+            onProgress(forward, nil)
+            return
+        }
         let enabled = forward ? forwardEnabled : backEnabled
         let translation = NavigationPanGestureRecognizer.travel(of: recognizer)
         let inward = owner.startsOnRight ? -translation.x : translation.x
         let width = recognizer.view?.bounds.width ?? 0
         switch recognizer.state {
         case .began, .changed:
-            guard enabled, owner.originIdentity == identity else { onProgress(forward, nil); return }
+            guard enabled, owner.lease.validate(identity) else { onProgress(forward, nil); return }
             let progress = abs(translation.x) >= abs(translation.y) * 1.5
                 ? HorizontalNavigationIntent.progress(distance: inward, width: width) : 0
             let armed = progress >= 1
@@ -93,9 +105,9 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             owner.armed = armed
             onProgress(forward, progress)
         case .ended:
-            let commit = enabled && owner.originIdentity == identity
+            let commit = enabled && owner.lease.validate(identity)
                 && HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: translation.y, width: width)
-            owner.originIdentity = nil
+            owner.lease.cancel()
             owner.forward = nil
             owner.armed = false
             onProgress(forward, nil)
@@ -103,7 +115,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             IOSNavigationGestureDiagnostics.flush()
             if commit { action(forward) }
         case .cancelled, .failed:
-            owner.originIdentity = nil
+            owner.lease.cancel()
             owner.forward = nil
             owner.armed = false
             onProgress(forward, nil)
@@ -127,10 +139,8 @@ struct IOSRootView: View {
     }
     @State private var historySwipe: HistorySwipePreview?
 
-    private var historyGestureIdentity: String {
-        guard let tab = app.activeTab else { return app.currentSessionId }
-        return "\(app.currentSessionId)|\(tab.id)|\(tab.type)|\(tab.navigationLabel)"
-    }
+    private var historyGestureIdentity: NavigationGestureVisit { app.navigationGestureVisit }
+
     @State private var readerArchiveUndo: ReaderArchiveUndo?
     @State private var archiveNoticeHeight: CGFloat = 0
 
@@ -190,7 +200,8 @@ struct IOSRootView: View {
                     forwardEnabled: app.canGoForward && !keyboardUp,
                     backEdge: layoutDirection == .rightToLeft ? .right : .left,
                     identity: historyGestureIdentity,
-                    action: { goFromHistoryEdge(forward: $0) },
+                    isCurrent: { $0 == app.navigationGestureVisit },
+                    action: { [visit = historyGestureIdentity] in goFromHistoryEdge(forward: $0, expectedVisit: visit) },
                     onProgress: { forward, progress in
                         historySwipe = progress.map { HistorySwipePreview(forward: forward, progress: $0) }
                     }
@@ -320,8 +331,8 @@ struct IOSRootView: View {
             && !app.gettingStartedShown && !app.askBereanShown && app.idiomDraft == nil && !app.showStudyTrail
     }
 
-    private func goFromHistoryEdge(forward: Bool) {
-        guard !keyboardUp else { return }
+    private func goFromHistoryEdge(forward: Bool, expectedVisit: NavigationGestureVisit) {
+        guard !keyboardUp, expectedVisit == app.navigationGestureVisit else { return }
         if forward {
             guard app.canGoForward else { return }
             app.goForward()
