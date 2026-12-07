@@ -36,6 +36,12 @@ func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) 
 /// so tab history and relaunch restore it. Search combines FTS with the selected folder, type and status.
 struct NotesHomeView: View {
     @Environment(AppModel.self) private var app
+    #if os(iOS)
+    @Environment(\.iosBrowserSearchDock) private var browserSearchDock
+    @FocusState private var notesSearchFocused: Bool
+    @State private var bulkDockHeight: CGFloat = 0
+    private var dockMetrics = IOSBrowserSearchDockMetrics()
+    #endif
     let tabId: String
     @State private var browseSnapshot: NotesBrowseSnapshot?
     @State private var browseLoadFailed = false
@@ -146,6 +152,52 @@ struct NotesHomeView: View {
         return tab.state["noteId"]?.stringValue == nil
     }
 
+    #if os(iOS)
+    private var notesDock: IOSBrowserSearchDockContext? {
+        guard ownsNotesHome, let dock = browserSearchDock, dock.tabID == tabId, dock.destination == .notes else { return nil }
+        return dock
+    }
+
+    private var notesDockClearance: CGFloat? {
+        guard notesDock != nil else { return nil }
+        return selecting && location != "trash"
+            ? max(dockMetrics.clearance, bulkDockHeight + 12)
+            : dockMetrics.clearance
+    }
+
+    @ViewBuilder private var floatingNotesDock: some View {
+        if let dock = notesDock {
+            if location == "trash" {
+                IOSBrowserNavigationDock(context: dock, metrics: dockMetrics)
+            } else if !selecting {
+                let query = browseBinding(\.query, fromQueryField: true)
+                IOSBrowserSearchDock(context: dock, metrics: dockMetrics, focused: notesSearchFocused,
+                    onClear: query.wrappedValue.isEmpty ? nil : { query.wrappedValue = "" },
+                    onDismissKeyboard: { notesSearchFocused = false }) {
+                    TextField(notesSearchPrompt, text: query)
+                        .textFieldStyle(.plain)
+                        .focused($notesSearchFocused)
+                        .submitLabel(.done)
+                        .onSubmit { notesSearchFocused = false }
+                        .accessibilityIdentifier("notesSearchField")
+                } trailing: {
+                    searchOptionsMenu(targetSize: 44)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func floatingBulkBar(_ visible: [Note], selectable: [Note]? = nil) -> some View {
+        if selecting, notesDock != nil {
+            bulkBar(visible, selectable: selectable)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    guard selecting, notesDock != nil else { return }
+                    bulkDockHeight = height
+                }
+        }
+    }
+    #endif
+
     private var browseOptions: BrowseOptions {
         // External searches and history replace the model value before SwiftUI delivers onChange.
         if appliedSearchSeed != app.notesSearchSeed { return app.notesBrowseOptions[tabId] ?? BrowseOptions() }
@@ -242,24 +294,35 @@ struct NotesHomeView: View {
     private var browserScaffold: some View {
         VStack(spacing: 0) {
             #if os(iOS)
-            // Search stays above the independently scrolling folder/list body.
             // A native large navigation title can reserve an empty title area in
             // this layout after returning from the editor or a different tab.
             Text(browseTitle)
                 .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
-            #endif
+            if location != "trash", notesDock == nil {
+                searchField
+                Divider()
+            }
+            #else
             if location != "trash" {
                 searchField
                 Divider()
             }
+            #endif
             if loadedNotes, browseLoadFailed {
                 browseRefreshFailure
             }
             browserContents
         }
         #if os(iOS)
+        .overlay(alignment: .bottom) { floatingNotesDock }
+        .onChange(of: location) { _, _ in
+            guard notesDock != nil else { return }
+            notesSearchFocused = false
+            selecting = false
+            selectedNotes = []
+        }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         #else
@@ -276,6 +339,7 @@ struct NotesHomeView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if location != nil, location != "trash" {
                     Button(selecting ? "Done" : "Select") {
+                        notesSearchFocused = false
                         withAnimation(.snappy) { selecting.toggle(); selectedNotes = [] }
                     }
                 }
@@ -494,62 +558,70 @@ struct NotesHomeView: View {
         }
     }
 
-    var searchField: some View {
-        let query = browseBinding(\.query, fromQueryField: true)
+    private var notesSearchPrompt: String {
+        hasFolderScope && !browseOptions.searchEverywhere ? "Search this folder" : "Search all notes"
+    }
+
+    private func searchOptionsMenu(targetSize: CGFloat = 36) -> some View {
         let seed = app.notesSearchSeed
         let folder = location
+        return Menu {
+            Section("View") { viewOptions }
+            Section("Search and Filters") {
+                if hasFolderScope {
+                    Picker("Search Scope", selection: browseBinding(\.searchEverywhere)) {
+                        Text("This Folder").tag(false)
+                        Text("All Notes").tag(true)
+                    }
+                }
+                Picker("Match", selection: browseBinding(\.searchMode)) {
+                    Text("All Words").tag(NotesWordMode.all)
+                    Text("Any Word").tag(NotesWordMode.any)
+                    Text("Exact Phrase").tag(NotesWordMode.phrase)
+                }
+                Picker("Type", selection: browseBinding(\.typeFilter)) {
+                    ForEach(NoteTypeFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                Picker("Status", selection: browseBinding(\.statusFilter)) {
+                    Text("All Statuses").tag("all")
+                    Text("No Status").tag("no-status")
+                    ForEach(Self.statuses, id: \.id) { Text($0.label).tag($0.id) }
+                }
+                if hasFilters || browseOptions.searchMode != .all || browseOptions.searchEverywhere {
+                    Button("Reset Search Options") {
+                        guard app.notesSearchSeed == seed, location == folder else { return }
+                        setBrowseOptions(BrowseOptions(query: browseOptions.query))
+                    }
+                }
+            }
+            #if os(macOS)
+            Button("Import Markdown…") { app.importMarkdownFiles() }
+            #endif
+        } label: {
+            Image(systemName: hasFilters || browseOptions.searchMode != .all || (hasFolderScope && browseOptions.searchEverywhere)
+                  ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .frame(minWidth: targetSize, minHeight: targetSize)
+        }
+        #if os(macOS)
+        .menuStyle(.borderlessButton).clickableCursor()
+        #endif
+        .menuIndicator(.hidden)
+        .accessibilityLabel("Notes Options")
+        .help("Sort, group, and filter notes")
+    }
+
+    var searchField: some View {
+        let query = browseBinding(\.query, fromQueryField: true)
         return HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(hasFolderScope && !browseOptions.searchEverywhere ? "Search this folder" : "Search all notes", text: query)
+            TextField(notesSearchPrompt, text: query)
                 .textFieldStyle(.plain)
                 .accessibilityIdentifier("notesSearchField")
             if !browseOptions.query.isEmpty {
                 Button { query.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
                     .buttonStyle(.interactivePlain).accessibilityLabel("Clear search")
             }
-            Menu {
-                Section("View") { viewOptions }
-                Section("Search and Filters") {
-                    if hasFolderScope {
-                        Picker("Search Scope", selection: browseBinding(\.searchEverywhere)) {
-                            Text("This Folder").tag(false)
-                            Text("All Notes").tag(true)
-                        }
-                    }
-                    Picker("Match", selection: browseBinding(\.searchMode)) {
-                        Text("All Words").tag(NotesWordMode.all)
-                        Text("Any Word").tag(NotesWordMode.any)
-                        Text("Exact Phrase").tag(NotesWordMode.phrase)
-                    }
-                    Picker("Type", selection: browseBinding(\.typeFilter)) {
-                        ForEach(NoteTypeFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    Picker("Status", selection: browseBinding(\.statusFilter)) {
-                        Text("All Statuses").tag("all")
-                        Text("No Status").tag("no-status")
-                        ForEach(Self.statuses, id: \.id) { Text($0.label).tag($0.id) }
-                    }
-                    if hasFilters || browseOptions.searchMode != .all || browseOptions.searchEverywhere {
-                        Button("Reset Search Options") {
-                            guard app.notesSearchSeed == seed, location == folder else { return }
-                            setBrowseOptions(BrowseOptions(query: browseOptions.query))
-                        }
-                    }
-                }
-                #if os(macOS)
-                Button("Import Markdown…") { app.importMarkdownFiles() }
-                #endif
-            } label: {
-                Image(systemName: hasFilters || browseOptions.searchMode != .all || (hasFolderScope && browseOptions.searchEverywhere)
-                      ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                    .frame(minWidth: 36, minHeight: 36)
-            }
-            #if os(macOS)
-            .menuStyle(.borderlessButton).clickableCursor()
-            #endif
-            .menuIndicator(.hidden)
-            .accessibilityLabel("Notes Options")
-            .help("Sort, group, and filter notes")
+            searchOptionsMenu()
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 9))
@@ -603,6 +675,11 @@ struct NotesHomeView: View {
                     .padding(.horizontal, 16)
                     .scrollTargetLayout()
                 }
+                #if os(iOS)
+                .contentMargins(.bottom, notesDockClearance, for: .scrollContent)
+                .scrollDismissesKeyboard(.interactively)
+                .overlay(alignment: .bottom) { floatingBulkBar(matching) }
+                #endif
                 .scrollPosition($searchScroll)
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
                     max(0, geometry.contentOffset.y + geometry.contentInsets.top)
@@ -777,9 +854,10 @@ struct NotesHomeView: View {
                 .scrollTargetLayout()
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
-                // IOSRootView reserves the dock with a safe-area inset; keep the last row clear of its edge.
-                .padding(.bottom, 32)
+                .padding(.bottom, notesDock == nil ? 32 : 0)
             }
+            .contentMargins(.bottom, notesDockClearance, for: .scrollContent)
+            .scrollDismissesKeyboard(.interactively)
             .background(Color(uiColor: .systemGroupedBackground))
             .scrollPosition(id: $visibleHomeRow, anchor: .top)
             .onScrollPhaseChange { old, new in
@@ -1036,9 +1114,18 @@ struct NotesHomeView: View {
                 .padding(.horizontal, 16)
                 .scrollTargetLayout()
             }
+            #if os(iOS)
+            .contentMargins(.bottom, notesDockClearance, for: .scrollContent)
+            .scrollDismissesKeyboard(.interactively)
+            .overlay(alignment: .bottom) { floatingBulkBar(visibleNotes, selectable: expandedNotes) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if notesDock == nil, selecting { bulkBar(visibleNotes, selectable: expandedNotes) }
+            }
+            #else
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if selecting { bulkBar(visibleNotes, selectable: expandedNotes) }
             }
+            #endif
             .scrollPosition(id: $visibleFolderRow, anchor: .top)
             .task(id: visit) {
                 guard let visit, !Task.isCancelled, folderViewportVisit == visit else { return }
@@ -1562,6 +1649,9 @@ struct NotesHomeView: View {
                 }
             }
         }
+        #if os(iOS)
+        .contentMargins(.bottom, notesDockClearance, for: .scrollContent)
+        #endif
     }
 }
 

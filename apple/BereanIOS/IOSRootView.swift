@@ -101,7 +101,7 @@ struct IOSRootView: View {
                     action: goBackFromEdge
                 ))
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if readerEdition == nil && !keyboardUp { bottomControls }
+                    if readerEdition == nil && browserDockDestination == nil && !keyboardUp { bottomControls }
                 }
                 .overlay(alignment: .bottom) {
                     if readerEdition != nil && !keyboardUp { bottomControls }
@@ -231,11 +231,38 @@ struct IOSRootView: View {
         goRequest = GoRequest(newTab: newTab)
     }
 
+    private var browserDockDestination: IOSBrowserSearchDockContext.Destination? {
+        guard let tab = app.activeTab else { return nil }
+        switch tab.tabType {
+        case .note where tab.state["noteId"]?.stringValue == nil: return .notes
+        case .lexicon where tab.state["strongsNum"]?.stringValue?.string.isEmpty != false: return .lexicon
+        default: return nil
+        }
+    }
+
+    private func browserDockContext(for tabID: String) -> IOSBrowserSearchDockContext? {
+        guard app.activeTab?.id == tabID, let destination = browserDockDestination else { return nil }
+        let workspaceID = app.currentSessionId
+        let ownsDock = {
+            self.app.currentSessionId == workspaceID && self.app.activeTab?.id == tabID && self.browserDockDestination == destination
+        }
+        let go = {
+            guard ownsDock() else { return }
+            self.openGo()
+        }
+        return IOSBrowserSearchDockContext(tabID: tabID, destination: destination, tabCount: app.tabCount(workspaceID),
+            onTabs: {
+                guard ownsDock() else { return }
+                self.tabSheetDetent = .large
+                self.showTabs = true
+            }, onGo: go, moreMenu: AnyView(tabMenu(browserGo: go)))
+    }
+
     private var visibleArchiveUndo: ReaderArchiveUndo? {
         guard let receipt = readerArchiveUndo,
               app.currentSessionId == receipt.workspaceID,
               app.archivedGroups.contains(where: { $0.id == receipt.groupID }),
-              !app.readerChromeHidden else { return nil }
+              browserDockDestination != nil || !app.readerChromeHidden else { return nil }
         return receipt
     }
 
@@ -245,19 +272,21 @@ struct IOSRootView: View {
         return ReaderFloatingControls.readerDockHeight + noticeClearance
     }
 
+    private func undoArchive(_ receipt: ReaderArchiveUndo) {
+        app.restoreArchivedTab(receipt.tabID, from: receipt.groupID, toSource: true)
+        if !app.archivedGroups.contains(where: { $0.id == receipt.groupID }) {
+            readerArchiveUndo = nil
+            AccessibilityNotification.Announcement("Tab restored").post()
+        }
+    }
+
     private var bottomControls: some View {
         VStack(spacing: 0) {
             if let receipt = visibleArchiveUndo {
                 HStack(spacing: 8) {
                     Label("Tab archived", systemImage: "archivebox")
                         .font(.subheadline)
-                    Button("Undo") {
-                        app.restoreArchivedTab(receipt.tabID, from: receipt.groupID, toSource: true)
-                        if !app.archivedGroups.contains(where: { $0.id == receipt.groupID }) {
-                            readerArchiveUndo = nil
-                            AccessibilityNotification.Announcement("Tab restored").post()
-                        }
-                    }
+                    Button("Undo") { undoArchive(receipt) }
                     .buttonStyle(.bordered)
                     .frame(minHeight: 44)
                     Button("Dismiss archive notice", systemImage: "xmark") { readerArchiveUndo = nil }
@@ -282,7 +311,7 @@ struct IOSRootView: View {
             Button { openGo() } label: { bottomItem(symbol: "magnifyingglass", prominent: true) }
                 .popoverTip(canPresentAppNotice ? GoTip() : nil, arrowEdge: .bottom)
                 .accessibilityLabel("Go to a passage or search")
-            menu
+            tabMenu()
         }
         .buttonStyle(.interactivePlain)
         .padding(.horizontal, 12)
@@ -349,6 +378,7 @@ struct IOSRootView: View {
                     }
             case .lexicon:
                 LexiconTabHost(tab: tab)
+                    .environment(\.iosBrowserSearchDock, browserDockContext(for: tab.id))
             case .search:
                 SearchResultsView(tabId: tab.id).id(tab.id)
             case .note:
@@ -356,6 +386,7 @@ struct IOSRootView: View {
                     NoteDetailView(noteId: id).id(tab.id + id)
                 } else {
                     NotesHomeView(tabId: tab.id, model: app).id(tab.id)
+                        .environment(\.iosBrowserSearchDock, browserDockContext(for: tab.id))
                 }
             case .calendar:
                 DailyNoteCalendar(tabId: tab.id).id(tab.id)
@@ -390,8 +421,15 @@ struct IOSRootView: View {
     }
 
     /// Commands for what is on screen, then the app-level items (always last, always the same).
-    var menu: some View {
+    private func tabMenu(browserGo: (() -> Void)? = nil) -> some View {
         Menu {
+            if let browserGo {
+                Button("Go to a passage or search", systemImage: "magnifyingglass", action: browserGo)
+                if let receipt = visibleArchiveUndo {
+                    Button("Undo Archive", systemImage: "arrow.uturn.backward") { undoArchive(receipt) }
+                }
+                Divider()
+            }
             if app.canGoBack || app.canGoForward {
                 ControlGroup {
                     Button { app.goBack() } label: { Label("Back", systemImage: "chevron.backward") }.disabled(!app.canGoBack)
@@ -489,7 +527,18 @@ struct IOSRootView: View {
                 }
                 Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
             }
-        } label: { bottomItem(symbol: "ellipsis").hoverEffect(.highlight) }
+        } label: {
+            if browserGo != nil {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .hoverEffect(.highlight)
+            } else {
+                bottomItem(symbol: "ellipsis").hoverEffect(.highlight)
+            }
+        }
         .menuOrder(.fixed)
         .accessibilityLabel("More: commands for this tab")
     }
