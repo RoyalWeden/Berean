@@ -26,6 +26,61 @@ struct IOSBrowserSearchDockMetrics: DynamicProperty {
     var clearance: CGFloat { controlHeight + bottomGap + 12 }
 }
 
+struct IOSModalSearchDock: View {
+    let prompt: String
+    @Binding var query: String
+    let metrics: IOSBrowserSearchDockMetrics
+    var onSubmit: (() -> Void)? = nil
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField(prompt, text: $query)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .onSubmit {
+                        if let onSubmit { onSubmit() }
+                        else { focused = false }
+                    }
+                if !query.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                        .buttonStyle(.interactivePlain)
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, query.isEmpty ? 14 : 6)
+            .frame(minHeight: metrics.controlHeight)
+            .glassEffectCompat(interactive: true)
+
+            if focused {
+                Button("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .buttonStyle(.interactivePlain)
+                    .glassEffectCompat(interactive: true)
+            }
+        }
+        .padding(.horizontal, metrics.horizontalPadding)
+        .padding(.bottom, metrics.bottomGap)
+        .onDisappear { focused = false }
+    }
+}
+
 struct IOSBrowserSearchDock<Field: View, Trailing: View>: View {
     let context: IOSBrowserSearchDockContext
     let metrics: IOSBrowserSearchDockMetrics
@@ -40,6 +95,7 @@ struct IOSBrowserSearchDock<Field: View, Trailing: View>: View {
             if !focused { IOSBrowserDockTabs(context: context) }
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 field()
@@ -47,6 +103,7 @@ struct IOSBrowserSearchDock<Field: View, Trailing: View>: View {
                 if let onClear {
                     Button("Clear search", systemImage: "xmark.circle.fill", action: onClear)
                         .labelStyle(.iconOnly)
+                        .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)

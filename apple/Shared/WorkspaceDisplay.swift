@@ -118,6 +118,9 @@ struct WorkspaceTabsPage: View {
     let workspace: WorkspaceItem
     let onOpen: () -> Void
     @State private var query = ""
+    #if os(iOS)
+    private var dockMetrics = IOSBrowserSearchDockMetrics()
+    #endif
 
     var body: some View {
         let terms = query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace)
@@ -133,13 +136,16 @@ struct WorkspaceTabsPage: View {
             let searchable = tab.navigationSearchText
             return titleTerms.allSatisfy { searchable.localizedStandardContains(String($0)) }
         }
+        let submit = {
+            guard let session, !terms.isEmpty, matches.count == 1, let tab = matches.first else { return }
+            open(tab, in: session.id)
+        }
         List {
             if let session, !tabs.isEmpty {
-                TabSearchField(prompt: "Search tabs in this workspace", query: $query, autofocus: autofocus)
-                    .onSubmit {
-                        guard !terms.isEmpty, matches.count == 1, let tab = matches.first else { return }
-                        open(tab, in: session.id)
-                    }
+                #if !os(iOS)
+                TabSearchField(prompt: "Search tabs in this workspace", query: $query, autofocus: true)
+                    .onSubmit(submit)
+                #endif
                 if matches.isEmpty {
                     ContentUnavailableView.search(text: query)
                 }
@@ -166,19 +172,17 @@ struct WorkspaceTabsPage: View {
             }
         }
         #if os(iOS)
+        .contentMargins(.bottom, tabs.isEmpty ? nil : dockMetrics.clearance, for: .scrollContent)
+        .overlay(alignment: .bottom) {
+            if !tabs.isEmpty {
+                IOSModalSearchDock(prompt: "Search tabs in this workspace", query: $query, metrics: dockMetrics, onSubmit: submit)
+            }
+        }
         .navigationTitle(workspace.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         #else
         .listStyle(.plain)
-        #endif
-    }
-
-    private var autofocus: Bool {
-        #if os(macOS)
-        true
-        #else
-        false
         #endif
     }
 

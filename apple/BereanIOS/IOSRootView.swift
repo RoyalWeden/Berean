@@ -794,6 +794,7 @@ struct TabCardsSheet: View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 TextField("Search tabs", text: $query)
@@ -806,6 +807,7 @@ struct TabCardsSheet: View {
                 if !query.isEmpty {
                     Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
                         .labelStyle(.iconOnly)
+                        .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
@@ -821,6 +823,7 @@ struct TabCardsSheet: View {
             if searchFocused {
                 Button("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down") { searchFocused = false }
                     .labelStyle(.iconOnly)
+                    .font(.system(size: 19, weight: .medium))
                     .frame(width: 44, height: 44)
                     .contentShape(.circle)
                     .buttonStyle(.interactivePlain)
@@ -865,6 +868,7 @@ struct TabCardsSheet: View {
         } label: {
             Label("Filter Tabs", systemImage: isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                 .labelStyle(.iconOnly)
+                .font(.system(size: 19, weight: .medium))
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
@@ -1237,58 +1241,6 @@ private struct WorkspaceTabResults: View {
     }
 }
 
-private struct ModalTabSearchDock: View {
-    let prompt: String
-    @Binding var query: String
-    let metrics: IOSBrowserSearchDockMetrics
-    var onSubmit: (() -> Void)? = nil
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                TextField(prompt, text: $query)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .focused($focused)
-                    .submitLabel(.search)
-                    .onSubmit {
-                        if let onSubmit { onSubmit() }
-                        else { focused = false }
-                    }
-                if !query.isEmpty {
-                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
-                        .labelStyle(.iconOnly)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                        .buttonStyle(.interactivePlain)
-                }
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, query.isEmpty ? 14 : 6)
-            .frame(minHeight: metrics.controlHeight)
-            .glassEffectCompat(interactive: true)
-
-            if focused {
-                Button("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
-                    .labelStyle(.iconOnly)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.circle)
-                    .buttonStyle(.interactivePlain)
-                    .glassEffectCompat(interactive: true)
-            }
-        }
-        .padding(.horizontal, metrics.horizontalPadding)
-        .padding(.bottom, metrics.bottomGap)
-        .onDisappear { focused = false }
-    }
-}
-
 struct SessionsPage: View {
     @Environment(AppModel.self) private var app
     let closeTabs: () -> Void
@@ -1379,7 +1331,7 @@ struct SessionsPage: View {
         }
         .contentMargins(.bottom, dockMetrics.clearance, for: .scrollContent)
         .overlay(alignment: .bottom) {
-            ModalTabSearchDock(prompt: "Workspace, passage, or tab title", query: $query, metrics: dockMetrics) {
+            IOSModalSearchDock(prompt: "Workspace, passage, or tab title", query: $query, metrics: dockMetrics) {
                 switch submit {
                 case .workspace(let workspace): app.open(workspace)
                 case .tab(let tab): app.openWorkspaceTab(tab)
@@ -1519,7 +1471,7 @@ struct ArchivedTabsPage: View {
         .contentMargins(.bottom, hasArchivedGroups ? dockMetrics.clearance : nil, for: .scrollContent)
         .overlay(alignment: .bottom) {
             if hasArchivedGroups {
-                ModalTabSearchDock(prompt: "Search archived tabs", query: $query, metrics: dockMetrics)
+                IOSModalSearchDock(prompt: "Search archived tabs", query: $query, metrics: dockMetrics)
             }
         }
         .navigationTitle("Archived Tabs")

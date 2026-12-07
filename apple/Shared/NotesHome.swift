@@ -604,6 +604,9 @@ struct NotesHomeView: View {
         } label: {
             Image(systemName: hasActiveOptions
                   ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                #if os(iOS)
+                .font(.system(size: 19, weight: .medium))
+                #endif
                 .frame(minWidth: targetSize, minHeight: targetSize)
                 #if os(iOS)
                 .foregroundStyle(hasActiveOptions ? Color.accentColor : Color.primary)
