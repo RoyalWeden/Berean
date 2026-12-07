@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A live browser session receives its app-wide controls directly from the iPhone root.
 struct IOSBrowserSearchDockContext {
-    enum Destination: Equatable { case notes, lexicon, history }
+    enum Destination: Equatable { case notes, lexicon, history, pdfLibrary }
 
     let tabID: String
     let destination: Destination
