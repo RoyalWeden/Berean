@@ -907,3 +907,7 @@ December5 follow-up: debounce only semantic TextField query edits. Restored/exte
 ## December5 — Complete Notes reads and live native note actions
 
 Read active/folder/Trash lists together in a nested-safe savepoint and publish one successful snapshot. Never turn failed reads into empty data or overwrite last good refresh results. Retry does not clear query/scroll context. Keep the persisted folder title before loading. iPhone context/swipe hosts demonstrably retained stale closures after metadata changed; recreate only the affected note’s action host using id/pin/status/folder/updatedAt, keeping outer scroll anchors stable. Avoid global-revision row resets. Original source audit informs parity without copying failed-empty/disk-cache behavior.
+
+## December7, 2026 checkpoint
+
+Direct owner December7 direction supersedes two-step group Browse: applied testament buttons atomically replace incompatible books/chapter/focused-edition constraints; shared group presentation is OT→Apocrypha→NT. Floating phone Find overlays content with end clearance, removes redundant reserved rows/footers and keeps field identity outside content branches. Shared root browsers require one active-tab-owned dock region, not stacked search bars. Desktop passage layout and production state contracts remain unchanged.

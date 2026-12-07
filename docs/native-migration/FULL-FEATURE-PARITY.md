@@ -1480,3 +1480,7 @@ Mac contextual Tab/result browsing and rich Notes split preview are implemented,
 ## November29 — Floating Search, rich Notes and alias verification
 
 615f1d58 aliases Baruch6/LetterJeremiah1 through native study flows; 3a76f569 adds nested results and rich Notes preview; 38d0b68f gives phone Compare readable headings; 7d180fac adds shown Back Esc/Full Search CmdReturn and native rapid-input ownership, plus coherent rich Notes styles; 7b832ce7 measures wrapped table cells. Actual Mac keyboard/open-intent/rich preview and editor checks passed; synthetic iPhone Go/Flip/Compare/long-name headers passed. Shared459tests/110suites and final owner all3build/signature/Dev-ID/no-cloud-group checks PASS. Physical phone, RTL/Dynamic Type/large-editor and broad gesture/performance acceptance remain open. See current HANDOFF and focused evidence; no production/identity/schema changes.
+
+## December7, 2026 checkpoint
+
+Search/picker usability improved on both native platforms; true bottom overlay search accepted on iPhone scope/passage sheets. Go current-tab cross-type/already-open and explicitNewTab distinction accepted for documented cases. These do not close all Q09/media/history/physical/a11y parity. See FLOATING-SEARCH-2026-12-07 and IOS-GO-CURRENT-TAB-2026-12-06.

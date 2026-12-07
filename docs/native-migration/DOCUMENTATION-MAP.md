@@ -1,5 +1,9 @@
 # Native migration documentation map
 
+- [December7 floating phone search](FLOATING-SEARCH-2026-12-07.md): true overlays, acceptance and coherent next rollout.
+- [Advanced Search scope](ADVANCED-SEARCH-SCOPE-2026-12-05.md): direct groups, alignment, selection/alias/chapter evidence and superseded design.
+- [Go current-tab routing](IOS-GO-CURRENT-TAB-2026-12-06.md): reproduced bug, source ownership, actual ID/count/history matrix and remaining cases.
+
 [December5 full/compact Lexicon cache, strict snapshot tests and exact acceptance](LEXICON-WARM-ENTRY-2026-12-05.md).
 
 December5 focused continuation: [iPhone arrival ownership/runtime matrix](IOS-READER-SCROLL-2026-12-05.md), [warm Search cache and leases](WARM-SEARCH-2026-12-05.md), [superseded checkpoint](CHECKPOINT-HISTORY-2026-12-05.md). Start at HANDOFF and CURRENT.

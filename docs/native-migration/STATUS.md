@@ -655,3 +655,7 @@ November27 evening: Mac Presenter simplified to two bottom-right floating groups
 
 ## November27 — Workspace persistence and lifecycle
 Source d2f96dae: canonical workspace persistence and lifecycle fixes verified430tests/103suites/all3ownerbuilds/signatures, actual Mac route/history/workspace/cold/failed-save retry and iPhone Search/background/cold/cleanup. DX05 not complete: peers and standalone still share global UI model until further ownership integration. [Checkpoint](WORKSPACE-WRITER-2026-11-27.md).
+
+## December7, 2026 checkpoint
+
+Current appsource10546f0b is install-ready on all three owner targets, with scoped floating-search/filter/Go runtime acceptance. Main Notes/Lexicon dock integration and full original parity remain active; this is a checkpoint, not migration completion. Start with HANDOFF/CURRENT and FLOATING-SEARCH-2026-12-07.

@@ -2367,3 +2367,7 @@ deba10d5 removes false Searching summary during unavailable saved chapter scope 
 - December3 local793: measured Presenter audience outline for native Mac reader and Compare, paused/hidden/source identity handling, number-inclusive grouped Compare selection, and corrected parent-measured full/compact Lexicon wrapping. All3ownerbuilds/signatures and scoped actual Mac/phone checks PASS; new geometry regression harness wired to CI. New commits not yet published due approval-service quota failure; last published7dfCIbothjobsSUCCESS. See PRESENTER-COVERAGE-2026-12-03.md.
 
 - December3 local core1ecc2bdf: validated Compare selection bookmark format separates column origin from mapped selected chapter, retains existing version1 encoding and adds strict version2 decoding/encoding. Five standalone pure test groups pass; NOT connected to app selection, full package/app builds and UI acceptance pending host approvals. Verified owner apps remain793.
+
+## December7, 2026 checkpoint
+
+Implemented direct Search testament filters, consistent OT/Apocrypha/NT ordering, aligned Mac Search controls, and true floating iPhone scope/passage searches that reclaim layout space. Go prioritizes current-tab replacement across kinds; explicitNewTab remains distinct, with guarded YouTube visits/PDF history. All3ownerbuilds/signatures and scoped Mac/Simulator acceptance pass at10546f0b; broader physical/VO/media/route tests remain open.

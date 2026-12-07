@@ -733,3 +733,7 @@ Sourcebab93109 composes separately stored LXX headings+openingbody without conca
 
 ## November27 — Workspace persistence and lifecycle
 Workspace writer prerequisite is integrated/verified atd2f96dae, not an unused pure model. Continue DX05 canonical mutation/scheduling/shared content-services and window facade work; normal/standalone/Presenter ownership matrix remains open. CC10/CC12 ready for Claude. [Exact validation and next gates](WORKSPACE-WRITER-2026-11-27.md).
+
+## December7, 2026 checkpoint
+
+Delivered10546f0b: scope filters/order/Mac alignment, two floating iPhone modal searches and scoped Go current-tab acceptance. Next Codex/CC30: integrate suitable root list search with existing bottom dock; physical/large-type/VO and full routing/media remain open. CC28/CC29 remain independent Claude-ready tasks; no external dispatch.

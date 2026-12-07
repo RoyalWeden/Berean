@@ -125,3 +125,7 @@ The native:ios:device helper now performs strict verification and one preserved-
 ### December5 — Notes read recovery and native actions
 
 Latest e291b9a2 all3ownerbuilds/deep strict signatures/Dev IDs/no-cloud entitlements and unchangedSigningSHA PASS77510terminal0. Full507tests/123suites and focused4snapshot tests PASS on matching package tree via native SwiftPM scratch; default-engine cache failures were not accepted. ActualMac isolated failure/Retry/recovery and exactphone in-place Pin/Unpin/menu acceptance recorded in NOTES-READ-RELIABILITY-2026-12-05.md. No physical installation. Final all3binary hashes/signatures and original QA data rechecked, receipt notes-recovery-final-data-signatures.json. Always read top HANDOFF/CURRENT for later sources before using older date receipts.
+
+## December7, 2026 checkpoint
+
+Appsource10546f0b: sequential Mac, generic signed-device and Simulator builds PASS, strict deep signatures/Dev IDs/no-cloud groups PASS, Signing.xcconfig SHA unchanged. Ownercheckout105, ready receipt/logs20261207; no physical installation. Final reply must include Mac open and npm run native:ios:device commands. D50 synthetic acceptance/cleanup described in HANDOFF/CURRENT.
