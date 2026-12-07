@@ -236,6 +236,7 @@ struct IOSRootView: View {
         switch tab.tabType {
         case .note where tab.state["noteId"]?.stringValue == nil: return .notes
         case .lexicon where tab.state["strongsNum"]?.stringValue?.string.isEmpty != false: return .lexicon
+        case .history: return .history
         default: return nil
         }
     }
@@ -392,6 +393,7 @@ struct IOSRootView: View {
                 DailyNoteCalendar(tabId: tab.id).id(tab.id)
             case .history:
                 HistoryView(tabId: tab.id).id(tab.id)
+                    .environment(\.iosBrowserSearchDock, browserDockContext(for: tab.id))
             case .tags:
                 TagManagerView().id(tab.id)
             case .pdf:

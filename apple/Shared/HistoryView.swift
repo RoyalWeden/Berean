@@ -59,6 +59,15 @@ struct HistoryView: View {
     @State private var restoreEntryID: String?
     @State private var visibleEntries: Set<String> = []
     @State private var restoredOnLoad = false
+    #if os(iOS)
+    @Environment(\.iosBrowserSearchDock) private var browserSearchDock
+    @FocusState private var searchFocused: Bool
+    private var dockMetrics = IOSBrowserSearchDockMetrics()
+    #endif
+
+    init(tabId: String) {
+        self.tabId = tabId
+    }
 
     struct BrowseOptions: Equatable {
         var filter = ""
@@ -125,74 +134,14 @@ struct HistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Filter history", text: Binding(get: { options.filter }, set: {
-                        options.filter = $0
-                        resetPageLimit()
-                    })).textFieldStyle(.plain)
-                }
-                .padding(.horizontal, 10).padding(.vertical, 7).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 9))
-                Picker("Show", selection: Binding(get: { category }, set: { value in
-                    app.update(tabId, recordHistory: false) { $0.state["category"] = .string(.init(value.rawValue)) }
-                })) {
-                    ForEach(Category.allCases) { Text($0.label).tag($0) }
-                }.fixedSize()
-                if category == .scripture {
-                    Toggle(isOn: Binding(get: { studyOnly }, set: { value in
-                        app.update(tabId, recordHistory: false) { $0.state["studyOnly"] = .bool(value) }
-                    })) {
-                        Label("Study Only", systemImage: "line.3.horizontal.decrease")
-                    }
-                    .toggleStyle(.button).clickableCursor()
-                    .labelStyle(.iconOnly)
-                    .help("Hide chapter-only reading visits")
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            Divider()
-            ScrollViewReader { proxy in
-                List {
-                    if entries.isEmpty {
-                        ContentUnavailableView("No History", systemImage: "clock",
-                                               description: Text("Passages, notes, Strong's numbers and searches you open appear here."))
-                    } else if shown.isEmpty {
-                        ContentUnavailableView("No Matching History", systemImage: "magnifyingglass",
-                                               description: Text("Try another category or search term."))
-                    }
-                    ForEach(days, id: \.0) { day, items in
-                        Section(day) {
-                            ForEach(items) { e in
-                                row(e).id(e.id)
-                                    .onScrollVisibilityChange(threshold: 0.5) { isVisible in
-                                        if isVisible { visibleEntries.insert(e.id) }
-                                        else { visibleEntries.remove(e.id) }
-                                    }
-                            }
-                        }
-                    }
-                    if shown.count > options.visibleLimit {
-                        Button("Show Older") {
-                            options.visibleLimit += 300
-                            app.historyBrowseOptions[tabId] = options
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .onScrollPhaseChange { old, new in
-                    guard old != .idle, new == .idle, app.activeTab?.id == tabId,
-                          let first = shown.prefix(options.visibleLimit).first(where: { visibleEntries.contains($0.id) })
-                    else { return }
-                    options.visibleEntryID = first.id
-                    app.historyBrowseOptions[tabId] = options
-                }
-                .task(id: restoreEntryID) {
-                    guard !Task.isCancelled, let id = restoreEntryID else { return }
-                    proxy.scrollTo(id, anchor: options.visibleEntryID == id ? .top : .center)
-                    restoreEntryID = nil
-                }
-            }
+            #if os(iOS)
+            if historyDock == nil { inlineHeader }
+            historyList
+                .overlay(alignment: .bottom) { floatingHistoryDock }
+            #else
+            inlineHeader
+            historyList
+            #endif
         }
         .navigationTitle("History")
         .toolbar {
@@ -228,6 +177,151 @@ struct HistoryView: View {
         }
         .onChange(of: category) { resetPageLimit() }
         .onChange(of: studyOnly) { resetPageLimit() }
+    }
+
+    private func filterBinding(canEdit: @escaping () -> Bool = { true }) -> Binding<String> {
+        Binding(get: { options.filter }, set: {
+            guard canEdit() else { return }
+            options.filter = $0
+            resetPageLimit()
+        })
+    }
+
+    private func categoryBinding(canEdit: @escaping () -> Bool = { true }) -> Binding<Category> {
+        Binding(get: { category }, set: { value in
+            guard canEdit() else { return }
+            app.update(tabId, recordHistory: false) { $0.state["category"] = .string(.init(value.rawValue)) }
+        })
+    }
+
+    private func studyOnlyBinding(canEdit: @escaping () -> Bool = { true }) -> Binding<Bool> {
+        Binding(get: { studyOnly }, set: { value in
+            guard canEdit() else { return }
+            app.update(tabId, recordHistory: false) { $0.state["studyOnly"] = .bool(value) }
+        })
+    }
+
+    private var inlineHeader: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Filter history", text: filterBinding()).textFieldStyle(.plain)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 9))
+                Picker("Show", selection: categoryBinding()) {
+                    ForEach(Category.allCases) { Text($0.label).tag($0) }
+                }.fixedSize()
+                if category == .scripture {
+                    Toggle(isOn: studyOnlyBinding()) {
+                        Label("Study Only", systemImage: "line.3.horizontal.decrease")
+                    }
+                    .toggleStyle(.button).clickableCursor()
+                    .labelStyle(.iconOnly)
+                    .help("Hide chapter-only reading visits")
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            Divider()
+        }
+    }
+
+    #if os(iOS)
+    private var historyDock: IOSBrowserSearchDockContext? {
+        guard app.activeTab?.id == tabId, app.activeTab?.tabType == .history,
+              let dock = browserSearchDock, dock.tabID == tabId, dock.destination == .history else { return nil }
+        return dock
+    }
+
+    @ViewBuilder private var floatingHistoryDock: some View {
+        if let dock = historyDock {
+            let workspaceID = app.currentSessionId
+            let canEdit = { app.currentSessionId == workspaceID && historyDock != nil }
+            let query = filterBinding(canEdit: canEdit)
+            IOSBrowserSearchDock(context: dock, metrics: dockMetrics, focused: searchFocused,
+                onClear: query.wrappedValue.isEmpty ? nil : { query.wrappedValue = "" },
+                onDismissKeyboard: { searchFocused = false }) {
+                TextField("Filter history", text: query)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($searchFocused)
+                    .submitLabel(.done)
+                    .onSubmit { searchFocused = false }
+            } trailing: {
+                Menu {
+                    Menu("Category: \(Text(category.label))", systemImage: "line.3.horizontal.decrease") {
+                        Picker("Category", selection: categoryBinding(canEdit: canEdit)) {
+                            ForEach(Category.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                    if category == .scripture {
+                        Toggle("Study Only", isOn: studyOnlyBinding(canEdit: { canEdit() && category == .scripture }))
+                    }
+                } label: {
+                    Label("History Options", systemImage: "slider.horizontal.3")
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(category == .all ? Color.primary : Color.accentColor)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.interactivePlain)
+                .menuIndicator(.hidden)
+                .accessibilityValue(category == .scripture && studyOnly ? "\(category.label), Study Only" : category.label)
+            }
+            .onDisappear { searchFocused = false }
+        }
+    }
+    #endif
+
+    private var historyList: some View {
+        ScrollViewReader { proxy in
+            List {
+                if entries.isEmpty {
+                    ContentUnavailableView("No History", systemImage: "clock",
+                                           description: Text("Passages, notes, Strong's numbers and searches you open appear here."))
+                } else if shown.isEmpty {
+                    ContentUnavailableView("No Matching History", systemImage: "magnifyingglass",
+                                           description: Text("Try another category or search term."))
+                }
+                ForEach(days, id: \.0) { day, items in
+                    Section(day) {
+                        ForEach(items) { e in
+                            row(e).id(e.id)
+                                .onScrollVisibilityChange(threshold: 0.5) { isVisible in
+                                    if isVisible { visibleEntries.insert(e.id) }
+                                    else { visibleEntries.remove(e.id) }
+                                }
+                        }
+                    }
+                }
+                if shown.count > options.visibleLimit {
+                    Button("Show Older") {
+                        options.visibleLimit += 300
+                        app.historyBrowseOptions[tabId] = options
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            #if os(iOS)
+            .contentMargins(.bottom, historyDock == nil ? nil : dockMetrics.clearance, for: .scrollContent)
+            .scrollDismissesKeyboard(historyDock == nil ? .automatic : .interactively)
+            #endif
+            .onScrollPhaseChange { old, new in
+                guard old != .idle, new == .idle, app.activeTab?.id == tabId,
+                      let first = shown.prefix(options.visibleLimit).first(where: { visibleEntries.contains($0.id) })
+                else { return }
+                options.visibleEntryID = first.id
+                app.historyBrowseOptions[tabId] = options
+            }
+            .task(id: restoreEntryID) {
+                guard !Task.isCancelled, let id = restoreEntryID else { return }
+                proxy.scrollTo(id, anchor: options.visibleEntryID == id ? .top : .center)
+                restoreEntryID = nil
+            }
+        }
     }
 
     private func resetPageLimit() {
