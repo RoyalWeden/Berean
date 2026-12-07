@@ -1750,7 +1750,7 @@ private struct ScriptureSearchScopePicker: View {
     }
 
     private var scopeListIdentity: String {
-        let filter = query.isEmpty ? "browse" : "find"
+        let filter = query.isEmpty ? "browse" : "find|\(query)"
         guard page == .books else { return page.rawValue + "|" + filter }
         return showingSelectedBooks ? "selected-books|" + filter : "books|" + (browsedGroup ?? "") + "|" + filter
     }
@@ -2063,40 +2063,65 @@ private struct ScriptureSearchScopePicker: View {
     }
 
     private var bookBrowseControls: some View {
-        FlowLayout(spacing: 6) {
-            Menu {
-                bookBrowseItem("All Books", group: nil)
-                ForEach(bookGroups, id: \.self) { group in
-                    bookBrowseItem(title(group), group: group)
-                }
-            } label: {
-                Text("Browse: \(browsedGroup.map(title) ?? "All Books")")
-                    .frame(minHeight: rowHeight)
-            }
-            .optionHover()
-            .accessibilityLabel("Browse books")
-            .accessibilityValue(browsedGroup.map(title) ?? "All Books")
-
-            let count = uniqueIDs(books).count
-            scopeAction("Selected (\(count))", active: showingSelectedBooks) {
-                showingSelectedBooks.toggle()
-                find = ""
-            }
-            .disabled(count == 0 && !showingSelectedBooks)
-            .accessibilityLabel("Show selected books")
-            .accessibilityValue("\(count) selected")
-            .accessibilityAddTraits(showingSelectedBooks ? .isSelected : [])
-
-            if !books.isEmpty || testament != "all" || chapter != nil {
-                scopeAction("Clear Books") {
-                    showingSelectedBooks = false
-                    bookGroup = nil
-                    find = ""
-                    onBookGroup(nil)
-                }
-            }
+        #if os(macOS)
+        HStack(alignment: .center, spacing: 6) {
+            bookBrowseMenu
+            selectedBooksButton
+            clearBooksButton
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        #else
+        FlowLayout(spacing: 6) {
+            bookBrowseMenu
+            selectedBooksButton
+            clearBooksButton
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #endif
+    }
+
+    private var bookBrowseMenu: some View {
+        let groupName = browsedGroup.map(title) ?? "All Books"
+        return Menu {
+            bookBrowseItem("All Books", group: nil)
+            ForEach(bookGroups, id: \.self) { group in
+                bookBrowseItem(title(group), group: group)
+            }
+        } label: {
+            Text("Browse: \(groupName)")
+                #if os(iOS)
+                .frame(minHeight: rowHeight)
+                #endif
+        }
+        .optionHover()
+        #if os(macOS)
+        .frame(minHeight: rowHeight)
+        #endif
+        .accessibilityLabel("Browse books")
+        .accessibilityValue(groupName)
+    }
+
+    private var selectedBooksButton: some View {
+        let count = uniqueIDs(books).count
+        return scopeAction("Selected (\(count))", active: showingSelectedBooks) {
+            showingSelectedBooks.toggle()
+            find = ""
+        }
+        .disabled(count == 0 && !showingSelectedBooks)
+        .accessibilityLabel("Show selected books")
+        .accessibilityValue("\(count) selected")
+        .accessibilityAddTraits(showingSelectedBooks ? .isSelected : [])
+    }
+
+    @ViewBuilder private var clearBooksButton: some View {
+        if !books.isEmpty || testament != "all" || chapter != nil {
+            scopeAction("Clear Books") {
+                showingSelectedBooks = false
+                bookGroup = nil
+                find = ""
+                onBookGroup(nil)
+            }
+        }
     }
 
     private func bookBrowseItem(_ label: String, group: String?) -> some View {
