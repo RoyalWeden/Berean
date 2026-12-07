@@ -1236,6 +1236,57 @@ private struct WorkspaceTabResults: View {
     }
 }
 
+private struct ModalTabSearchDock: View {
+    let prompt: String
+    @Binding var query: String
+    let metrics: IOSBrowserSearchDockMetrics
+    var onSubmit: (() -> Void)? = nil
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField(prompt, text: $query)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .onSubmit {
+                        if let onSubmit { onSubmit() }
+                        else { focused = false }
+                    }
+                if !query.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                        .buttonStyle(.interactivePlain)
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, query.isEmpty ? 14 : 6)
+            .frame(minHeight: metrics.controlHeight)
+            .glassEffectCompat(interactive: true)
+
+            if focused {
+                Button("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .buttonStyle(.interactivePlain)
+                    .glassEffectCompat(interactive: true)
+            }
+        }
+        .padding(.horizontal, metrics.horizontalPadding)
+        .padding(.bottom, metrics.bottomGap)
+        .onDisappear { focused = false }
+    }
+}
+
 struct SessionsPage: View {
     @Environment(AppModel.self) private var app
     let closeTabs: () -> Void
@@ -1245,6 +1296,7 @@ struct SessionsPage: View {
     @State private var saving = false
     @State private var query = ""
     @State private var browsingWorkspace: WorkspaceItem?
+    private var dockMetrics = IOSBrowserSearchDockMetrics()
 
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1256,15 +1308,6 @@ struct SessionsPage: View {
         let tabs = app.matchingWorkspaceTabs(search)
         let submit = AppModel.workspaceSearchSubmission(query: search, workspaces: workspaces, tabs: tabs)
         return List {
-            TabSearchField(prompt: "Workspace, passage, or tab title", query: $query)
-                .onSubmit {
-                    switch submit {
-                    case .workspace(let workspace): app.open(workspace)
-                    case .tab(let tab): app.openWorkspaceTab(tab)
-                    case .chooseWorkspace, .chooseTab, .noMatch: return
-                    }
-                    closeTabs()
-                }
             switch submit {
             case .chooseWorkspace:
                 Text("Choose a workspace below.").font(.caption).foregroundStyle(.secondary)
@@ -1332,7 +1375,19 @@ struct SessionsPage: View {
             }
             WorkspaceTabResults(title: "Open Tabs", matches: tabs, onOpen: closeTabs)
         }
+        .contentMargins(.bottom, dockMetrics.clearance, for: .scrollContent)
+        .overlay(alignment: .bottom) {
+            ModalTabSearchDock(prompt: "Workspace, passage, or tab title", query: $query, metrics: dockMetrics) {
+                switch submit {
+                case .workspace(let workspace): app.open(workspace)
+                case .tab(let tab): app.openWorkspaceTab(tab)
+                case .chooseWorkspace, .chooseTab, .noMatch: return
+                }
+                closeTabs()
+            }
+        }
         .navigationTitle("Workspaces")
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $browsingWorkspace) { workspace in
             WorkspaceTabsPage(workspace: workspace, onOpen: closeTabs)
         }
@@ -1366,6 +1421,7 @@ struct ArchivedTabsPage: View {
     @Environment(AppModel.self) private var app
     let onOpen: () -> Void
     @State private var query = ""
+    private var dockMetrics = IOSBrowserSearchDockMetrics()
 
     private var searchTerms: [Substring] { query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace) }
 
@@ -1379,10 +1435,8 @@ struct ArchivedTabsPage: View {
         let searchTitles = app.archiveTitles(includeAliases: true)
         let sourceNames = app.archiveSourceNames()
         let destinations = app.tabMoveDestinations
+        let hasArchivedGroups = !app.archivedGroups.isEmpty
         List {
-            if !app.archivedGroups.isEmpty {
-                TabSearchField(prompt: "Search archived tabs", query: $query)
-            }
             ForEach(app.archivedGroups) { group in
                 let tabs = app.archivedTabs(group)
                 let title = titles[group.id] ?? group.label
@@ -1452,12 +1506,18 @@ struct ArchivedTabsPage: View {
                     }
                 }
             }
-            if app.archivedGroups.isEmpty {
+            if !hasArchivedGroups {
                 ContentUnavailableView("No Archived Tabs", systemImage: "archivebox")
             } else if !searchTerms.isEmpty && !app.archivedGroups.contains(where: { group in
                 app.archivedTabs(group).contains { matches($0, title: searchTitles[group.id] ?? group.label) }
              }) {
                 ContentUnavailableView.search(text: query)
+            }
+        }
+        .contentMargins(.bottom, hasArchivedGroups ? dockMetrics.clearance : nil, for: .scrollContent)
+        .overlay(alignment: .bottom) {
+            if hasArchivedGroups {
+                ModalTabSearchDock(prompt: "Search archived tabs", query: $query, metrics: dockMetrics)
             }
         }
         .navigationTitle("Archived Tabs")
