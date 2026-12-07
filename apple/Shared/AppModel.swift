@@ -341,6 +341,8 @@ final class AppModel {
     /// Live WebKit pages for open YouTube tabs (kept while the tab exists so playback and PiP survive tab switches).
     @ObservationIgnored var youtubePages: [String: AnyObject] = [:]
     private var youtubePageEpochs: [String: UUID] = [:]
+    private var pdfDocumentEpochs: [String: UUID] = [:]
+    @ObservationIgnored private var pendingPdfPages: [String: (visit: PdfDocumentVisit, page: Int)] = [:]
     /// ⇧⌘P (original Cmd+Shift+P): toggle Picture in Picture for the active YouTube tab.
     var pipToggleRequest = 0
     private(set) var idioms: [Idiom] = []
@@ -642,6 +644,7 @@ final class AppModel {
         saveTask?.cancel()
         saveTask = nil
         guard workspaceStore.canPersist else { return true }
+        flushPdfPages()
         flushCompareBookmarks()
         flushSearchViewports()
         let started = ContinuousClock.now
@@ -923,10 +926,69 @@ final class AppModel {
         openTab(.pdf, in: .scripture, title: "PDFs", state: JSObject())
     }
 
+    struct PdfDocumentVisit: Hashable {
+        let tabID: String
+        let pdfID: String
+        let epoch: UUID?
+    }
+
+    private static func pdfDocumentID(in tab: BereanWorkspace.Tab) -> String? {
+        tab.tabType == .pdf ? tab.state["pdfId"]?.stringValue?.string : nil
+    }
+
+    func pdfDocumentVisit(for tabID: String) -> PdfDocumentVisit? {
+        guard let tab = findTab(tabID), let pdfID = Self.pdfDocumentID(in: tab) else { return nil }
+        return PdfDocumentVisit(tabID: tabID, pdfID: pdfID, epoch: pdfDocumentEpochs[tabID])
+    }
+
+    private func invalidatePdfDocument(for tabID: String) {
+        pendingPdfPages.removeValue(forKey: tabID)
+        pdfDocumentEpochs[tabID] = UUID()
+    }
+
+    private func pendingPdfPage(in tab: BereanWorkspace.Tab) -> Int? {
+        guard let pending = pendingPdfPages[tab.id], pending.visit.pdfID == Self.pdfDocumentID(in: tab),
+              pending.visit.epoch == pdfDocumentEpochs[tab.id] else { return nil }
+        return pending.page
+    }
+
+    func pdfPage(for visit: PdfDocumentVisit) -> Int {
+        guard pdfDocumentVisit(for: visit.tabID) == visit, let tab = findTab(visit.tabID) else { return 1 }
+        return pendingPdfPage(in: tab) ?? Int(exactly: tab.state["page"]?.numberValue ?? 1) ?? 1
+    }
+
+    func rememberPdfPage(_ page: Int, for visit: PdfDocumentVisit) {
+        guard page > 0, pdfDocumentVisit(for: visit.tabID) == visit, pdfPage(for: visit) != page else { return }
+        // PDFKit can report a page while laying out its view. Capture immediately
+        // for Back, then fold it into the session during the normal debounced save.
+        pendingPdfPages[visit.tabID] = (visit, page)
+        if saveTask == nil { scheduleSave() }
+    }
+
+    private func flushPdfPages() {
+        guard !pendingPdfPages.isEmpty else { return }
+        for index in sessions.indices {
+            for space in SpaceId.allCases {
+                guard var tabs = sessions[index].tabs[space] else { continue }
+                var changed = false
+                for tabIndex in tabs.indices {
+                    guard let page = pendingPdfPage(in: tabs[tabIndex]) else { continue }
+                    tabs[tabIndex].state["page"] = .number(Double(page))
+                    changed = true
+                }
+                if changed { sessions[index].tabs[space] = tabs }
+            }
+        }
+        pendingPdfPages.removeAll()
+    }
+
     /// Opens a PDF (focusing an existing tab for it, as the original `openPdf`), optionally at a page.
     func openPdf(_ id: String, title: String, page: Int? = nil, replacing tabId: String? = nil) {
         if let tab = session.allTabs.first(where: { $0.tabType == .pdf && $0.state["pdfId"]?.stringValue?.string == id }) {
-            if let page { update(tab.id) { $0.state["page"] = .number(Double(page)) } }
+            if let page, let visit = pdfDocumentVisit(for: tab.id), pdfPage(for: visit) != page {
+                invalidatePdfDocument(for: tab.id)
+                update(tab.id, recordHistory: false) { $0.state["page"] = .number(Double(page)) }
+            }
             select(tab.id, in: tab.spaceId); return
         }
         var state = JSObject()
@@ -1121,6 +1183,13 @@ final class AppModel {
             if scriptureHistoryRestore?.tabID == tabId { scriptureHistoryRestore = nil }
             let closed = list.remove(at: idx)
             sessions[sessionIndex].tabs[sp] = list
+            if Self.pdfDocumentID(in: closed) != nil {
+                // Archive restoration retains the original ID, including on an immediate return.
+                invalidatePdfDocument(for: tabId)
+            } else {
+                pendingPdfPages.removeValue(forKey: tabId)
+                pdfDocumentEpochs.removeValue(forKey: tabId)
+            }
             discardYouTubePage(for: tabId)
             youtubePageEpochs.removeValue(forKey: tabId)
             if activeTabId(in: sp) == tabId { sessions[sessionIndex].activeTabId[sp] = list.isEmpty ? nil : list[min(idx, list.count - 1)].id }
@@ -1249,6 +1318,9 @@ final class AppModel {
                 }
                 navigationHistory.record(historyLocation(before), in: tabId, limit: tabNavMaxStack)
             }
+            if Self.pdfDocumentID(in: before) != Self.pdfDocumentID(in: after) {
+                invalidatePdfDocument(for: tabId)
+            }
             if recordHistory, after.tabType == .bible, BibleState(after.state).compareMode {
                 let destination = CompareHistoryDestination(state: after.state)
                 if !BibleState(before.state).compareMode || CompareHistoryDestination(state: before.state) != destination {
@@ -1289,6 +1361,7 @@ final class AppModel {
 
     private func historyLocation(_ tab: BereanWorkspace.Tab) -> TabHistoryLocation {
         var snapshot = tab
+        if let page = pendingPdfPage(in: tab) { snapshot.state["page"] = .number(Double(page)) }
         if tab.tabType == .bible {
             snapshot.state = applyingCompareBookmarks(in: tab.state, tabID: tab.id)
         }
@@ -1354,9 +1427,17 @@ final class AppModel {
                                    origin: BereanWorkspace.Tab? = nil) -> Bool {
         guard let current = activeTab else { return false }
         if current.tabType == type, current.spaceId == space {
+            let previousPdfVisit = type == .pdf ? pdfDocumentVisit(for: current.id) : nil
+            let previousPdfPage = previousPdfVisit == nil ? nil : pendingPdfPage(in: current)
             update(current.id) { tab in
                 for field in state.entries { tab.state[field.key.string] = field.value }
+                if let previousPdfPage, state["page"] == nil, Self.pdfDocumentID(in: tab) == previousPdfVisit?.pdfID {
+                    tab.state["page"] = .number(Double(previousPdfPage))
+                }
                 tab.title = title
+            }
+            if let previousPdfVisit, pdfDocumentVisit(for: current.id) == previousPdfVisit {
+                invalidatePdfDocument(for: current.id)
             }
             return true
         }
@@ -1365,6 +1446,7 @@ final class AppModel {
                                               title: title, state: type == .search ? SearchOptionsStore.capturing(state) : state,
                                               originTabId: origin?.id, originSpaceId: origin?.spaceId)
         guard sessions[sessionIndex].replaceTabContent(current.id, with: destination) != nil else { return false }
+        if current.tabType == .pdf || type == .pdf { invalidatePdfDocument(for: current.id) }
         if current.tabType == .youtube || type == .youtube { invalidateYouTubePage(for: current.id) }
         if scriptureHistoryRestore?.tabID == current.id { scriptureHistoryRestore = nil }
         if compareHistoryRestore?.tabID == current.id { compareHistoryRestore = nil }
@@ -1403,6 +1485,7 @@ final class AppModel {
             if !reader.compareMode { advanceScripturePositionEpoch(for: id, edition: ChapterEdition(reader)) }
         }
         guard sessions[sessionIndex].replaceTabContent(id, with: destination) != nil else { return }
+        if current?.tabType == .pdf || destination.tabType == .pdf { invalidatePdfDocument(for: id) }
         if current?.tabType == .youtube || destination.tabType == .youtube { invalidateYouTubePage(for: id) }
         if destination.tabType == .bible { cacheCompareBookmarkState(destination.state, for: id) }
         currentSearchVisits.removeValue(forKey: id)

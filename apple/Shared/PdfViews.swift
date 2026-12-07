@@ -99,8 +99,8 @@ struct PdfTabView: View {
     let tabId: String
 
     var body: some View {
-        if let tab = app.findTab(tabId), let id = tab.state["pdfId"]?.stringValue?.string {
-            PdfReaderView(tabId: tabId, pdfId: id).id(tabId + id)
+        if let visit = app.pdfDocumentVisit(for: tabId) {
+            PdfReaderView(visit: visit).id(visit)
         } else {
             PdfLibraryView(tabId: tabId)
         }
@@ -287,8 +287,7 @@ struct PdfSelectionInfo: Equatable {
 
 struct PdfReaderView: View {
     @Environment(AppModel.self) private var app
-    let tabId: String
-    let pdfId: String
+    let visit: AppModel.PdfDocumentVisit
     @State private var record: PdfRecord?
     @State private var loaded = false
     @State private var controller = PdfReaderController()
@@ -317,11 +316,9 @@ struct PdfReaderView: View {
     @FocusState private var findFocused: Bool
     @State private var noteEditing: PdfHighlight?
     @State private var noteText = ""
-    @State private var pageSaveTask: Task<Void, Never>?
-
-    private var initialPage: Int {
-        Int(app.findTab(tabId)?.state["page"]?.numberValue ?? 1)
-    }
+    private var tabId: String { visit.tabID }
+    private var pdfId: String { visit.pdfID }
+    private var ownsDocument: Bool { app.pdfDocumentVisit(for: tabId) == visit }
 
     var body: some View {
         Group {
@@ -347,6 +344,7 @@ struct PdfReaderView: View {
         .toolbarTitleDisplayMode(.inline)
         #endif
         .task(id: app.pdfsRevision) {
+            guard !Task.isCancelled, ownsDocument else { return }
             record = try? app.pdfs?.get(pdfId)
             highlights = (try? app.pdfs?.highlights(pdfId)) ?? []
             bookmarks = (try? app.pdfs?.bookmarks(pdfId)) ?? []
@@ -431,9 +429,12 @@ struct PdfReaderView: View {
     }
 
     @ViewBuilder private func reader(_ record: PdfRecord) -> some View {
-        PdfKitView(url: PdfFiles.url(record), initialPage: initialPage, highlights: highlights, controller: controller,
-                   onLoaded: { count in if count != record.pageCount { try? app.pdfs?.setPageCount(record.id, count) } },
-                   onPage: savePage)
+        PdfKitView(url: PdfFiles.url(record), initialPage: app.pdfPage(for: visit), highlights: highlights, controller: controller,
+                   isCurrent: { ownsDocument },
+                   onLoaded: { count in
+                       if ownsDocument, count != record.pageCount { try? app.pdfs?.setPageCount(record.id, count) }
+                   },
+                   onPage: { app.rememberPdfPage($0, for: visit) })
             .ignoresSafeArea(edges: .bottom)
             .overlay(alignment: .top) { if findShown { findBar.padding(.top, 8) } }
             .overlay(alignment: .bottom) {
@@ -463,15 +464,6 @@ struct PdfReaderView: View {
             }
             .onChange(of: findShown) { _, shown in if !shown { controller.clearFind() } }
             .background { Button("Find") { findShown = true }.keyboardShortcut("f", modifiers: .command).hidden() }
-    }
-
-    private func savePage(_ page: Int) {
-        pageSaveTask?.cancel()
-        pageSaveTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled, app.findTab(tabId)?.state["page"]?.numberValue != Double(page) else { return }
-            app.update(tabId, recordHistory: false) { $0.state["page"] = .number(Double(page)) }
-        }
     }
 
     @ToolbarContentBuilder private func toolbar(_ record: PdfRecord) -> some ToolbarContent {
@@ -693,22 +685,36 @@ struct PdfKitView: PlatformRepresentable {
     let initialPage: Int
     let highlights: [PdfHighlight]
     let controller: PdfReaderController
+    let isCurrent: () -> Bool
     let onLoaded: (Int) -> Void
     let onPage: (Int) -> Void
 
     @MainActor final class Coordinator: NSObject, PlatformGestureDelegate {
+        enum Placement { case pending, reading, detached }
+
         var parent: PdfKitView
         var shown: [String: [PDFAnnotation]] = [:]
+        var placement = Placement.reading
         init(_ parent: PdfKitView) { self.parent = parent }
 
+        func owns(_ view: PDFView) -> Bool {
+            placement != .detached && parent.controller.view === view && parent.isCurrent()
+        }
+
         @objc func pageChanged(_ note: Notification) {
-            guard let view = note.object as? PDFView, let page = view.currentPage, let doc = view.document else { return }
-            let number = doc.index(for: page) + 1
+            guard placement == .reading, let view = note.object as? PDFView, owns(view),
+                  let page = view.currentPage, let doc = view.document else { return }
+            let index = doc.index(for: page)
+            guard (0..<doc.pageCount).contains(index) else { return }
+            let number = index + 1
             parent.controller.currentPage = number
             parent.onPage(number)
         }
 
-        @objc func selectionChanged(_ note: Notification) { updateSelection(note.object as? PDFView) }
+        @objc func selectionChanged(_ note: Notification) {
+            guard let view = note.object as? PDFView, owns(view) else { return }
+            updateSelection(view)
+        }
 
         #if os(macOS)
         func gestureRecognizer(_ g: NSGestureRecognizer, shouldRecognizeSimultaneouslyWith other: NSGestureRecognizer) -> Bool { true }
@@ -724,7 +730,7 @@ struct PdfKitView: PlatformRepresentable {
             guard let r = recognizer as? UITapGestureRecognizer, let view = r.view as? PDFView else { return }
             let point = r.location(in: view)
             #endif
-            guard let page = view.page(for: point, nearest: false) else { return }
+            guard owns(view), let page = view.page(for: point, nearest: false) else { return }
             let pagePoint = view.convert(point, to: page)
             let hit = page.annotations.last { $0.userName?.hasPrefix("berean:") == true && $0.bounds.contains(pagePoint) }
             if let id = hit?.userName {
@@ -736,10 +742,18 @@ struct PdfKitView: PlatformRepresentable {
         }
 
         @objc func annotationHit(_ note: Notification) {
-            guard let annotation = note.userInfo?["PDFAnnotationHit"] as? PDFAnnotation,
+            guard let view = note.object as? PDFView, owns(view),
+                  let annotation = note.userInfo?["PDFAnnotationHit"] as? PDFAnnotation,
                   let id = annotation.userName, id.hasPrefix("berean:") else { return }
             parent.controller.selection = nil
             parent.controller.hitHighlight = String(id.dropFirst("berean:".count))
+        }
+
+        func detach(_ view: PDFView) {
+            NotificationCenter.default.removeObserver(self, name: nil, object: view)
+            guard parent.controller.view === view else { return }
+            placement = .detached
+            parent.controller.view = nil
         }
     }
 
@@ -747,6 +761,7 @@ struct PdfKitView: PlatformRepresentable {
 
     private func make(context: Context) -> PDFView {
         let view = PDFView()
+        let coordinator = context.coordinator
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
@@ -754,18 +769,24 @@ struct PdfKitView: PlatformRepresentable {
         view.usePageViewController(false)
         view.pageShadowsEnabled = true
         #endif
-        if let doc = PDFDocument(url: url) {
+        if isCurrent(), let doc = PDFDocument(url: url) {
             view.document = doc
             controller.view = view
+            coordinator.placement = .reading
             controller.pageCount = doc.pageCount
-            onLoaded(doc.pageCount)
+            if coordinator.owns(view) { onLoaded(doc.pageCount) }
             if initialPage > 1, let page = doc.page(at: min(doc.pageCount, initialPage) - 1) {
-                DispatchQueue.main.async { view.go(to: page) }
+                coordinator.placement = .pending
+                DispatchQueue.main.async { [weak view, weak coordinator] in
+                    guard let view, let coordinator, coordinator.placement == .pending,
+                          coordinator.owns(view), view.document === doc else { return }
+                    view.go(to: page)
+                    coordinator.placement = .reading
+                }
             }
             controller.currentPage = max(1, min(doc.pageCount, initialPage))
         }
         let center = NotificationCenter.default
-        let coordinator = context.coordinator
         center.addObserver(coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
         center.addObserver(coordinator, selector: #selector(Coordinator.selectionChanged(_:)), name: .PDFViewSelectionChanged, object: view)
         center.addObserver(coordinator, selector: #selector(Coordinator.annotationHit(_:)), name: .PDFViewAnnotationHit, object: view)
@@ -791,9 +812,11 @@ struct PdfKitView: PlatformRepresentable {
     #if os(macOS)
     func makeNSView(context: Context) -> PDFView { make(context: context) }
     func updateNSView(_ view: PDFView, context: Context) { update(view, context: context) }
+    static func dismantleNSView(_ view: PDFView, coordinator: Coordinator) { coordinator.detach(view) }
     #else
     func makeUIView(context: Context) -> PDFView { make(context: context) }
     func updateUIView(_ view: PDFView, context: Context) { update(view, context: context) }
+    static func dismantleUIView(_ view: PDFView, coordinator: Coordinator) { coordinator.detach(view) }
     #endif
 
     /// Highlights are drawn as non-saving PDFKit annotations; the PDF file itself is never modified.
