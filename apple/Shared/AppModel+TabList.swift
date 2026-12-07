@@ -208,7 +208,7 @@ extension AppModel {
 
     @discardableResult
     func archive(_ tabIds: [String]) -> ArchivedGroup? {
-        let tabs = tabIds.compactMap { findTab($0) }
+        let tabs = tabIds.compactMap { findTab($0) }.map(tabIncludingPendingPdfPage)
         guard let first = tabs.first else { return nil }
         let label = tabs.count == 1 ? first.title : "\(first.title) and \(tabs.count - 1) more"
         let json = JSON.stringifyString(.array(tabs.map { .object($0.jsObject) }))

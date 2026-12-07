@@ -952,6 +952,13 @@ final class AppModel {
         return pending.page
     }
 
+    func tabIncludingPendingPdfPage(_ tab: BereanWorkspace.Tab) -> BereanWorkspace.Tab {
+        guard let page = pendingPdfPage(in: tab) else { return tab }
+        var snapshot = tab
+        snapshot.state["page"] = .number(Double(page))
+        return snapshot
+    }
+
     func pdfPage(for visit: PdfDocumentVisit) -> Int {
         guard pdfDocumentVisit(for: visit.tabID) == visit, let tab = findTab(visit.tabID) else { return 1 }
         return pendingPdfPage(in: tab) ?? Int(exactly: tab.state["page"]?.numberValue ?? 1) ?? 1
@@ -1360,8 +1367,7 @@ final class AppModel {
     }
 
     private func historyLocation(_ tab: BereanWorkspace.Tab) -> TabHistoryLocation {
-        var snapshot = tab
-        if let page = pendingPdfPage(in: tab) { snapshot.state["page"] = .number(Double(page)) }
+        var snapshot = tabIncludingPendingPdfPage(tab)
         if tab.tabType == .bible {
             snapshot.state = applyingCompareBookmarks(in: tab.state, tabID: tab.id)
         }
