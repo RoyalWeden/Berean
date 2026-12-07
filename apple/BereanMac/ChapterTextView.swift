@@ -6,6 +6,7 @@ private final class ChapterPullScrollView: NSScrollView {
     var reader: ChapterTextView.Coordinator?
     private var travel = ChapterPullTravel()
     private var ignoresPullMomentum = false
+    private var presenterGesturePassage: String?
     private var pull: ChapterPullCue?
     private var pullIntent = ChapterPullIntent(armDistance: 112, disarmDistance: 92)
     private var keyboardMonitor: Any?
@@ -250,8 +251,54 @@ private final class ChapterPullScrollView: NSScrollView {
         }
     }
 
+    /// Expose audience movement to accessibility too when this reader has no
+    /// local scroll range. It uses exactly the same guarded, synchronous route.
+    override func accessibilityPerformScrollDown() -> Bool {
+        relayPresenter(.init(delta: 1, unit: .pages)) || super.accessibilityPerformScrollDown()
+    }
+
+    override func accessibilityPerformScrollUp() -> Bool {
+        relayPresenter(.init(delta: -1, unit: .pages)) || super.accessibilityPerformScrollUp()
+    }
+
+    private func relayPresenter(_ input: PresenterRelativeScroll) -> Bool {
+        guard let documentView,
+              PresenterRelativeScroll.canRelay(sourceHeight: documentView.frame.height,
+                  viewportHeight: contentView.bounds.height),
+              let parent = reader?.parent else { return false }
+        return parent.onPresenterScroll?(input) == true
+    }
+
     override func scrollWheel(with event: NSEvent) {
         cancelViewportAction()
+        // Retain the source passage for the entire physical gesture/momentum.
+        // A tab/chapter replacement must not inherit its remaining packets.
+        if event.phase.contains(.began) { presenterGesturePassage = nil }
+        if let origin = presenterGesturePassage, origin != reader?.parent?.passageId {
+            if event.momentumPhase.contains(.ended) || event.phase.contains(.cancelled) {
+                presenterGesturePassage = nil
+            }
+            return
+        }
+        let vertical = abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX)
+        if vertical || presenterGesturePassage != nil {
+            let input = PresenterRelativeScroll(delta: -event.scrollingDeltaY,
+                unit: event.hasPreciseScrollingDeltas ? .points : .lines)
+            if relayPresenter(input) {
+                if !event.phase.isEmpty || !event.momentumPhase.isEmpty {
+                    presenterGesturePassage = reader?.parent?.passageId
+                }
+                pullIntent.cancel()
+                travel.reset()
+                ignoresPullMomentum = false
+                publish(nil)
+                if event.momentumPhase.contains(.ended) || event.phase.contains(.cancelled) {
+                    presenterGesturePassage = nil
+                }
+                return
+            }
+        }
+        presenterGesturePassage = nil
         if ignoresPullMomentum, !event.momentumPhase.isEmpty {
             if event.momentumPhase.contains(.ended) { ignoresPullMomentum = false }
             return
@@ -338,6 +385,7 @@ struct ChapterTextView: NSViewRepresentable {
     var finishHistoryRestore: (ScriptureHistoryRestore, ScriptureReadingPosition?) -> Void = { _, _ in }
     var savePosition: (ScriptureReadingPosition) -> Void = { _ in }
     var onPresenterViewport: ((AppModel.PresenterAnchor.Position) -> Void)?
+    var onPresenterScroll: ((PresenterRelativeScroll) -> Bool)?
     var selectedVerseCopyText: (Bool) -> String?
     var rangeCopyText: (Set<Int>, Bool) -> String?
     var verseMenu: (Int) -> NSMenu

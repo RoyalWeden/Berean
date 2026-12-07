@@ -66,3 +66,16 @@ close(PresenterFollowSpan.offset(start: 10, span: 0, fraction: 0.5), 10)
 close(PresenterFollowSpan.openingLead(offset: 2, readableHeight: 800), 2)
 close(PresenterFollowSpan.openingLead(offset: 300, readableHeight: 800), 240)
 print("Presenter follow spans passed: gap continuity, independent wrap, terminal clamp and opening ramp")
+
+// A short source must still control a larger audience without changing its
+// own saved scroll position. Long sources retain normal semantic following.
+precondition(PresenterRelativeScroll.canRelay(sourceHeight: 700, viewportHeight: 900))
+precondition(PresenterRelativeScroll.canRelay(sourceHeight: 900.5, viewportHeight: 900))
+precondition(!PresenterRelativeScroll.canRelay(sourceHeight: 902, viewportHeight: 900))
+precondition(!PresenterRelativeScroll.canRelay(sourceHeight: .nan, viewportHeight: 900))
+precondition(!PresenterRelativeScroll.canRelay(sourceHeight: 0, viewportHeight: 0))
+close(PresenterRelativeScroll(delta: 12.5, unit: .points).distance(lineHeight: 20, pageHeight: 500), 12.5)
+close(PresenterRelativeScroll(delta: -3, unit: .lines).distance(lineHeight: 20, pageHeight: 500), -60)
+close(PresenterRelativeScroll(delta: 1, unit: .pages).distance(lineHeight: 20, pageHeight: 500), 500)
+close(PresenterRelativeScroll(delta: .infinity, unit: .points).distance(lineHeight: 20, pageHeight: 500), 0)
+print("Presenter relative scrolling passed: short-source eligibility, precise/line/page units, reverse and invalid input")

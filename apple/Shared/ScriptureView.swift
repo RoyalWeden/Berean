@@ -3033,6 +3033,9 @@ extension ScriptureView {
                 let next = AppModel.PresenterAnchor(tabId: tabId, edition: edition, position: position)
                 if app.presenterAnchor != next { app.presenterAnchor = next }
             } : nil,
+            onPresenterScroll: { input in
+                app.scrollPresenter(from: tabId, edition: ChapterEdition(st), input: input)
+            },
             selectedVerseCopyText: { plain in selectionText(st, plain: plain) },
             rangeCopyText: { numbers, plain in
                 let rows = verses.filter { numbers.contains($0.verseNum) }

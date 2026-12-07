@@ -364,7 +364,8 @@ struct PresenterView: View {
         let renderedSource = loadedSource
         let typography = PresenterScriptureTypography(scale: scale, family: renderedAppearance.family,
             spacing: renderedAppearance.spacing, numbers: renderedAppearance.numbers)
-        return PresenterScriptureViewport(edition: edition, follow: scriptureFollow, typography: typography,
+        let readerTabID: String? = { if case .scripture(let tabID, _) = renderedSource { return tabID }; return nil }()
+        return PresenterScriptureViewport(edition: edition, readerTabID: readerTabID, follow: scriptureFollow, typography: typography,
             isPaused: paused, isVisible: !outputHidden, onCoverage: { publishCoverage($0, source: renderedSource) }) {
             VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(verses, id: \.id) { verse in
@@ -506,7 +507,9 @@ private struct PresenterVerseFrames: PreferenceKey {
 
 private struct PresenterScriptureViewport<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppModel.self) private var app
     let edition: ChapterEdition
+    let readerTabID: String?
     let follow: PresenterScriptureFollow?
     let typography: PresenterScriptureTypography
     let isPaused: Bool
@@ -628,18 +631,31 @@ private struct PresenterScriptureViewport<Content: View>: View {
             lastCommand = nil
             apply(follow, interpolate: false)
         }
-        .onChange(of: isPaused) { _, _ in scheduleCoverage() }
+        .onAppear { updateSourceScrollRoute() }
+        .onChange(of: isPaused) { _, _ in updateSourceScrollRoute(); scheduleCoverage() }
         .onChange(of: isVisible) { _, visible in
+            updateSourceScrollRoute()
             reportingTask?.cancel()
             reportingTask = nil
             if visible { scheduleCoverage() } else { onCoverage(nil) }
         }
         .onDisappear {
+            if app.presenterScrollRoute?.receiver === motion { app.presenterScrollRoute = nil }
+            motion.sourceScrollEnabled = false
             motion.detach()
             motion.onUserScroll = nil
             reportingTask?.cancel()
             reportingTask = nil
             onCoverage(nil)
+        }
+    }
+
+    private func updateSourceScrollRoute() {
+        motion.sourceScrollEnabled = !isPaused && isVisible
+        if let readerTabID, motion.sourceScrollEnabled {
+            app.presenterScrollRoute = PresenterScrollRoute(tabID: readerTabID, edition: edition, receiver: motion)
+        } else if app.presenterScrollRoute?.receiver === motion {
+            app.presenterScrollRoute = nil
         }
     }
 
@@ -806,9 +822,10 @@ private struct PresenterScrollProbe: NSViewRepresentable {
 }
 
 @MainActor
-private final class PresenterScrollMotion: NSObject {
+private final class PresenterScrollMotion: NSObject, PresenterScrollReceiving {
     weak var probe: NSView?
     var onUserScroll: (() -> Void)?
+    var sourceScrollEnabled = false
     private weak var scrollView: NSScrollView?
     private var displayLink: CADisplayLink?
     private var from: CGFloat = 0
@@ -858,6 +875,25 @@ private final class PresenterScrollMotion: NSObject {
         FileHandle.standardError.write(Data("[PresenterFollow] \(summary)\n".utf8))
     }
     #endif
+
+    @discardableResult
+    func scrollPresenter(_ input: PresenterRelativeScroll) -> Bool {
+        guard sourceScrollEnabled, let scroll = probe?.enclosingScrollView, scroll.window != nil else { return false }
+        let clip = scroll.contentView
+        let document = clip.documentRect
+        guard document.height > clip.bounds.height + 1 else { return false }
+        let distance = input.distance(lineHeight: scroll.verticalLineScroll, pageHeight: clip.bounds.height * 0.85)
+        cancel()
+        onUserScroll?()
+        var destination = clip.bounds
+        destination.origin.y += clip.isFlipped ? distance : -distance
+        let origin = clip.constrainBoundsRect(destination).origin
+        if clip.bounds.origin != origin {
+            clip.scroll(to: origin)
+            scroll.reflectScrolledClipView(clip)
+        }
+        return true
+    }
 
     func follow(_ command: PresenterScrollCommand) -> Bool {
         guard let scroll = probe?.enclosingScrollView, scroll.window != nil else {

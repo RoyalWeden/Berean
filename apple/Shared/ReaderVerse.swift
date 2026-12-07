@@ -600,3 +600,28 @@ enum PresenterFollowSpan {
         min(max(0, readableHeight) * 0.3, max(0, offset))
     }
 }
+
+/// A source reader can fit the chapter while the independently sized audience
+/// cannot. These inputs move only the audience, never the saved reader offset.
+struct PresenterRelativeScroll: Equatable {
+    enum Unit { case points, lines, pages }
+    let delta: CGFloat
+    let unit: Unit
+
+    func distance(lineHeight: CGFloat, pageHeight: CGFloat) -> CGFloat {
+        let factor: CGFloat
+        switch unit {
+        case .points: factor = 1
+        case .lines: factor = lineHeight
+        case .pages: factor = pageHeight
+        }
+        guard delta.isFinite, factor.isFinite, factor > 0 else { return 0 }
+        let result = delta * factor
+        return result.isFinite ? result : 0
+    }
+
+    static func canRelay(sourceHeight: CGFloat, viewportHeight: CGFloat) -> Bool {
+        sourceHeight.isFinite && viewportHeight.isFinite && sourceHeight > 0
+            && viewportHeight > 0 && sourceHeight <= viewportHeight + 1
+    }
+}

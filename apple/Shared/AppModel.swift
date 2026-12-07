@@ -17,6 +17,22 @@ import AppKit
 import UIKit
 #endif
 
+#if os(macOS)
+@MainActor
+protocol PresenterScrollReceiving: AnyObject {
+    @discardableResult func scrollPresenter(_ input: PresenterRelativeScroll) -> Bool
+}
+
+/// A weak, process-only route to the actual audience viewport. No scroll input
+/// is stored in tab state or delivered after a queued task/visit change.
+@MainActor
+struct PresenterScrollRoute {
+    let tabID: String
+    let edition: ChapterEdition
+    weak var receiver: (any PresenterScrollReceiving)?
+}
+#endif
+
 /// The texts the reader offers — the existing app's TRANSLATIONS list (src/lib/bibleTexts.ts): one KJV entry (KJV +
 /// Apocrypha includes the KJV) and one Septuagint (Brenton; `lxx` is served from lxx_brenton.db, electron/db/bible.ts).
 /// `kjv` is not listed but still opens for saved tabs and links.
@@ -428,6 +444,19 @@ final class AppModel {
 
     // MARK: presenter (Mac second window)
     var presenterOpen = false
+    #if os(macOS)
+    @ObservationIgnored var presenterScrollRoute: PresenterScrollRoute?
+
+    @discardableResult
+    func scrollPresenter(from tabID: String, edition: ChapterEdition, input: PresenterRelativeScroll) -> Bool {
+        guard presenterOpen, let tab = activeTab, tab.id == tabID, tab.tabType == .bible,
+              !BibleState(tab.state).compareMode, ChapterEdition(BibleState(tab.state)) == edition,
+              let coverage = presenterCoverage, coverage.tabId == tabID, coverage.edition == edition,
+              coverage.columnID == nil, !coverage.paused,
+              let route = presenterScrollRoute, route.tabID == tabID, route.edition == edition else { return false }
+        return route.receiver?.scrollPresenter(input) == true
+    }
+    #endif
     struct PresenterCoverage: Equatable {
         let tabId: String
         let edition: ChapterEdition
