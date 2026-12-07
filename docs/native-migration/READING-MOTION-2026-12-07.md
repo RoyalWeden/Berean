@@ -61,3 +61,5 @@ CUA kernel expired from inactivity and automatically reinitialized (no manual re
 CleanupviaCloseGenesis20 restored9originaltabs/Alias, thenHome verifiedscreenshot; portrait/CaptureKeyboardOFF/textsize0%gap unchanged. swipe-phone-baseline.json andswipe-phone-final-data.json prove exact original9full active tab rows/all3fullnote rows unchanged,quick_checkok. Physicalphone/E666 untouched. Ownerready74artifactproof preserved; no appsource changed during this follow-up.
 
 GitHubf047PR24head confirmed OPENdraft/base native/m6-navigation. CI workflow accepts pull_request and main pushes; repeatedrunlist shows onlypreviousd4SUCCESS andecCANCELLED, newheadcheckruns containsGitGuardianneutral only. No created/live newCIhandle to watch; don't restartoldrun or alterPRreviewstate to manufacture green. Subsequentdocscommit must inspectlivechecks again.
+
+Hosted reconciliation: after the earlier no-run responses, f047 run47903435448 is now confirmedIN_PROGRESS. This is the exact source/docs checkpoint containing tested app74. Subsequent documentation heads need separate exact checks; do not call in-progress acceptance or rerun an old head.
