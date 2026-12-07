@@ -138,6 +138,15 @@ struct PassagePicker: View {
     @State private var chapters: [Int] = []
     @State private var alternateEdition: ChapterEdition?
     @FocusState private var searchFocused: Bool
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .body) private var searchTextHeight: CGFloat = 24
+    private let searchBottomGap: CGFloat = 8
+
+    private var searchDockHeight: CGFloat { max(48, searchTextHeight + 12) }
+    private var searchContentClearance: CGFloat? {
+        usesCompactLayout ? searchDockHeight + searchBottomGap + 12 : nil
+    }
+    #endif
 
     init(textId: String, currentBook: String, currentChapter: Int, onPick: @escaping (ResolvedPassage) -> Void,
          compact: Bool = false, onPreview: ((ResolvedPassage) -> Void)? = nil) {
@@ -175,11 +184,14 @@ struct PassagePicker: View {
             if usesCompactLayout {
                 GeometryReader { geometry in
                     VStack(spacing: 0) {
-                        compactHeader
+                        compactTextChooser
                         if trimmed.isEmpty { middleColumn(atWidth: geometry.size.width) }
                         else { leftColumn }
                     }
                 }
+                #if os(iOS)
+                .overlay(alignment: .bottom) { floatingSearch }
+                #endif
             } else {
                 HStack(spacing: 0) {
                     leftColumn.frame(width: 250)
@@ -362,6 +374,7 @@ struct PassagePicker: View {
             }
             .listStyle(.sidebar)
             #if os(iOS)
+            .contentMargins(.bottom, searchContentClearance, for: .scrollContent)
             .scrollDismissesKeyboard(usesCompactLayout ? .interactively : .automatic)
             #endif
         }
@@ -485,61 +498,70 @@ struct PassagePicker: View {
         }
     }
 
-    private var compactHeader: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+    #if os(iOS)
+    private var floatingSearch: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 TextField("Reference, words or Strong’s", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .onSubmit(submit)
                     .autocorrectionDisabled()
                     .accessibilityLabel("Search books, references and verse text")
-                    #if os(iOS)
                     .textInputAutocapitalization(.never)
                     .submitLabel(.go)
-                    #endif
                 if !query.isEmpty {
                     Button { query = "" } label: {
                         Label("Clear search", systemImage: "xmark.circle.fill")
                             .labelStyle(.iconOnly).foregroundStyle(.secondary)
-                            #if os(iOS)
                             .frame(width: 44, height: 44).contentShape(.rect)
-                            #endif
                     }
-                }
-                if searchFocused {
-                    Button { searchFocused = false } label: {
-                        Label("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down")
-                            .labelStyle(.iconOnly).foregroundStyle(.secondary)
-                            #if os(iOS)
-                            .frame(width: 44, height: 44).contentShape(.rect)
-                            #endif
-                    }
+                    .buttonStyle(.interactivePlain)
                 }
             }
-            .padding(.horizontal, 16).frame(minHeight: 50)
+            .padding(.leading, 14)
+            .padding(.trailing, query.isEmpty ? 14 : 4)
+            .frame(minHeight: searchDockHeight)
             .glassEffectCompat(interactive: true)
-            Button {
-                searchFocused = false
-                textQuery = ""
-                showingTexts = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "books.vertical").font(.title3).foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(textInfo(text).name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        Text("Bible and other writings").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "arrow.left.arrow.right").font(.subheadline).foregroundStyle(.secondary)
+
+            if searchFocused {
+                Button { searchFocused = false } label: {
+                    Label("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down")
+                        .labelStyle(.iconOnly).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44).contentShape(.circle)
                 }
-                .padding(.horizontal, 14).frame(minHeight: 54)
-                .contentShape(.rect)
+                .buttonStyle(.interactivePlain)
+                .glassEffectCompat(interactive: true)
             }
-            .buttonStyle(.interactivePlain)
-            .accessibilityLabel("Choose text, currently \(textInfo(text).name)")
         }
+        .padding(.horizontal, 16)
+        .padding(.bottom, searchBottomGap)
+    }
+    #endif
+
+    private var compactTextChooser: some View {
+        Button {
+            searchFocused = false
+            textQuery = ""
+            showingTexts = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "books.vertical").font(.title3).foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(textInfo(text).name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    Text("Bible and other writings").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "arrow.left.arrow.right").font(.subheadline).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14).frame(minHeight: 54)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.interactivePlain)
+        .accessibilityLabel("Choose text, currently \(textInfo(text).name)")
         .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
     }
 
@@ -631,6 +653,10 @@ struct PassagePicker: View {
                         }
                         .padding(12)
                     }
+                    #if os(iOS)
+                    .contentMargins(.bottom, searchContentClearance, for: .scrollContent)
+                    .scrollDismissesKeyboard(usesCompactLayout ? .interactively : .automatic)
+                    #endif
                 }
             }
         } else if let b = openBook {
@@ -657,6 +683,10 @@ struct PassagePicker: View {
                         }
                         .padding(12)
                     }
+                    #if os(iOS)
+                    .contentMargins(.bottom, searchContentClearance, for: .scrollContent)
+                    .scrollDismissesKeyboard(usesCompactLayout ? .interactively : .automatic)
+                    #endif
                     .onAppear {
                         if b.id == currentBook, text == textId, chapters.contains(currentChapter) {
                             proxy.scrollTo(currentChapter, anchor: .center)
@@ -757,6 +787,7 @@ struct PassagePicker: View {
             .padding(.vertical, 8)
         }
         #if os(iOS)
+        .contentMargins(.bottom, searchContentClearance, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         #endif
     }
