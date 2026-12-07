@@ -20,6 +20,10 @@ struct LexiconSearchCacheKey: Hashable {
 /// settled edits use the original searchQuery/searchLang state fields for reopening.
 struct LexiconSearchView: View {
     @Environment(AppModel.self) private var app
+    #if os(iOS)
+    @Environment(\.iosBrowserSearchDock) private var browserSearchDock
+    private var dockMetrics = IOSBrowserSearchDockMetrics()
+    #endif
     let tabId: String
     @State private var query: String
     @State private var lang: String
@@ -63,16 +67,22 @@ struct LexiconSearchView: View {
     private var context: ScrollContext { ScrollContext(query: query, lang: lang) }
     private var results: [LexiconEntry] { response?.context == context ? response?.entries ?? [] : [] }
 
+    #if os(iOS)
+    private var floatingSearchDock: IOSBrowserSearchDockContext? {
+        guard let dock = browserSearchDock, dock.tabID == tabId, dock.destination == .lexicon,
+              ownsSearch(context) else { return nil }
+        return dock
+    }
+    #endif
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
-                field
-                    .focused($focused)
-                    .onSubmit { if let first = results.first { open(first.strongsNum, for: context) } }
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
+                #if os(iOS)
+                if floatingSearchDock == nil { inlineField }
+                #else
+                queryField
+                #endif
                 Picker("Language", selection: $lang) {
                     Text("All").tag("all"); Text("Hebrew").tag("H"); Text("Greek").tag("G")
                 }
@@ -94,10 +104,24 @@ struct LexiconSearchView: View {
                 ProgressView("Searching…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        #if os(iOS)
+        .overlay(alignment: .bottom) {
+            if let dock = floatingSearchDock {
+                IOSBrowserSearchDock(context: dock, metrics: dockMetrics, focused: focused,
+                                     onClear: query.isEmpty ? nil : { query = "" }, onDismissKeyboard: { focused = false }) {
+                    queryField
+                } trailing: {
+                    EmptyView()
+                }
+            }
+        }
+        #endif
         .navigationTitle("Lexicon")
         .onChange(of: context) { _, requested in startSearch(requested) }
         .onAppear {
+            #if os(macOS)
             focused = true
+            #endif
             startSearch(context)
         }
         .onDisappear { searchTask?.cancel(); searchTask = nil }
@@ -219,6 +243,10 @@ struct LexiconSearchView: View {
             .frame(maxWidth: .infinity)
             .scrollTargetLayout()
         }
+        #if os(iOS)
+        .contentMargins(.bottom, floatingSearchDock == nil ? nil : dockMetrics.clearance, for: .scrollContent)
+        .scrollDismissesKeyboard(floatingSearchDock == nil ? .automatic : .interactively)
+        #endif
         .scrollPosition($scrollPosition)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
             guard context == requested, let tab = app.activeTab, tab.id == tabId, tab.tabType == .lexicon,
@@ -285,12 +313,33 @@ struct LexiconSearchView: View {
         }
     }
 
-    @ViewBuilder private var field: some View {
+    @ViewBuilder private var queryField: some View {
         #if os(iOS)
+        TextField("Strong's number, word or meaning", text: $query)
+            .textFieldStyle(.plain)
+            .submitLabel(.search)
+            .textInputAutocapitalization(.never)
+            .focused($focused)
+            .onSubmit(openFirstResult)
+            .autocorrectionDisabled()
+        #else
+        TextField("Strong's number, Hebrew or Greek word, or English meaning", text: $query)
+            .textFieldStyle(.roundedBorder)
+            .focused($focused)
+            .onSubmit(openFirstResult)
+            .autocorrectionDisabled()
+        #endif
+    }
+
+    private func openFirstResult() {
+        if let first = results.first { open(first.strongsNum, for: context) }
+    }
+
+    #if os(iOS)
+    private var inlineField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Strong's number, word or meaning", text: $query)
-                .submitLabel(.search)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            queryField
             if !query.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { query = ""; focused = true }
                     .labelStyle(.iconOnly).foregroundStyle(.secondary)
@@ -299,11 +348,8 @@ struct LexiconSearchView: View {
         }
         .padding(.leading, 12).frame(minHeight: 44)
         .background(.fill.tertiary, in: .capsule)
-        #else
-        TextField("Strong's number, Hebrew or Greek word, or English meaning", text: $query)
-            .textFieldStyle(.roundedBorder)
-        #endif
     }
+    #endif
 }
 
 /// A Lexicon tab: the search view until an entry is chosen, then the entry (its toolbar has ‹ › and Search).
