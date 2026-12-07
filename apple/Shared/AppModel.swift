@@ -340,6 +340,7 @@ final class AppModel {
     var idiomHighlightEnabled = true { didSet { saveSetting("idiomHighlightEnabled", .bool(idiomHighlightEnabled)) } }
     /// Live WebKit pages for open YouTube tabs (kept while the tab exists so playback and PiP survive tab switches).
     @ObservationIgnored var youtubePages: [String: AnyObject] = [:]
+    private var youtubePageEpochs: [String: UUID] = [:]
     /// ⇧⌘P (original Cmd+Shift+P): toggle Picture in Picture for the active YouTube tab.
     var pipToggleRequest = 0
     private(set) var idioms: [Idiom] = []
@@ -818,36 +819,107 @@ final class AppModel {
     }
 
     /// A YouTube tab (YouTube space, original `{videoId, playlistId}` state); reuses an open one.
-    func openYouTube(newTab: Bool = false) {
-        if !newTab, let tab = session.allTabs.first(where: { $0.tabType == .youtube }) { select(tab.id, in: tab.spaceId); return }
+    func openYouTube(newTab: Bool = false, preferActiveTab: Bool = false) {
         var state = JSObject(); state["videoId"] = .null; state["playlistId"] = .null
+        if !newTab, preferActiveTab, let current = activeTab {
+            if current.tabType == .youtube { return }
+            if replaceCurrentTab(.youtube, in: .youtube, title: "YouTube", state: state) { return }
+        }
+        if !newTab, let tab = session.allTabs.first(where: { $0.tabType == .youtube }) { select(tab.id, in: tab.spaceId); return }
         openTab(.youtube, in: .youtube, title: "YouTube", state: state)
     }
 
-    /// Load request for a YouTube tab's live page (a transcript hit → video at that moment).
-    var youtubeLoadRequest: (tabId: String, url: URL, nonce: Int)?
+    struct YouTubePageVisit: Hashable {
+        let tabID: String
+        let epoch: UUID?
+    }
+
+    struct YouTubeLoadRequest {
+        let visit: YouTubePageVisit
+        let url: URL
+        let keepMatchingPage: Bool
+        let revision = UUID()
+    }
+
+    /// Load request for an existing YouTube page (a transcript hit → video at that moment).
+    var youtubeLoadRequest: YouTubeLoadRequest?
+
+    func youtubePageVisit(for tabID: String) -> YouTubePageVisit {
+        YouTubePageVisit(tabID: tabID, epoch: youtubePageEpochs[tabID])
+    }
+
+    private func discardYouTubePage(for tabID: String) {
+        youtubePages.removeValue(forKey: tabID)
+        if youtubeLoadRequest?.visit.tabID == tabID { youtubeLoadRequest = nil }
+    }
+
+    private func invalidateYouTubePage(for tabID: String) {
+        discardYouTubePage(for: tabID)
+        youtubePageEpochs[tabID] = UUID()
+    }
+
+    func pruneClosedYouTubePages() {
+        let live = Set(sessions.flatMap(\.allTabs).filter { $0.tabType == .youtube }.map(\.id))
+        for tabID in Set(youtubePages.keys).union(youtubePageEpochs.keys).subtracting(live) {
+            discardYouTubePage(for: tabID)
+            youtubePageEpochs.removeValue(forKey: tabID)
+        }
+    }
 
     /// Opens a video at `startMs` in the YouTube tab (reusing an open one).
-    func openYouTubeVideo(_ videoId: String, startMs: Int = 0) {
+    func openYouTubeVideo(_ videoId: String, startMs: Int = 0, newTab: Bool = false, preferActiveTab: Bool = false) {
         let secs = startMs / 1000
         guard let url = URL(string: "https://www.youtube.com/watch?v=\(videoId)" + (secs > 0 ? "&t=\(secs)s" : "")) else { return }
-        if let tab = session.allTabs.first(where: { $0.tabType == .youtube }) {
+        var state = JSObject(); state["videoId"] = .string(JSString(videoId)); state["playlistId"] = .null
+        state["url"] = .string(JSString(url.absoluteString))
+        if !newTab, preferActiveTab, let current = activeTab {
+            let sameKind = current.tabType == .youtube && current.spaceId == .youtube
+            if sameKind, ["videoId", "playlistId", "url"].allSatisfy({
+                current.state[$0]?.stringValue?.string == state[$0]?.stringValue?.string
+            }) {
+                youtubeLoadRequest = YouTubeLoadRequest(visit: youtubePageVisit(for: current.id), url: url, keepMatchingPage: true)
+                return
+            }
+            let previous = sameKind ? historyLocation(current) : nil
+            if replaceCurrentTab(.youtube, in: .youtube, title: "YouTube", state: state) {
+                // Record explicit video visits without recording routine web navigation.
+                if let previous {
+                    invalidateYouTubePage(for: current.id)
+                    recordAuxiliaryLocationChange(from: previous)
+                }
+                return
+            }
+        }
+        if !newTab, let tab = session.allTabs.first(where: { $0.tabType == .youtube }) {
             update(tab.id, recordHistory: false) { $0.state["url"] = .string(JSString(url.absoluteString)); $0.state["videoId"] = .string(JSString(videoId)) }
-            youtubeLoadRequest = (tab.id, url, (youtubeLoadRequest?.nonce ?? 0) + 1)
+            youtubeLoadRequest = YouTubeLoadRequest(visit: youtubePageVisit(for: tab.id), url: url, keepMatchingPage: false)
             select(tab.id, in: tab.spaceId)
         } else {
-            var state = JSObject(); state["videoId"] = .string(JSString(videoId)); state["playlistId"] = .null
-            state["url"] = .string(JSString(url.absoluteString))
             openTab(.youtube, in: .youtube, title: "YouTube", state: state)
         }
     }
 
     /// The PDF library (a `pdf` tab without `pdfId`, as the original's picker).
     func openPdfLibrary(newTab: Bool = false, preferActiveTab: Bool = false) {
+        if !newTab, preferActiveTab {
+            let previous = activeTab.flatMap { tab -> TabHistoryLocation? in
+                guard tab.tabType == .pdf, tab.spaceId == .scripture,
+                      tab.state["pdfId"]?.stringValue != nil else { return nil }
+                return historyLocation(tab)
+            }
+            var state = JSObject()
+            state["pdfId"] = .null
+            state["page"] = .null
+            state["title"] = .null
+            if replaceCurrentTab(.pdf, in: .scripture, title: "PDFs", state: state) {
+                // Record the switch to the library without recording individual PDF pages.
+                if let previous { recordAuxiliaryLocationChange(from: previous) }
+                return
+            }
+        }
         if !newTab, let tab = session.allTabs.first(where: { $0.tabType == .pdf && $0.state["pdfId"]?.stringValue == nil }) {
             select(tab.id, in: tab.spaceId); return
         }
-        if !newTab, preferActiveTab, replaceCurrentTab(.pdf, in: .scripture, title: "PDFs", state: JSObject()) { return }
         openTab(.pdf, in: .scripture, title: "PDFs", state: JSObject())
     }
 
@@ -1049,6 +1121,8 @@ final class AppModel {
             if scriptureHistoryRestore?.tabID == tabId { scriptureHistoryRestore = nil }
             let closed = list.remove(at: idx)
             sessions[sessionIndex].tabs[sp] = list
+            discardYouTubePage(for: tabId)
+            youtubePageEpochs.removeValue(forKey: tabId)
             if activeTabId(in: sp) == tabId { sessions[sessionIndex].activeTabId[sp] = list.isEmpty ? nil : list[min(idx, list.count - 1)].id }
             if closed.tabType == .note, let id = closed.state["noteId"]?.stringValue?.string {
                 finalizeNoteIfClosed(id)
@@ -1291,6 +1365,7 @@ final class AppModel {
                                               title: title, state: type == .search ? SearchOptionsStore.capturing(state) : state,
                                               originTabId: origin?.id, originSpaceId: origin?.spaceId)
         guard sessions[sessionIndex].replaceTabContent(current.id, with: destination) != nil else { return false }
+        if current.tabType == .youtube || type == .youtube { invalidateYouTubePage(for: current.id) }
         if scriptureHistoryRestore?.tabID == current.id { scriptureHistoryRestore = nil }
         if compareHistoryRestore?.tabID == current.id { compareHistoryRestore = nil }
         navigationHistory.record(previous, in: current.id, limit: tabNavMaxStack)
@@ -1305,7 +1380,8 @@ final class AppModel {
 
     private func restoreLocation(_ location: TabHistoryLocation, for id: String) {
         var destination = location.tab
-        if let current = findTab(id) {
+        let current = findTab(id)
+        if let current {
             let bookmarks = applyingCompareBookmarks(in: current.state, tabID: id)
             if destination.tabType == .bible {
                 destination.state = CompareViewports.clearingPendingSourceJump(
@@ -1327,6 +1403,7 @@ final class AppModel {
             if !reader.compareMode { advanceScripturePositionEpoch(for: id, edition: ChapterEdition(reader)) }
         }
         guard sessions[sessionIndex].replaceTabContent(id, with: destination) != nil else { return }
+        if current?.tabType == .youtube || destination.tabType == .youtube { invalidateYouTubePage(for: id) }
         if destination.tabType == .bible { cacheCompareBookmarkState(destination.state, for: id) }
         currentSearchVisits.removeValue(forKey: id)
         if let stagedSearch {

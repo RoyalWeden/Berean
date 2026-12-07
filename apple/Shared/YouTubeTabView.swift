@@ -13,12 +13,14 @@ import BereanNotes
 @available(iOS 26.0, macOS 26.0, *)
 struct YouTubeTabView: View {
     @Environment(AppModel.self) private var app
-    let tabId: String
+    let visit: AppModel.YouTubePageVisit
     @State private var page: WebPage
 
-    init(tabId: String, app: AppModel) {
-        self.tabId = tabId
-        if let existing = app.youtubePages[tabId] as? WebPage {
+    init(visit: AppModel.YouTubePageVisit, app: AppModel) {
+        self.visit = visit
+        let tabID = visit.tabID
+        let current = app.findTab(tabID)?.tabType == .youtube && app.youtubePageVisit(for: tabID) == visit
+        if current, let existing = app.youtubePages[tabID] as? WebPage {
             _page = State(initialValue: existing)
             _showingHome = State(initialValue: existing.url == nil)
         } else {
@@ -28,7 +30,7 @@ struct YouTubeTabView: View {
             config.mediaPlaybackBehavior = .allowsInlinePlayback
             #endif
             let page = WebPage(configuration: config)
-            app.youtubePages[tabId] = page
+            if current { app.youtubePages[tabID] = page }
             _page = State(initialValue: page)
         }
     }
@@ -47,7 +49,12 @@ struct YouTubeTabView: View {
         "@JacobTheServant98", "@tishacobb2810", "@YahovasSling", "@Yeshua_1s_King", "@Vinny-h1v", "@Keepthe10CommandmentsEatClean",
         "@KeyofDavid-kz5jn", "@womenrepent"]
 
+    private var tabId: String { visit.tabID }
     private var state: JSObject { app.findTab(tabId)?.state ?? JSObject() }
+    private var ownsPage: Bool {
+        app.findTab(tabId)?.tabType == .youtube && app.youtubePageVisit(for: tabId) == visit
+            && app.youtubePages[tabId] === page
+    }
 
     static func videoId(from url: URL?) -> String? {
         guard let url, let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
@@ -64,29 +71,31 @@ struct YouTubeTabView: View {
         .navigationTitle(showingHome ? "YouTube" : (page.title.isEmpty ? "YouTube" : page.title.replacingOccurrences(of: " - YouTube", with: "")))
         .toolbar { toolbar }
         .onAppear {
-            // Drop pages of closed YouTube tabs (stops their playback).
-            for id in app.youtubePages.keys where app.findTab(id) == nil { app.youtubePages[id] = nil }
-            if page.url == nil { restore() }
+            guard ownsPage else { return }
+            app.pruneClosedYouTubePages()
+            if !loadRequestedPage(), showingHome, page.url == nil { restore() }
         }
-        .onDisappear {
-            // A closed tab's page is dropped (stops playback); an open tab keeps its page for when you return.
-            if app.findTab(tabId) == nil { app.youtubePages[tabId] = nil }
-        }
+        .onDisappear { app.pruneClosedYouTubePages() }
         .onChange(of: app.pipToggleRequest) { _, _ in Task { await togglePiP() } }
-        .onChange(of: app.youtubeLoadRequest?.nonce) { _, _ in
-            if let r = app.youtubeLoadRequest, r.tabId == tabId { load(r.url); app.youtubeLoadRequest = nil }
-        }
-        .task {
-            // A request made just before this view existed (tab switched to in the same update).
-            if let r = app.youtubeLoadRequest, r.tabId == tabId { load(r.url); app.youtubeLoadRequest = nil }
+        .onChange(of: app.youtubeLoadRequest?.revision) { _, _ in
+            _ = loadRequestedPage()
         }
         .onChange(of: page.url) { _, url in persist(url) }
         .onChange(of: page.title) { _, raw in
             // The title usually arrives after the URL change.
             let title = raw.replacingOccurrences(of: " - YouTube", with: "").trimmingCharacters(in: .whitespaces)
-            guard !showingHome, !title.isEmpty, app.findTab(tabId)?.title != title else { return }
+            guard ownsPage, !showingHome, !title.isEmpty, app.findTab(tabId)?.title != title else { return }
             app.update(tabId, recordHistory: false) { $0.title = title }
         }
+    }
+
+    @discardableResult
+    private func loadRequestedPage() -> Bool {
+        guard ownsPage, let request = app.youtubeLoadRequest, request.visit == visit else { return false }
+        app.youtubeLoadRequest = nil
+        if request.keepMatchingPage, request.url == page.url { showingHome = false }
+        else { load(request.url) }
+        return true
     }
 
     private func restore() {
@@ -95,12 +104,13 @@ struct YouTubeTabView: View {
     }
 
     private func load(_ url: URL) {
+        guard ownsPage else { return }
         showingHome = false
         page.load(URLRequest(url: url))
     }
 
     private func persist(_ url: URL?) {
-        guard let url, url.absoluteString != lastSaved, url.host?.contains("youtube") == true else { return }
+        guard ownsPage, let url, url.absoluteString != lastSaved, url.host?.contains("youtube") == true else { return }
         lastSaved = url.absoluteString
         let video = Self.videoId(from: url)
         app.update(tabId, recordHistory: false) { tab in
@@ -131,7 +141,9 @@ struct YouTubeTabView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup {
             if !showingHome {
-                Button("Back", systemImage: "chevron.backward") { if let item = page.backForwardList.backList.last { page.load(item) } }
+                Button("Back", systemImage: "chevron.backward") {
+                    if ownsPage, let item = page.backForwardList.backList.last { page.load(item) }
+                }
                     .disabled(page.backForwardList.backList.isEmpty)
                 Button("Channels", systemImage: "list.bullet") { showingHome = true }
                 if let id = Self.videoId(from: page.url), let segments = try? app.transcripts?.transcript(id), !segments.isEmpty {
@@ -141,8 +153,9 @@ struct YouTubeTabView: View {
                             TranscriptList(segments: segments, currentMs: playbackMs) { ms in Task { await seek(ms) } }
                                 .task {
                                     // Follow playback while the transcript is open.
-                                    while !Task.isCancelled {
+                                    while !Task.isCancelled, ownsPage {
                                         let t = (try? await page.callJavaScript("var v=document.querySelector('video');return v?v.currentTime:null;")) as? Double
+                                        guard !Task.isCancelled, ownsPage else { return }
                                         playbackMs = t.map { Int($0 * 1000) }
                                         try? await Task.sleep(for: .milliseconds(500))
                                     }
@@ -178,6 +191,7 @@ struct YouTubeTabView: View {
     }
 
     private func seek(_ ms: Int) async {
+        guard ownsPage else { return }
         _ = try? await page.callJavaScript("var v=document.querySelector('video');if(v){v.currentTime=t;v.play();}",
                                            arguments: ["t": Double(ms) / 1000])
     }
@@ -185,6 +199,7 @@ struct YouTubeTabView: View {
     // MARK: Picture in Picture (WebKit presentation mode on the page's <video>)
 
     private func setPresentation(_ mode: String) async {
+        guard ownsPage else { return }
         _ = try? await page.callJavaScript("""
         var v=document.querySelector('video');
         if(v&&v.webkitSupportsPresentationMode&&v.webkitPresentationMode!==mode&&!(mode==='inline'&&v.webkitPresentationMode==='inline')){v.webkitSetPresentationMode(mode);}
@@ -193,13 +208,14 @@ struct YouTubeTabView: View {
     }
 
     private func togglePiP() async {
+        guard ownsPage else { return }
         let mode = ((try? await page.callJavaScript("var v=document.querySelector('video');return v?v.webkitPresentationMode:'';")) as? String) ?? ""
         await setPresentation(mode == "picture-in-picture" ? "inline" : "picture-in-picture")
     }
 
     /// The original's Markdown link text.
     private func markdown(timestamp: Bool) async -> String? {
-        guard let id = Self.videoId(from: page.url) else { return nil }
+        guard ownsPage, let id = Self.videoId(from: page.url) else { return nil }
         let sourceSession = app.currentSessionId
         // Snapshot one video's time, title and channel in a single page turn. YouTube's SPA
         // can retain the previous video's metadata after changing the URL.
@@ -221,7 +237,7 @@ struct YouTubeTabView: View {
         var seconds=player&&typeof player.getCurrentTime==='function'?player.getCurrentTime():video?video.currentTime:0;
         return {id:vid,title:data.title||'',channel:data.author||'',seconds:Number.isFinite(seconds)?Math.max(0,seconds):0};
         """, arguments: ["vid": id])
-        guard sourceSession == app.currentSessionId, app.findTab(tabId)?.tabType == .youtube,
+        guard sourceSession == app.currentSessionId, ownsPage,
               Self.videoId(from: page.url) == id else { return nil }
         guard let sample = sample as? [String: Any], sample["id"] as? String == id else {
             app.userMessage = "The video is still loading. Try copying its link again."
@@ -242,13 +258,14 @@ struct YouTubeTabView: View {
     }
 
     private func copyLink(timestamp: Bool) async {
-        guard let text = await markdown(timestamp: timestamp) else { return }
+        guard let text = await markdown(timestamp: timestamp), ownsPage else { return }
         Clipboard.copy(text)
         app.userMessage = timestamp ? "Timestamp link copied." : "Video link copied."
     }
 
     private func insert(into noteId: String) async {
-        guard let text = await markdown(timestamp: true), let notes = app.notes, let note = try? notes.one(noteId), note.deletedAt == nil else { return }
+        guard let text = await markdown(timestamp: true), ownsPage,
+              let notes = app.notes, let note = try? notes.one(noteId), note.deletedAt == nil else { return }
         let sep = note.content.isEmpty || note.content.hasSuffix("\n") ? "" : "\n"
         do {
             try notes.update(noteId, .init(content: note.content + sep + text + "\n"))

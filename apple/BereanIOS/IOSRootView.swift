@@ -367,7 +367,8 @@ struct IOSRootView: View {
                 PdfTabView(tabId: tab.id).id(tab.id)
             case .youtube:
                 if #available(iOS 26.0, macOS 26.0, *) {
-                    YouTubeTabView(tabId: tab.id, app: app).id(tab.id)
+                    let visit = app.youtubePageVisit(for: tab.id)
+                    YouTubeTabView(visit: visit, app: app).id(visit)
                 } else {
                     ContentUnavailableView("YouTube Needs iOS 26", systemImage: "play.rectangle",
                                            description: Text("Update to iOS 26 or later to watch YouTube in Berean."))

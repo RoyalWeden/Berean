@@ -795,8 +795,8 @@ struct CommandPalette: View {
         if videoHits.query == trimmed {
             for hit in videoHits.hits {
                 out.append(Item(id: "video-\(hit.videoId)", group: "Videos", title: hit.title,
-                                detail: "\(TranscriptService.clock(hit.startMs)) · \(hit.snippet)", symbol: "play.rectangle") { _ in
-                    app.openYouTubeVideo(hit.videoId, startMs: hit.startMs)
+                                detail: "\(TranscriptService.clock(hit.startMs)) · \(hit.snippet)", symbol: "play.rectangle") { inNewTab in
+                    app.openYouTubeVideo(hit.videoId, startMs: hit.startMs, newTab: inNewTab, preferActiveTab: preferActiveTab)
                 })
             }
         }
@@ -809,7 +809,7 @@ struct CommandPalette: View {
             ("History", "clock", { inNewTab in app.openHistory(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
             ("Tags", "tag", { inNewTab in app.openTags(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
             ("PDFs", "doc.richtext", { inNewTab in app.openPdfLibrary(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
-            ("YouTube", "play.rectangle", { inNewTab in app.openYouTube(newTab: inNewTab) }),
+            ("YouTube", "play.rectangle", { inNewTab in app.openYouTube(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
             ("Search Lexicon", "character.book.closed", { inNewTab in app.openLexiconSearch(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
             ("New Workspace", "square.stack", { _ in app.newWorkspace() }),
         ]
