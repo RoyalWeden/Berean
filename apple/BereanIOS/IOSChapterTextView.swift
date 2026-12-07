@@ -78,6 +78,9 @@ struct IOSChapterTextView: UIViewRepresentable {
     var onTagClick: (String, Int?) -> Void
     var onHighlight: (Piece, String) -> Void
     var onStep: (Int) -> Void
+    var canSwipeChapter: (Int) -> Bool = { _ in true }
+    var onChapterSwipe: ((NavigationSwipeProgress?) -> Void)? = nil
+    var onChapterSwipeCommit: ((Int) -> Void)? = nil
     var canPullChapter: (Int) -> Bool = { _ in false }
     var onChapterPull: (ChapterPullCue?) -> Void = { _ in }
     var onChapterPullCommit: (Int) -> Void = { _ in }
@@ -155,17 +158,25 @@ struct IOSChapterTextView: UIViewRepresentable {
         pinch.delegate = context.coordinator
         view.addGestureRecognizer(pinch)
 
-        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
-            let swipe = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipe(_:)))
-            swipe.direction = direction
-            swipe.numberOfTouchesRequired = 1
+        if onChapterSwipe != nil {
+            let swipe = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipe(_:)))
+            swipe.maximumNumberOfTouches = 1
             swipe.delegate = context.coordinator
             view.addGestureRecognizer(swipe)
+        } else {
+            for direction: UISwipeGestureRecognizer.Direction in [.left, .right] {
+                let swipe = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.legacySwipe(_:)))
+                swipe.direction = direction
+                swipe.numberOfTouchesRequired = 1
+                swipe.delegate = context.coordinator
+                view.addGestureRecognizer(swipe)
+            }
         }
         return view
     }
 
     static func dismantleUIView(_ view: ReaderTextView, coordinator: Coordinator) {
+        coordinator.cancelChapterSwipe(deferFeedback: true)
         guard let position = coordinator.readingPosition(in: view) else { return }
         coordinator.parent.savePosition(position)
     }
@@ -185,6 +196,9 @@ struct IOSChapterTextView: UIViewRepresentable {
         let newHistory = historyRestore.map { $0.revision != coordinator.inboundHistory } ?? false
         let newTarget = incomingTarget.map { $0 != coordinator.inboundTarget } ?? false
         let newArrival = !samePassage || coordinator.inboundEpoch != positionEpoch || newHistory || newTarget
+        if newArrival || !selectedVerses.isEmpty {
+            coordinator.cancelChapterSwipe(deferFeedback: true)
+        }
         if newArrival {
             coordinator.viewportGeneration = UUID()
             coordinator.viewportReady = false
@@ -816,6 +830,27 @@ struct IOSChapterTextView: UIViewRepresentable {
         var parent: IOSChapterTextView
         var key: Key?
 
+        private struct ChapterSwipe {
+            let direction: Int
+            let passageID: String
+            let positionEpoch: UInt64
+            var didArm = false
+        }
+        private var chapterSwipe: ChapterSwipe?
+
+        fileprivate func cancelChapterSwipe(deferFeedback: Bool = false) {
+            guard chapterSwipe != nil else { return }
+            chapterSwipe = nil
+            if deferFeedback {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, chapterSwipe == nil else { return }
+                    parent.onChapterSwipe?(nil)
+                }
+            } else {
+                parent.onChapterSwipe?(nil)
+            }
+        }
+
         private var chapterPull: ChapterPullCue?
         private var chapterPullIntent = ChapterPullIntent(armDistance: 112, disarmDistance: 88)
 
@@ -1239,7 +1274,10 @@ struct IOSChapterTextView: UIViewRepresentable {
                 if trimmed.length == 0 { textView.selectedTextRange = nil }
                 else { textView.selectedRange = trimmed }
             }
-            if trimmed.length > 0 { beginNativeTextSelection(in: textView) }
+            if trimmed.length > 0 {
+                cancelChapterSwipe(deferFeedback: true)
+                beginNativeTextSelection(in: textView)
+            }
         }
 
         private var textSelectionCleanupQueued = false
@@ -1474,8 +1512,14 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard gesture is UITapGestureRecognizer, let view = gesture.view as? UITextView else { return true }
+            guard let view = gesture.view as? UITextView else { return true }
             let point = touch.location(in: view)
+            if gesture is UIPanGestureRecognizer {
+                // Reserve the outer 24 points for the root's history swipe.
+                let x = point.x - view.bounds.minX
+                return x > 24 && x < view.bounds.width - 24
+            }
+            guard gesture is UITapGestureRecognizer else { return true }
             let hit = readerTap(at: point, in: view)
             // Body taps come from the passive touch observer. They must not
             // wait for UIKit's cross-verse word-double-tap failure graph.
@@ -1499,9 +1543,15 @@ struct IOSChapterTextView: UIViewRepresentable {
             guard let view = gesture.view as? UITextView else { return false }
             if gesture is UITapGestureRecognizer { traceTap("begin-tap", in: view); return true }
             if gesture is UIPinchGestureRecognizer { return view.selectedRange.length == 0 }
-            guard parent.selectedVerses.isEmpty, pinchStartSize == nil else { return false }
-            let x = gesture.location(in: view).x - view.bounds.minX
-            return x > 24 && x < view.bounds.width - 24 && view.selectedRange.length == 0
+            guard permitsChapterSwipe(in: view) else { return false }
+            if gesture is UISwipeGestureRecognizer {
+                let x = gesture.location(in: view).x - view.bounds.minX
+                return x > 24 && x < view.bounds.width - 24
+            }
+            guard let swipe = gesture as? UIPanGestureRecognizer else { return false }
+            let velocity = swipe.velocity(in: view)
+            return abs(velocity.x) > 1.5 * abs(velocity.y)
+                && parent.canSwipeChapter(velocity.x < 0 ? 1 : -1)
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
@@ -1511,6 +1561,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         @objc func resizeText(_ gesture: UIPinchGestureRecognizer) {
             switch gesture.state {
             case .began:
+                cancelChapterSwipe()
                 pinchStartSize = parent.baseFontSize
             case .changed:
                 guard let start = pinchStartSize, gesture.scale.isFinite else { return }
@@ -1531,9 +1582,56 @@ struct IOSChapterTextView: UIViewRepresentable {
             }
         }
 
-        @objc func swipe(_ gesture: UISwipeGestureRecognizer) {
+        private func permitsChapterSwipe(in view: UITextView) -> Bool {
+            parent.selectedVerses.isEmpty && view.selectedRange.length == 0 && pinchStartSize == nil
+        }
+
+        @objc func legacySwipe(_ gesture: UISwipeGestureRecognizer) {
             guard gesture.state == .recognized, parent.selectedVerses.isEmpty, pinchStartSize == nil else { return }
             parent.onStep(gesture.direction == .left ? 1 : -1)
+        }
+
+        @objc func swipe(_ gesture: UIPanGestureRecognizer) {
+            guard let view = gesture.view as? UITextView else { return }
+            switch gesture.state {
+            case .began:
+                let direction = gesture.velocity(in: view).x < 0 ? 1 : -1
+                guard permitsChapterSwipe(in: view), parent.canSwipeChapter(direction) else { return }
+                cancelChapterPull()
+                chapterSwipe = ChapterSwipe(direction: direction, passageID: parent.passageId, positionEpoch: parent.positionEpoch)
+            case .changed, .ended:
+                break
+            default:
+                cancelChapterSwipe()
+                return
+            }
+            guard var swipe = chapterSwipe, swipe.passageID == parent.passageId,
+                  swipe.positionEpoch == parent.positionEpoch, permitsChapterSwipe(in: view),
+                  parent.canSwipeChapter(swipe.direction) else {
+                cancelChapterSwipe()
+                return
+            }
+            // Use window coordinates so simultaneous text scrolling doesn't add
+            // content-offset changes to the measured finger travel.
+            let travel = gesture.translation(in: view.window)
+            let inward = travel.x * CGFloat(-swipe.direction)
+            let width = view.bounds.width
+            let ready = HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: travel.y, width: width)
+            if gesture.state == .ended {
+                cancelChapterSwipe()
+                if ready { (parent.onChapterSwipeCommit ?? parent.onStep)(swipe.direction) }
+                return
+            }
+            if ready, !swipe.didArm {
+                swipe.didArm = true
+                chapterSwipe = swipe
+                if UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
+                    selectionFeedback.selectionChanged()
+                }
+            }
+            let progress = HorizontalNavigationIntent.progress(distance: inward, width: width)
+            let horizontal = inward >= 1.5 * abs(travel.y)
+            parent.onChapterSwipe?(NavigationSwipeProgress(direction: swipe.direction, progress: horizontal ? progress : 0))
         }
     }
 }

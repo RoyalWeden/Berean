@@ -594,6 +594,8 @@ struct ScriptureView: View {
     var editionFlipRequest: Int = 0
     var dockClearance: CGFloat = 0
     var sideBySideReaderControls = false
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var chapterSwipe: NavigationSwipeProgress?
     #endif
     private enum CopyAction {
         case verses, reference
@@ -1051,11 +1053,28 @@ struct ScriptureView: View {
         }
         .onChange(of: ChapterEdition(st)) { _, edition in
             chapterPull = nil
+            #if os(iOS)
+            chapterSwipe = nil
+            #endif
             if chapterStepArrival?.chapter != edition { chapterStepArrival = nil }
             #if os(macOS)
             if chapterFindVisible { closeChapterFind() }
             #endif
         }
+        #if os(iOS)
+        .overlay {
+            if let swipe = chapterSwipe, selection.isEmpty {
+                let target = chapterNeighbors?.source == ChapterEdition(st)
+                    ? chapterNeighbors?.destination(swipe.direction) : nil
+                let title = target.map { Reference.readerChapterLabel($0.book, $0.chapter, textId: $0.text) }
+                    ?? (swipe.direction < 0 ? "Previous Chapter" : "Next Chapter")
+                IOSNavigationSwipeFeedback(progress: swipe.progress, title: title,
+                    symbol: swipe.direction < 0 ? "chevron.left" : "chevron.right",
+                    leading: (swipe.direction < 0) == (layoutDirection == .leftToRight))
+            }
+        }
+        .onDisappear { chapterSwipe = nil }
+        #endif
         .overlay(alignment: actionAlignment) {
             if showActions {
                 selectionBar(st)
@@ -1660,6 +1679,12 @@ struct ScriptureView: View {
         let rv = readerVerses(st)
         let edition = ChapterEdition(st)
         let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: edition)
+        let workspaceID = app.currentSessionId
+        let ownsSwipe = {
+            app.currentSessionId == workspaceID && app.activeTab?.id == tabId && app.activeTab?.tabType == .bible
+                && !state.compareMode && ChapterEdition(state) == edition
+                && app.scripturePositionEpoch(for: tabId, edition: edition) == positionEpoch
+        }
         var style = readerStyle(st)
         let baseSize = pinchFontSize ?? style.fontSize
         style.fontSize = baseSize * scriptureTypeScale
@@ -1719,6 +1744,15 @@ struct ScriptureView: View {
             },
             onHighlight: { piece, color in highlightRange(piece.verse, piece.start, piece.end, color, st, rv) },
             onStep: { step($0) },
+            canSwipeChapter: { ownsSwipe() && canStep($0, from: st) },
+            onChapterSwipe: { cue in
+                guard ownsSwipe() || cue == nil else { return }
+                chapterSwipe = cue
+            },
+            onChapterSwipeCommit: { direction in
+                guard ownsSwipe() else { return }
+                step(direction, feedbackOnCommit: false)
+            },
             canPullChapter: { pullDestination($0, from: st) != nil },
             onChapterPull: { pull in withAnimation(.easeOut(duration: 0.15)) { chapterPull = pull } },
             onChapterPullCommit: { step($0, fromPull: true) },
@@ -2118,7 +2152,7 @@ struct ScriptureView: View {
 
     /// Previous / next chapter by the chapters the book really has (prologue chapter 0, gaps, Hermas numbering), then the
     /// neighbouring book — like bibleNav.ts getPrev/NextChapterRef, generalised from the actual chapter list.
-    func step(_ delta: Int, fromPull: Bool = false) {
+    func step(_ delta: Int, fromPull: Bool = false, feedbackOnCommit: Bool = true) {
         chapterStepTask?.cancel()
         guard let source = app.findTab(tabId), app.activeTab?.id == tabId else { return }
         let reader = BibleState(source.state)
@@ -2151,7 +2185,7 @@ struct ScriptureView: View {
                 applyPassageSelection(state, restoringReader: true)
             }
             #if os(iOS)
-            if !fromPull { readerNavigationFeedback() }
+            if !fromPull && feedbackOnCommit { readerNavigationFeedback() }
             #endif
         }
     }

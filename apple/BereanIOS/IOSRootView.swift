@@ -10,7 +10,15 @@ import BereanNotes
 private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
     let enabled: Bool
     let edge: UIRectEdge
+    let identity: String
     let action: () -> Void
+    let onProgress: (CGFloat?) -> Void
+
+    final class Coordinator {
+        var identity: String?
+        var armed = false
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
     func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
         let recognizer = UIScreenEdgePanGestureRecognizer()
@@ -24,11 +32,38 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
-        guard enabled, recognizer.state == .ended else { return }
+        let owner = context.coordinator
         let translation = recognizer.translation(in: recognizer.view)
-        let inwardDistance = edge == .right ? -translation.x : translation.x
-        guard inwardDistance >= 44, inwardDistance >= abs(translation.y) * 1.5 else { return }
-        action()
+        let inward = edge == .right ? -translation.x : translation.x
+        let width = recognizer.view?.bounds.width ?? 0
+        switch recognizer.state {
+        case .began:
+            owner.identity = enabled ? identity : nil
+            owner.armed = false
+        case .changed:
+            guard enabled, owner.identity == identity else { onProgress(nil); return }
+            let progress = abs(translation.x) >= abs(translation.y) * 1.5
+                ? HorizontalNavigationIntent.progress(distance: inward, width: width) : 0
+            let armed = progress >= 1
+            if armed, !owner.armed,
+               UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
+                UISelectionFeedbackGenerator().selectionChanged()
+            }
+            owner.armed = armed
+            onProgress(progress)
+        case .ended:
+            let commit = enabled && owner.identity == identity
+                && HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: translation.y, width: width)
+            owner.identity = nil
+            owner.armed = false
+            onProgress(nil)
+            if commit { action() }
+        case .cancelled, .failed:
+            owner.identity = nil
+            owner.armed = false
+            onProgress(nil)
+        default: break
+        }
     }
 }
 
@@ -41,6 +76,16 @@ struct IOSRootView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var contentWidth: CGFloat = 0
     @State private var showArchive = false
+    private struct HistorySwipePreview {
+        let forward: Bool
+        let progress: CGFloat
+    }
+    @State private var historySwipe: HistorySwipePreview?
+
+    private var historyGestureIdentity: String {
+        guard let tab = app.activeTab else { return app.currentSessionId }
+        return "\(app.currentSessionId)|\(tab.id)|\(tab.type)|\(tab.navigationLabel)"
+    }
     @State private var readerArchiveUndo: ReaderArchiveUndo?
     @State private var archiveNoticeHeight: CGFloat = 0
 
@@ -98,8 +143,26 @@ struct IOSRootView: View {
                 .gesture(HistoryEdgeSwipe(
                     enabled: app.canGoBack && !keyboardUp,
                     edge: layoutDirection == .rightToLeft ? .right : .left,
-                    action: goBackFromEdge
+                    identity: historyGestureIdentity,
+                    action: { goFromHistoryEdge(forward: false) },
+                    onProgress: { historySwipe = $0.map { HistorySwipePreview(forward: false, progress: $0) } }
                 ))
+                .simultaneousGesture(HistoryEdgeSwipe(
+                    enabled: app.canGoForward && !keyboardUp,
+                    edge: layoutDirection == .rightToLeft ? .left : .right,
+                    identity: historyGestureIdentity,
+                    action: { goFromHistoryEdge(forward: true) },
+                    onProgress: { historySwipe = $0.map { HistorySwipePreview(forward: true, progress: $0) } }
+                ))
+                .overlay {
+                    if let preview = historySwipe {
+                        IOSNavigationSwipeFeedback(progress: preview.progress,
+                            title: preview.forward ? "Forward" : "Back",
+                            symbol: preview.forward ? "chevron.forward" : "chevron.backward",
+                            leading: !preview.forward)
+                    }
+                }
+                .onChange(of: historyGestureIdentity) { historySwipe = nil }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if readerEdition == nil && browserDockDestination == nil && !keyboardUp { bottomControls }
                 }
@@ -216,11 +279,14 @@ struct IOSRootView: View {
             && !app.gettingStartedShown && !app.askBereanShown && app.idiomDraft == nil && !app.showStudyTrail
     }
 
-    private func goBackFromEdge() {
-        guard app.canGoBack, !keyboardUp else { return }
-        app.goBack()
-        if UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    private func goFromHistoryEdge(forward: Bool) {
+        guard !keyboardUp else { return }
+        if forward {
+            guard app.canGoForward else { return }
+            app.goForward()
+        } else {
+            guard app.canGoBack else { return }
+            app.goBack()
         }
     }
 
@@ -1135,14 +1201,15 @@ struct TabCardsSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: tab.symbol).font(.caption.weight(.semibold))
-                    Text(tab.tabType == .bible ? "Scripture" : (tab.tabType?.rawValue ?? tab.type).capitalized).font(.caption.weight(.semibold))
+                    Text(tab.tabType == .bible ? "Scripture" : (tab.tabType?.rawValue ?? tab.type).capitalized)
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .lineLimit(1)
                     Spacer(minLength: 0)
                     if tab.isPinned { Image(systemName: "pin.fill").font(.caption2) }
                 }
                 .foregroundStyle(tab.tint)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(tab.tint.opacity(0.14))
+                .padding(.leading, 12).padding(.trailing, isSelecting ? 42 : 44)
+                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(tab.navigationLabel).font(.headline).foregroundStyle(.primary)
                         .lineLimit(2).multilineTextAlignment(.leading)
@@ -1160,14 +1227,16 @@ struct TabCardsSheet: View {
                     TabCardPreview(tab: tab)
                     Spacer(minLength: 0)
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, minHeight: 154, alignment: .topLeading)
+                .padding(.horizontal, 12).padding(.bottom, 12)
+                .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
             }
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
             .overlay {
-                RoundedRectangle(cornerRadius: 16).strokeBorder(current ? Color.accentColor : Color.secondary.opacity(0.18), lineWidth: current ? 2.5 : 1)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(current ? Color.accentColor.opacity(0.85) : Color.secondary.opacity(0.12), lineWidth: current ? 1.8 : 0.7)
             }
-            .contentShape(.rect(cornerRadius: 16))
+            .shadow(color: Color.black.opacity(current ? 0.07 : 0.035), radius: 8, y: 3)
+            .contentShape(.rect(cornerRadius: 20))
         }
         .buttonStyle(.interactivePlain)
         .disabled(isSelecting && !eligible)
@@ -1183,12 +1252,12 @@ struct TabCardsSheet: View {
                     }
                     withAnimation(.snappy) { app.close(tab.id) }
                 } label: {
-                    Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24).background(.thinMaterial, in: .circle)
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28).glassEffectCompat(interactive: true)
                         .frame(width: 44, height: 44).contentShape(.rect)
                 }
                 .buttonStyle(.interactivePlain)
-                .offset(x: 8, y: -8)
+                .padding(.top, 0).padding(.trailing, 0)
                 .accessibilityLabel("Close \(tab.navigationLabel)")
             }
         }
@@ -1498,6 +1567,8 @@ struct ArchivedTabsPage: View {
 /// A new request clears the previous text and ignores late async completions.
 private struct TabCardPreview: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var previewFontSize: CGFloat = 14
     let tab: BereanWorkspace.Tab
     @State private var text = ""
     @State private var noteSource: String?
@@ -1518,8 +1589,12 @@ private struct TabCardPreview: View {
             if !leading.isEmpty {
                 Text(leading).font(.caption.weight(.medium)).foregroundStyle(tab.tint)
             }
-            if let noteSource, !noteSource.isEmpty {
-                MarkdownText(noteSource, maxBlocks: 4, interactive: false)
+            if let noteSource, !noteSource.isEmpty, dynamicTypeSize.isAccessibilitySize {
+                Text(notePreviewExcerpt(noteSource, limit: 400))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+            } else if let noteSource, !noteSource.isEmpty {
+                MarkdownText(noteSource, maxBlocks: 3, interactive: false)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(String(notePreviewExcerpt(noteSource, limit: 400).characters))
                     .font(.subheadline)
@@ -1529,7 +1604,7 @@ private struct TabCardPreview: View {
                     .clipped()
             } else if !text.isEmpty {
                 Text(text)
-                    .font(tab.tabType == .bible ? .system(.subheadline, design: .serif) : .subheadline)
+                    .font(tab.tabType == .bible ? ScriptureFont.font(app.scriptureFontFamily, size: Double(previewFontSize)) : .subheadline)
                     .foregroundStyle(.secondary).lineSpacing(2).lineLimit(4)
                     .multilineTextAlignment(.leading)
             } else {
@@ -1561,14 +1636,27 @@ private struct TabCardPreview: View {
             case .note:
                 if let id = tab.state["noteId"]?.stringValue?.string, let note = try? app.notes?.one(id) {
                     noteContent = note.content
+                } else if tab.state["noteId"]?.stringValue == nil {
+                    switch tab.state["listFolderId"]?.stringValue?.string {
+                    case "all": preview = "Browse and search all your notes"
+                    case "trash": preview = "Recently deleted notes"
+                    case "sys:daily": preview = "Daily notes, arranged by date"
+                    case "sys:verse": preview = "Notes connected to Scripture"
+                    case nil: preview = "Folders, recent notes and saved passages"
+                    default: preview = "Notes in this folder"
+                    }
                 }
             case .lexicon:
-                if let id = tab.state["strongsNum"]?.stringValue?.string, let entry = await app.lexicon.entry(id) {
+                if let id = tab.state["strongsNum"]?.stringValue?.string, !id.isEmpty, let entry = await app.lexicon.entry(id) {
                     caption = entry.lemma
                     preview = entry.gloss.isEmpty ? entry.definition : entry.gloss
+                } else if tab.state["strongsNum"]?.stringValue?.string.isEmpty != false {
+                    caption = "Search the lexicon"
+                    preview = tab.state["searchQuery"]?.stringValue?.string ?? "Strong’s numbers, words and meanings"
+                    if preview.isEmpty { preview = "Strong’s numbers, words and meanings" }
                 }
             case .search:
-                caption = "Search all texts"
+                caption = "Scripture search"
                 preview = tab.state["query"]?.stringValue?.string ?? ""
             case .youtube:
                 caption = "YouTube"
