@@ -251,14 +251,22 @@ private final class ChapterPullScrollView: NSScrollView {
         }
     }
 
-    /// Expose audience movement to accessibility too when this reader has no
-    /// local scroll range. It uses exactly the same guarded, synchronous route.
-    override func accessibilityPerformScrollDown() -> Bool {
-        relayPresenter(.init(delta: 1, unit: .pages)) || super.accessibilityPerformScrollDown()
-    }
-
-    override func accessibilityPerformScrollUp() -> Bool {
-        relayPresenter(.init(delta: -1, unit: .pages)) || super.accessibilityPerformScrollUp()
+    /// VoiceOver can move the audience even when this reader has no local
+    /// scroll range. These actions use the same guarded, synchronous route.
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        let inherited = super.accessibilityCustomActions() ?? []
+        guard let documentView, let parent = reader?.parent,
+              parent.presenterRange != nil, !parent.presenterPaused,
+              PresenterRelativeScroll.canRelay(sourceHeight: documentView.frame.height,
+                  viewportHeight: contentView.bounds.height) else { return inherited }
+        return inherited + [
+            NSAccessibilityCustomAction(name: "Scroll Presenter Down") { [weak self] in
+                self?.relayPresenter(.init(delta: 1, unit: .pages)) ?? false
+            },
+            NSAccessibilityCustomAction(name: "Scroll Presenter Up") { [weak self] in
+                self?.relayPresenter(.init(delta: -1, unit: .pages)) ?? false
+            }
+        ]
     }
 
     private func relayPresenter(_ input: PresenterRelativeScroll) -> Bool {
