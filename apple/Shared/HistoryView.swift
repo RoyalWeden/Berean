@@ -491,7 +491,7 @@ struct HistoryView: View {
     }
 
     private func rememberReturn(to entry: HistoryEntry) {
-        guard let destination = app.activeTab?.id, destination != tabId else { return }
+        guard let destination = app.activeTab, destination.id != tabId || destination.tabType != .history else { return }
         app.historyReturnRows[tabId] = entry.id
 
     }
