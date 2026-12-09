@@ -2,7 +2,7 @@
 
 ## December9 active ownership and next Claude packet
 
-Codex owns integrated current-tab routing and Advanced Search scope acceptance at49cb2fa5. Do not reimplement prior iPhone fresh-document-reader behavior; latest owner policy explicitly supersedes it. Source edits are committed; Mac/device compile passed, Simulator/signatures/runtime matrix still underway. See IOS-NAVIGATION-AND-SCOPE-2026-12-09.md and current HANDOFF.
+Codex owns integrated current-tab routing and Advanced Search scope acceptance at49cb2fa5. Do not reimplement prior iPhone fresh-document-reader behavior; latest owner policy explicitly supersedes it. Implementation at49cb2fa5 plus History fix13a28604 is committed; all3builds/signatures and scoped Mac/Simulator acceptance pass. CC35 broader tests remain ready. See IOS-NAVIGATION-AND-SCOPE-2026-12-09.md and current HANDOFF.
 
 Claude-ready CC35 — independent navigation/accessibility stress (not externally dispatched): after Codex scoped acceptance, test same-ID pinned Go/search/result/note/Strong’s/history transitions with existing matching destinations elsewhere; explicit NewTab adds exactly one. Verify back/forward and first-visible verse after cancellation/retraction/rapid return, keyboard Find protection, VoiceOver and largest text. Use an owned QA tab/simulator; preserve original full rows and notes. Record exact source, app flags and counts, failures and cleanup in HANDOFF/CURRENT plus focused evidence. Coordinate before shared routing/root edits; no physical install, merges or signing changes.
 

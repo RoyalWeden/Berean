@@ -1,5 +1,11 @@
 # Native install-ready handoff
 
+## December9 ready artifacts
+
+Native app source13a28604, owner checkout fast-forwarded through documentation successor. Mac, signed iPhone and Simulator builds and strict deep signatures/DevIDs/no-cloud-groups/signing SHA PASS; post-UI binary hashes reverified. Receipt `build/apple/qa-evidence/20261209/owner-ready-artifacts.json`, all3 logs/source receipts in20261207. Physical phone not installed. No app/build input changes after13a28604. Read HANDOFF for actual scoped tests, QA metadata timestamp caveat and remaining accessibility/pinned/default-size checks.
+
+Quit the old Mac Dev app, then `cd /Users/roywe/Berean-native` and `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app`. With the intended iPhone connected/unlocked, use the same directory and `npm run native:ios:device`. Every successor must rebuild/reverify changed code and repeat these simple commands in its final owner reply.
+
 Before every usage handoff, prepare the final development build in `/Users/roywe/Berean-native` so the owner can use it from Terminal. Start this preparation early enough to finish verification before handing over.
 
 ## Stage the final source
