@@ -138,11 +138,12 @@ struct GoSheet: View {
     var recents: [RecentPassage] { Array(app.recentPassages.prefix(5)) }
     var lastPassage: RecentPassage { app.recentPassages.first ?? RecentPassage(textId: app.defaultText, bookId: "GEN", chapter: 1) }
     private var preferActiveTab: Bool { !newTab }
+    private var openingIntent: TabOpeningIntent { newTab ? .newTab : .currentTab }
 
     private func openRecentPassage(_ passage: RecentPassage) {
         app.openScripture(bookId: passage.bookId, chapter: passage.chapter, verse: passage.verse,
                           endVerse: passage.endVerse, textId: passage.textId, reuseTab: !newTab,
-                          verseGroups: passage.verseGroups ?? [], preferActiveTab: preferActiveTab)
+                          verseGroups: passage.verseGroups ?? [], preferActiveTab: preferActiveTab, intent: openingIntent)
     }
 
     private var preferredText: String? {
@@ -157,17 +158,17 @@ struct GoSheet: View {
     private var destinations: [(title: String, symbol: String, tint: Color, run: () -> Void)] {
         var out: [(title: String, symbol: String, tint: Color, run: () -> Void)] = [
             ("Scripture", "book", .blue, { openRecentPassage(lastPassage) }),
-            ("Notes", "note.text", .orange, { app.openNotesHome(newTab: newTab, preferActiveTab: preferActiveTab) }),
+            ("Notes", "note.text", .orange, { app.openNotesHome(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
             ("Study Trail", "point.topleft.down.to.point.bottomright.curvepath", .blue, { app.showStudyTrail = true }),
-            ("History", "clock", .secondary, { app.openHistory(newTab: newTab, preferActiveTab: preferActiveTab) }),
-            ("Lexicon", "character.book.closed", .green, { app.openLexiconSearch(newTab: newTab, preferActiveTab: preferActiveTab) }),
+            ("History", "clock", .secondary, { app.openHistory(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
+            ("Lexicon", "character.book.closed", .green, { app.openLexiconSearch(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
             ("New Note", "square.and.pencil", .orange, {
-                if let id = app.newNote(openEditor: false) { app.openNote(id, newTab: newTab, preferActiveTab: preferActiveTab) }
+                if let id = app.newNote(openEditor: false) { app.openNote(id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
             }),
-            ("Today's Note", "calendar", .orange, { app.openTodayDailyNote(newTab: newTab, preferActiveTab: preferActiveTab) }),
-            ("Tags", "tag", .secondary, { app.openTags(newTab: newTab, preferActiveTab: preferActiveTab) }),
-            ("PDFs", "doc.richtext", .secondary, { app.openPdfLibrary(newTab: newTab, preferActiveTab: preferActiveTab) }),
-            ("YouTube", "play.rectangle", .secondary, { app.openYouTube(newTab: newTab, preferActiveTab: preferActiveTab) }),
+            ("Today's Note", "calendar", .orange, { app.openTodayDailyNote(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
+            ("Tags", "tag", .secondary, { app.openTags(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
+            ("PDFs", "doc.richtext", .secondary, { app.openPdfLibrary(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
+            ("YouTube", "play.rectangle", .secondary, { app.openYouTube(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
         ]
         #if os(iOS)
         out.insert(("Messages", "bubble.left.and.text.bubble.right", .blue, { app.chatShown = true }), at: 3)
@@ -187,7 +188,7 @@ struct GoSheet: View {
         }
         if let ref = resolvedPassage {
             Section("Passage") {
-                Button { finish { app.goToScripture(ref, newTab: newTab, preferActiveTab: preferActiveTab) } } label: {
+                Button { finish { app.goToScripture(ref, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) } } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(ref.label)
@@ -224,7 +225,7 @@ struct GoSheet: View {
             }
         } else if let id = StrongsId.normalize(trimmed) {
             Section("Lexicon") {
-                Button { finish { app.openLexicon(id, reuseTab: !newTab, preferActiveTab: preferActiveTab) } } label: {
+                Button { finish { app.openLexicon(id, reuseTab: !newTab, preferActiveTab: preferActiveTab, intent: openingIntent) } } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Look up \(id)")
@@ -240,24 +241,28 @@ struct GoSheet: View {
             }
         }
         let noteHits = notesQuery == trimmed ? notes : noteMatches(trimmed)
-        if !noteHits.isEmpty {
-            Section("Notes") {
-                ForEach(noteHits) { note in
-                    Button { finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab) } } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(note.displayTitle)
-                                let excerpt = noteSearchPreview(note, query: trimmed)
-                                if !excerpt.isEmpty {
-                                    Text(excerpt)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                }
+        Section("Notes") {
+            ForEach(noteHits) { note in
+                Button { finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) } } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(note.displayTitle)
+                            let excerpt = noteSearchPreview(note, query: trimmed)
+                            if !excerpt.isEmpty {
+                                Text(excerpt)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
                             }
-                        } icon: { Image(systemName: "note.text") }
-                    }
+                        }
+                    } icon: { Image(systemName: "note.text") }
                 }
+            }
+            Button {
+                let query = trimmed
+                finish { app.openNotesSearch(query, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
+            } label: {
+                Label("Search Notes for “\(trimmed)”", systemImage: "note.text")
             }
         }
         // Transcript matches (original Q10: unified search includes YouTube transcripts).
@@ -266,7 +271,7 @@ struct GoSheet: View {
             Section("Videos") {
                 ForEach(videos, id: \.videoId) { hit in
                     Button {
-                        finish { app.openYouTubeVideo(hit.videoId, startMs: hit.startMs, newTab: newTab, preferActiveTab: preferActiveTab) }
+                        finish { app.openYouTubeVideo(hit.videoId, startMs: hit.startMs, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 3) {
@@ -284,7 +289,7 @@ struct GoSheet: View {
             let title = qualified.map { "Search \(textInfo($0.text).short) for “\($0.query)”" } ?? "Search for “\(trimmed)”"
             Button {
                 let query = trimmed
-                finish { app.openSearch(query, reuseTab: !newTab, preferActiveTab: preferActiveTab) }
+                finish { app.openSearch(query, reuseTab: !newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
             } label: {
                 Label(title, systemImage: "magnifyingglass")
             }
@@ -316,7 +321,7 @@ struct GoSheet: View {
             Section("Lexicon") {
                 Button {
                     let query = trimmed
-                    finish { app.openLexiconSearch(query, newTab: newTab, preferActiveTab: preferActiveTab) }
+                    finish { app.openLexiconSearch(query, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
                 } label: {
                     Label("Search Lexicon for “\(trimmed)”", systemImage: "character.book.closed")
                 }
@@ -348,15 +353,15 @@ struct GoSheet: View {
         let query = trimmed
         guard !query.isEmpty else { return }
         if let passage = app.resolvePassage(query, preferring: preferredText) {
-            finish { app.goToScripture(passage, newTab: newTab, preferActiveTab: preferActiveTab) }
+            finish { app.goToScripture(passage, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
         } else if let id = StrongsId.normalize(query) {
-            finish { app.openLexicon(id, reuseTab: !newTab, preferActiveTab: preferActiveTab) }
+            finish { app.openLexicon(id, reuseTab: !newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
         } else if let note = (notesQuery == query ? notes : noteMatches(query)).first(where: {
             $0.displayTitle.caseInsensitiveCompare(query) == .orderedSame
         }) {
-            finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab) }
+            finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
         } else {
-            finish { app.openSearch(query, reuseTab: !newTab, preferActiveTab: preferActiveTab) }
+            finish { app.openSearch(query, reuseTab: !newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
         }
     }
     private func finish(_ action: () -> Void) {

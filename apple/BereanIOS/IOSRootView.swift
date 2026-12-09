@@ -24,7 +24,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         var lease = NavigationGestureLease<NavigationGestureVisit>()
         var forward: Bool?
         var startsOnRight = false
-        var armed = false
+        var didArm = false
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard let view = gesture.view else { return false }
@@ -39,7 +39,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             guard isBack ? backEnabled : forwardEnabled else { return false }
             forward = !isBack
             lease.begin(identity)
-            armed = false
+            didArm = false
             return true
         }
 
@@ -86,7 +86,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             IOSNavigationGestureDiagnostics.flush()
             owner.lease.cancel()
             owner.forward = nil
-            owner.armed = false
+            owner.didArm = false
             onProgress(forward, nil)
             return
         }
@@ -99,19 +99,19 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             guard enabled, owner.lease.validate(identity) else { onProgress(forward, nil); return }
             let progress = abs(translation.x) >= abs(translation.y) * 1.5
                 ? HorizontalNavigationIntent.progress(distance: inward, width: width) : 0
-            let armed = progress >= 1
-            if armed, !owner.armed,
-               UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
-                UISelectionFeedbackGenerator().selectionChanged()
+            if progress >= 1, !owner.didArm {
+                owner.didArm = true
+                if UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }
             }
-            owner.armed = armed
             onProgress(forward, progress)
         case .ended:
             let commit = enabled && owner.lease.validate(identity)
                 && HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: translation.y, width: width)
             owner.lease.cancel()
             owner.forward = nil
-            owner.armed = false
+            owner.didArm = false
             onProgress(forward, nil)
             IOSNavigationGestureDiagnostics.mark(commit ? "history-commit" : "history-release-cancel")
             IOSNavigationGestureDiagnostics.flush()
@@ -119,7 +119,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         case .cancelled, .failed:
             owner.lease.cancel()
             owner.forward = nil
-            owner.armed = false
+            owner.didArm = false
             onProgress(forward, nil)
         default: break
         }

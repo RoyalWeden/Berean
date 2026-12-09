@@ -274,25 +274,28 @@ extension AppModel {
 }
 
 extension AppModel {
-    func openCalendar(newTab: Bool = false, preferActiveTab: Bool = false) {
-        openUtilityTab(.calendar, in: .notes, title: "Calendar", newTab: newTab, preferActiveTab: preferActiveTab)
+    func openCalendar(newTab: Bool = false, preferActiveTab: Bool = false,
+                      intent: TabOpeningIntent = .automatic) {
+        openUtilityTab(.calendar, in: .notes, title: "Calendar", newTab: newTab, preferActiveTab: preferActiveTab, intent: intent)
     }
 
-    func openTodayDailyNote(newTab: Bool = false, preferActiveTab: Bool = false) {
-        openDailyNote(DailyNoteDay.dateKey(DailyNotePreferences.today()), newTab: newTab, preferActiveTab: preferActiveTab)
+    func openTodayDailyNote(newTab: Bool = false, preferActiveTab: Bool = false,
+                      intent: TabOpeningIntent = .automatic) {
+        openDailyNote(DailyNoteDay.dateKey(DailyNotePreferences.today()), newTab: newTab, preferActiveTab: preferActiveTab, intent: intent)
     }
 
-    func openDailyNote(_ key: String, fromCalendar source: String? = nil, newTab: Bool = false, preferActiveTab: Bool = false) {
+    func openDailyNote(_ key: String, fromCalendar source: String? = nil, newTab: Bool = false, preferActiveTab: Bool = false,
+                      intent: TabOpeningIntent = .automatic) {
         guard let notes else {
             userMessage = "The notes library is unavailable."
             return
         }
         do {
             if let hit = try notes.dailyDates().first(where: { $0.dateKey == key }) {
-                openNote(hit.noteId, newTab: newTab, fromList: source, preferActiveTab: preferActiveTab)
+                openNote(hit.noteId, newTab: newTab, fromList: source, preferActiveTab: preferActiveTab, intent: intent)
             } else {
                 let created = try notes.create(.init(type: "daily", title: "Daily — \(key)", content: ""))
-                openNote(created.note.id, newTab: newTab, fromList: source, preferActiveTab: preferActiveTab)
+                openNote(created.note.id, newTab: newTab, fromList: source, preferActiveTab: preferActiveTab, intent: intent)
             }
         } catch {
             userMessage = "Could not open the daily note: \(error)"

@@ -309,7 +309,7 @@ struct LexiconSearchView: View {
     private func open(_ id: String, for requested: ScrollContext, inNewTab: Bool = false) {
         guard ownsLiveSearch(requested), results.contains(where: { $0.strongsNum == id }) else { return }
         if inNewTab {
-            app.openLexicon(id)
+            app.openLexicon(id, intent: .newTab)
         } else {
             savePosition(for: requested)
             app.navigateLexicon(id, in: tabId)

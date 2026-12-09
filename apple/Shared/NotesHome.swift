@@ -1598,19 +1598,20 @@ struct NotesHomeView: View {
         .environment(app)
     }
 
-    private func openNoteFromList(_ note: Note, searchPosition: SearchPosition?, newTab: Bool = false) {
+    private func openNoteFromList(_ note: Note, searchPosition: SearchPosition?, newTab: Bool = false,
+                                  intent: TabOpeningIntent = .automatic) {
         if let searchPosition {
             app.notesSearchReturnRows[tabId, default: [:]][searchPosition] = note.id
         } else {
             app.notesFolderPositions[tabId, default: [:]][folderScrollContext] = "note:" + note.id
         }
-        app.openNote(note.id, newTab: newTab, fromList: tabId)
+        app.openNote(note.id, newTab: newTab, fromList: tabId, intent: intent)
     }
 
     @ViewBuilder func noteMenu(_ n: Note, searchPosition: SearchPosition?) -> some View {
         Button("Open") { openNoteFromList(n, searchPosition: searchPosition) }
         Button("Open in New Tab", systemImage: "plus.square.on.square") {
-            openNoteFromList(n, searchPosition: searchPosition, newTab: true)
+            openNoteFromList(n, searchPosition: searchPosition, newTab: true, intent: .newTab)
         }
         Menu {
             ShareLink(item: noteReadableShareText(title: n.displayTitle, content: n.content), subject: Text(n.displayTitle)) {

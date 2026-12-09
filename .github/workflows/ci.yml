@@ -113,6 +113,8 @@ jobs:
           /tmp/berean-presenter-coverage
           xcrun swiftc apple/Shared/HorizontalNavigationIntent.swift scripts/native/horizontal-navigation/main.swift -o /tmp/berean-horizontal-navigation
           /tmp/berean-horizontal-navigation
+          xcrun swiftc apple/Shared/TabOpeningIntent.swift scripts/native/tab-opening/main.swift -o /tmp/berean-tab-opening
+          /tmp/berean-tab-opening
 
       - name: BereanKit conformance tests on an iOS Simulator (platform SQLite)
         run: npm run native:test:ios

@@ -852,22 +852,26 @@ final class AppModel {
         return e.id
     }
 
-    func openHistory(newTab: Bool = false, preferActiveTab: Bool = false) {
-        openUtilityTab(.history, in: .search, title: "History", newTab: newTab, preferActiveTab: preferActiveTab)
+    func openHistory(newTab: Bool = false, preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
+        openUtilityTab(.history, in: .search, title: "History", newTab: newTab, preferActiveTab: preferActiveTab, intent: intent)
     }
 
-    func openTags(newTab: Bool = false, preferActiveTab: Bool = false) {
-        openUtilityTab(.tags, in: .notes, title: "Tags", newTab: newTab, preferActiveTab: preferActiveTab)
+    func openTags(newTab: Bool = false, preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
+        openUtilityTab(.tags, in: .notes, title: "Tags", newTab: newTab, preferActiveTab: preferActiveTab, intent: intent)
     }
 
     /// A YouTube tab (YouTube space, original `{videoId, playlistId}` state); reuses an open one.
-    func openYouTube(newTab: Bool = false, preferActiveTab: Bool = false) {
+    func openYouTube(newTab: Bool = false, preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
+        let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
         var state = JSObject(); state["videoId"] = .null; state["playlistId"] = .null
-        if !newTab, preferActiveTab, let current = activeTab {
+        if disposition == .currentTab, let current = activeTab {
             if current.tabType == .youtube { return }
-            if replaceCurrentTab(.youtube, in: .youtube, title: "YouTube", state: state) { return }
+            if replaceCurrentTab(.youtube, in: .youtube, title: "YouTube", state: state, freshState: intent.replacesDestinationState) { return }
         }
-        if !newTab, let tab = session.allTabs.first(where: { $0.tabType == .youtube }) { select(tab.id, in: tab.spaceId); return }
+        if disposition == .reuse, let tab = session.allTabs.first(where: { $0.tabType == .youtube }) { select(tab.id, in: tab.spaceId); return }
         openTab(.youtube, in: .youtube, title: "YouTube", state: state)
     }
 
@@ -909,12 +913,14 @@ final class AppModel {
     }
 
     /// Opens a video at `startMs` in the YouTube tab (reusing an open one).
-    func openYouTubeVideo(_ videoId: String, startMs: Int = 0, newTab: Bool = false, preferActiveTab: Bool = false) {
+    func openYouTubeVideo(_ videoId: String, startMs: Int = 0, newTab: Bool = false, preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
+        let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
         let secs = startMs / 1000
         guard let url = URL(string: "https://www.youtube.com/watch?v=\(videoId)" + (secs > 0 ? "&t=\(secs)s" : "")) else { return }
         var state = JSObject(); state["videoId"] = .string(JSString(videoId)); state["playlistId"] = .null
         state["url"] = .string(JSString(url.absoluteString))
-        if !newTab, preferActiveTab, let current = activeTab {
+        if disposition == .currentTab, let current = activeTab {
             let sameKind = current.tabType == .youtube && current.spaceId == .youtube
             if sameKind, ["videoId", "playlistId", "url"].allSatisfy({
                 current.state[$0]?.stringValue?.string == state[$0]?.stringValue?.string
@@ -923,7 +929,7 @@ final class AppModel {
                 return
             }
             let previous = sameKind ? historyLocation(current) : nil
-            if replaceCurrentTab(.youtube, in: .youtube, title: "YouTube", state: state) {
+            if replaceCurrentTab(.youtube, in: .youtube, title: "YouTube", state: state, freshState: intent.replacesDestinationState) {
                 // Record explicit video visits without recording routine web navigation.
                 if let previous {
                     invalidateYouTubePage(for: current.id)
@@ -932,7 +938,7 @@ final class AppModel {
                 return
             }
         }
-        if !newTab, let tab = session.allTabs.first(where: { $0.tabType == .youtube }) {
+        if disposition == .reuse, let tab = session.allTabs.first(where: { $0.tabType == .youtube }) {
             update(tab.id, recordHistory: false) { $0.state["url"] = .string(JSString(url.absoluteString)); $0.state["videoId"] = .string(JSString(videoId)) }
             youtubeLoadRequest = YouTubeLoadRequest(visit: youtubePageVisit(for: tab.id), url: url, keepMatchingPage: false)
             select(tab.id, in: tab.spaceId)
@@ -942,8 +948,10 @@ final class AppModel {
     }
 
     /// The PDF library (a `pdf` tab without `pdfId`, as the original's picker).
-    func openPdfLibrary(newTab: Bool = false, preferActiveTab: Bool = false) {
-        if !newTab, preferActiveTab {
+    func openPdfLibrary(newTab: Bool = false, preferActiveTab: Bool = false,
+                        intent: TabOpeningIntent = .automatic) {
+        let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        if disposition == .currentTab {
             let previous = activeTab.flatMap { tab -> TabHistoryLocation? in
                 guard tab.tabType == .pdf, tab.spaceId == .scripture,
                       tab.state["pdfId"]?.stringValue != nil else { return nil }
@@ -953,13 +961,13 @@ final class AppModel {
             state["pdfId"] = .null
             state["page"] = .null
             state["title"] = .null
-            if replaceCurrentTab(.pdf, in: .scripture, title: "PDFs", state: state) {
+            if replaceCurrentTab(.pdf, in: .scripture, title: "PDFs", state: state, freshState: intent.replacesDestinationState) {
                 // Record the switch to the library without recording individual PDF pages.
                 if let previous { recordAuxiliaryLocationChange(from: previous) }
                 return
             }
         }
-        if !newTab, let tab = session.allTabs.first(where: { $0.tabType == .pdf && $0.state["pdfId"]?.stringValue == nil }) {
+        if disposition == .reuse, let tab = session.allTabs.first(where: { $0.tabType == .pdf && $0.state["pdfId"]?.stringValue == nil }) {
             select(tab.id, in: tab.spaceId); return
         }
         openTab(.pdf, in: .scripture, title: "PDFs", state: JSObject())
@@ -1029,18 +1037,26 @@ final class AppModel {
         pendingPdfPages.removeAll()
     }
 
-    /// Opens a PDF (focusing an existing tab for it, as the original `openPdf`), optionally at a page.
+    /// Opens a PDF, optionally at a page.
     func openPdf(_ id: String, title: String, page: Int? = nil, replacing tabId: String? = nil) {
-        if let tab = session.allTabs.first(where: { $0.tabType == .pdf && $0.state["pdfId"]?.stringValue?.string == id }) {
+        let disposition = TabOpeningIntent.automatic.disposition(legacyNewTab: false)
+        var state = JSObject()
+        state["pdfId"] = .string(JSString(id)); state["title"] = .string(JSString(title))
+        if let page { state["page"] = .number(Double(page)) }
+        if disposition == .currentTab, let current = activeTab {
+            let previous = current.tabType == .pdf && current.state["pdfId"] != state["pdfId"] ? historyLocation(current) : nil
+            if replaceCurrentTab(.pdf, in: .scripture, title: title, state: state, freshState: true) {
+                if let previous { recordAuxiliaryLocationChange(from: previous) }
+                return
+            }
+        }
+        if disposition == .reuse, let tab = session.allTabs.first(where: { $0.tabType == .pdf && $0.state["pdfId"]?.stringValue?.string == id }) {
             if let page, let visit = pdfDocumentVisit(for: tab.id), pdfPage(for: visit) != page {
                 invalidatePdfDocument(for: tab.id)
                 update(tab.id, recordHistory: false) { $0.state["page"] = .number(Double(page)) }
             }
             select(tab.id, in: tab.spaceId); return
         }
-        var state = JSObject()
-        state["pdfId"] = .string(JSString(id)); state["title"] = .string(JSString(title))
-        if let page { state["page"] = .number(Double(page)) }
         if let tabId, findTab(tabId) != nil {
             update(tabId) { $0.type = TabType.pdf.rawValue; $0.title = title; $0.state = state }
             return
@@ -1048,9 +1064,12 @@ final class AppModel {
         openTab(.pdf, in: .scripture, title: title, state: state)
     }
 
-    func openUtilityTab(_ type: TabType, in space: SpaceId, title: String, newTab: Bool, preferActiveTab: Bool = false) {
-        if !newTab, preferActiveTab, replaceCurrentTab(type, in: space, title: title, state: JSObject()) { return }
-        if !newTab {
+    func openUtilityTab(_ type: TabType, in space: SpaceId, title: String, newTab: Bool, preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
+        let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        if disposition == .currentTab, replaceCurrentTab(type, in: space, title: title, state: JSObject(),
+                                                         freshState: intent.replacesDestinationState) { return }
+        if disposition == .reuse {
             let matching = session.allTabs.filter { $0.tabType == type }
             if let tab = matching.first(where: { activeTabId(in: $0.spaceId) == $0.id }) ?? matching.first {
                 select(tab.id, in: tab.spaceId)
@@ -1175,10 +1194,13 @@ final class AppModel {
     }
 
     /// Tab-type switcher (original TabTypeSwitcher): turns the current tab into another kind of tab in its place.
-    /// Implemented as open-new-then-close so it reuses the normal open paths and never mutates a tab's type in storage.
+    /// On iPhone a type change stays in the active tab. The Mac sidebar keeps its tab replacement behavior.
     enum TabKind: String, CaseIterable { case scripture = "Scripture", notes = "Notes", lexicon = "Lexicon", search = "Search", history = "History" }
     func switchTab(_ tabId: String, to kind: TabKind) {
         guard let old = findTab(tabId) else { return }
+        #if os(iOS)
+        guard activeTab?.id == old.id else { return }
+        #endif
         switch kind {
         case .scripture: openScripture(bookId: recentPassages.first?.bookId ?? "GEN", chapter: recentPassages.first?.chapter ?? 1,
                                        textId: recentPassages.first?.textId, reuseTab: false)
@@ -1477,13 +1499,19 @@ final class AppModel {
     /// including when the destination belongs to another Space or content type.
     @discardableResult
     private func replaceCurrentTab(_ type: TabType, in space: SpaceId, title: String, state: JSObject,
-                                   origin: BereanWorkspace.Tab? = nil) -> Bool {
+                                   origin: BereanWorkspace.Tab? = nil, freshState: Bool = false) -> Bool {
         guard let current = activeTab else { return false }
         if current.tabType == type, current.spaceId == space {
             let previousPdfVisit = type == .pdf ? pdfDocumentVisit(for: current.id) : nil
             let previousPdfPage = previousPdfVisit == nil ? nil : pendingPdfPage(in: current)
             update(current.id) { tab in
-                for field in state.entries { tab.state[field.key.string] = field.value }
+                if freshState {
+                    tab.state = state
+                    tab.originTabId = origin?.id == tab.id ? nil : origin?.id
+                    tab.originSpaceId = origin?.id == tab.id ? nil : origin?.spaceId
+                } else {
+                    for field in state.entries { tab.state[field.key.string] = field.value }
+                }
                 if let previousPdfPage, state["page"] == nil, Self.pdfDocumentID(in: tab) == previousPdfVisit?.pdfID {
                     tab.state["page"] = .number(Double(previousPdfPage))
                 }
@@ -1495,9 +1523,10 @@ final class AppModel {
             return true
         }
         let previous = historyLocation(current)
+        let distinctOrigin = origin?.id == current.id ? nil : origin
         let destination = BereanWorkspace.Tab(id: current.id, spaceId: space, type: type.rawValue,
                                               title: title, state: type == .search ? SearchOptionsStore.capturing(state) : state,
-                                              originTabId: origin?.id, originSpaceId: origin?.spaceId)
+                                              originTabId: distinctOrigin?.id, originSpaceId: distinctOrigin?.spaceId)
         guard sessions[sessionIndex].replaceTabContent(current.id, with: destination) != nil else { return false }
         if current.tabType == .pdf || type == .pdf { invalidatePdfDocument(for: current.id) }
         if current.tabType == .youtube || type == .youtube { invalidateYouTubePage(for: current.id) }
@@ -2202,15 +2231,15 @@ final class AppModel {
     }
 
     /// A reference opens Scripture, a Strong's number opens the lexicon, and words open search.
-    func openQuery(_ q: String, newTab: Bool = true) {
+    func openQuery(_ q: String, newTab: Bool = true, intent: TabOpeningIntent = .automatic) {
         let query = q.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return }
         if let passage = resolvePassage(query, preferring: activeTab.flatMap({ $0.tabType == .bible ? BibleState($0.state).translation : nil })) {
-            visitScripture(passage, reuseTab: !newTab)
+            visitScripture(passage, reuseTab: !newTab, intent: intent)
         } else if let id = StrongsId.normalize(query) {
-            openLexicon(id, reuseTab: !newTab)
+            openLexicon(id, reuseTab: !newTab, intent: intent)
         } else {
-            openSearch(query, reuseTab: !newTab)
+            openSearch(query, reuseTab: !newTab, intent: intent)
         }
     }
 
@@ -2266,14 +2295,17 @@ final class AppModel {
     /// A Search tab for `query` (words, a phrase or Strong's numbers), across the default scope (All Texts).
     /// Whole-book find (original Find on Page across the book): a Search tab scoped to one book and text.
     func openBookSearch(_ query: String, bookId: String, textId: String, reuseTab: Bool = false,
-                        returningTo sourceTabID: String? = nil) {
+                        returningTo sourceTabID: String? = nil, intent: TabOpeningIntent = .automatic) {
         recordScriptureSearch("\(textId): \(query)", bookId: bookId)
         var o = JSObject()
         o["query"] = .string(JSString(query))
         o["bookIds"] = .array([.string(JSString(bookId))])
         o["scopeTexts"] = .array([.string(JSString(textId))])
         o["nativeSearchFocusText"] = .null
-        if reuseTab, let match = tabs(in: .search).first(where: { tab in
+        let disposition = intent.disposition(legacyNewTab: !reuseTab)
+        if disposition == .currentTab,
+           replaceCurrentTab(.search, in: .search, title: "Search: \(query)", state: o, freshState: true) { return }
+        if disposition == .reuse, let match = tabs(in: .search).first(where: { tab in
             tab.tabType == .search && tab.state["query"] == o["query"]
                 && Self.matchesPlainSearchFilters(tab.state, requested: o)
         }) {
@@ -2285,7 +2317,8 @@ final class AppModel {
     }
 
     func openSearch(_ rawQuery: String, reuseTab: Bool = false, returningTo sourceTabID: String? = nil,
-                    preferActiveTab: Bool = false) {
+                    preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
         let qualified = editionQualifiedQuery(rawQuery)
         let query = qualified?.query ?? rawQuery
         let scope = qualified.map { JSValue.array([.string(JSString($0.text))]) }
@@ -2294,19 +2327,23 @@ final class AppModel {
         o["query"] = .string(JSString(query))
         o["scopeTexts"] = scope ?? .null
         o["nativeSearchFocusText"] = .null
-        if preferActiveTab {
+        let disposition = intent.disposition(legacyNewTab: !reuseTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        if disposition == .currentTab {
             // The palette describes a fresh search across the requested texts.
             // Explicit current-tab navigation can replace a filtered search too.
             for key in ["bookIds", "wordMode", "testament", "tagFilter", "tagFilterAll", "nativeSearchChapter"] {
                 o[key] = .null
             }
         }
-        if reuseTab {
+        if disposition == .currentTab,
+           replaceCurrentTab(.search, in: .search, title: "Search: \(query)", state: o,
+                             freshState: intent.replacesDestinationState) { return }
+        if disposition == .reuse {
             let isCompatibleSearch: (BereanWorkspace.Tab) -> Bool = { tab in
                 Self.matchesPlainSearchFilters(tab.state, requested: o)
             }
             openOrReuse(.search, in: .search, title: "Search: \(query)", state: o,
-                        preferActiveTab: preferActiveTab, canReplace: isCompatibleSearch,
+                        canReplace: isCompatibleSearch,
                         matches: { isCompatibleSearch($0) && $0.state["query"]?.stringValue?.string == query })
         } else { openTab(.search, in: .search, title: "Search: \(query)", state: o) }
 
@@ -2353,14 +2390,17 @@ final class AppModel {
         SearchHistory.record(query)
     }
 
-    func reopenSavedScriptureSearch(_ entry: HistoryEntry) -> Bool {
+    func reopenSavedScriptureSearch(_ entry: HistoryEntry, intent: TabOpeningIntent = .automatic) -> Bool {
         guard let snapshot = historySearchOptions[entry.id],
               let state = (try? JSON.parse(snapshot))?.objectValue,
               let savedQuery = entry.query, !savedQuery.isEmpty else { return false }
         let query = editionQualifiedQuery(savedQuery)?.query ?? savedQuery
         var search = Self.scriptureSearchState(state)
         search["query"] = .string(JSString(query))
-        if let existing = tabs(in: .search).first(where: { tab in
+        let disposition = intent.disposition(legacyNewTab: false)
+        if disposition == .currentTab,
+           replaceCurrentTab(.search, in: .search, title: "Search: \(query)", state: search, freshState: true) { return true }
+        if disposition == .reuse, let existing = tabs(in: .search).first(where: { tab in
             tab.tabType == .search && tab.state["query"] == search["query"]
                 && tab.state["nativeSearchFocusText"]?.stringValue == nil
                 && Self.searchHistoryStateKeys.allSatisfy { key in tab.state[key] == search[key] }
@@ -2507,19 +2547,22 @@ final class AppModel {
     }
 
     /// A Lexicon tab on the search view (no entry yet), optionally seeded with a query.
-    func openLexiconSearch(_ query: String = "", newTab: Bool = false, preferActiveTab: Bool = false) {
-        if !newTab, preferActiveTab {
+    func openLexiconSearch(_ query: String = "", newTab: Bool = false, preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
+        let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        if disposition == .currentTab {
             var state = JSObject(); state["strongsNum"] = .string("")
             state["searchQuery"] = .string(JSString(query)); state["searchLang"] = .string("all")
             state["searchScrollTop"] = .number(0)
-            if replaceCurrentTab(.lexicon, in: .lexicon, title: "Lexicon", state: state), let tab = activeTab {
+            if replaceCurrentTab(.lexicon, in: .lexicon, title: "Lexicon", state: state,
+                                 freshState: intent.replacesDestinationState), let tab = activeTab {
                 lexiconSearches[tab.id] = (query, "all")
                 lexiconSearchPositions[tab.id, default: [:]][.init(query: query.trimmingCharacters(in: .whitespacesAndNewlines), lang: "all")] = 0
                 seedLexiconSearch(in: tab.id)
                 return
             }
         }
-        if !newTab, let tab = activeTab, tab.tabType == .lexicon {
+        if disposition == .reuse, let tab = activeTab, tab.tabType == .lexicon {
             update(tab.id) {
                 $0.state["strongsNum"] = .string(""); $0.title = "Lexicon"
                 if !query.isEmpty {
@@ -2542,12 +2585,17 @@ final class AppModel {
     }
 
     func openLexicon(_ strongs: String, from origin: BereanWorkspace.Tab? = nil, reuseTab: Bool = false,
-                     preferActiveTab: Bool = false) {
+                     preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
         recordHistory(type: "lexicon", title: strongs, strongsNum: strongs)
         var o = JSObject(); o["strongsNum"] = .string(JSString(strongs))
-        if reuseTab {
+        let disposition = intent.disposition(legacyNewTab: !reuseTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        if disposition == .currentTab,
+           replaceCurrentTab(.lexicon, in: .lexicon, title: strongs, state: o, origin: origin,
+                             freshState: intent.replacesDestinationState) { return }
+        if disposition == .reuse {
             openOrReuse(.lexicon, in: .lexicon, title: strongs, state: o, origin: origin,
-                        preferActiveTab: preferActiveTab, canReplace: { $0.originTabId == origin?.id },
+                        canReplace: { $0.originTabId == origin?.id },
                         matches: { $0.state["strongsNum"]?.stringValue?.string == strongs && $0.originTabId == origin?.id })
         } else { openTab(.lexicon, in: .lexicon, title: strongs, state: o, origin: origin) }
     }
@@ -2564,9 +2612,11 @@ final class AppModel {
     var notesSearchSeed = 0
 
     /// Opens Notes Home searching every note for `query` (original Floating Search "Search Notes").
-    func openNotesSearch(_ query: String, newTab: Bool = false, preferActiveTab: Bool = false) {
-        let previous = !newTab ? activeTab.map(historyLocation) : nil
-        openNotesHome(newTab: newTab, preferActiveTab: preferActiveTab, preserveSearch: true)
+    func openNotesSearch(_ query: String, newTab: Bool = false, preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
+        let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        let previous = disposition == .newTab ? nil : activeTab.map(historyLocation)
+        openNotesHome(newTab: newTab, preferActiveTab: preferActiveTab, preserveSearch: true, intent: intent)
         guard let tab = activeTab else { return }
         var options = notesBrowseOptions[tab.id] ?? NotesHomeView.BrowseOptions()
         options.query = query
@@ -2583,11 +2633,13 @@ final class AppModel {
         navigationHistory.record(previous, in: tab.id, limit: tabNavMaxStack)
     }
 
-    func openNotesHome(newTab: Bool = false, preferActiveTab: Bool = false, preserveSearch: Bool = false) {
-        if !newTab, preferActiveTab {
+    func openNotesHome(newTab: Bool = false, preferActiveTab: Bool = false, preserveSearch: Bool = false,
+                       intent: TabOpeningIntent = .automatic) {
+        let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        if disposition == .currentTab {
             let previous = activeTab.map(historyLocation)
             var state = JSObject(); state["noteId"] = .null; state["listFolderId"] = .null
-            if replaceCurrentTab(.note, in: .notes, title: "Notes", state: state) {
+            if replaceCurrentTab(.note, in: .notes, title: "Notes", state: state, freshState: intent.replacesDestinationState) {
                 if !preserveSearch, let tab = activeTab {
                     notesBrowseOptions[tab.id] = NotesHomeView.BrowseOptions()
                     notesSearchSeed += 1
@@ -2596,7 +2648,7 @@ final class AppModel {
                 return
             }
         }
-        if !newTab {
+        if disposition == .reuse {
             let homeTabs = tabs(in: .notes).filter {
                 $0.tabType == .note && $0.state["noteId"]?.stringValue == nil
             }
@@ -2605,7 +2657,7 @@ final class AppModel {
                 return
             }
         }
-        openNote(nil, newTab: true)
+        openNote(nil, newTab: true, intent: .newTab)
     }
 
     @ObservationIgnored private var noteListReturnTabs: [String: String] = [:]
@@ -2658,7 +2710,8 @@ final class AppModel {
         attempt("Couldn’t finish the note") { _ = try notes?.finalizeUnchanged(baseline, format: format) }
     }
 
-    func openNote(_ id: String?, newTab: Bool = false, fromList source: String? = nil, preferActiveTab: Bool = false) {
+    func openNote(_ id: String?, newTab: Bool = false, fromList source: String? = nil, preferActiveTab: Bool = false,
+                    intent: TabOpeningIntent = .automatic) {
         let note = id.flatMap { try? notes?.one($0) }
         if let note {
             refreshNoteTabTitles(note)
@@ -2666,18 +2719,31 @@ final class AppModel {
         }
         var o = JSObject(); o["noteId"] = id.map { .string(JSString($0)) } ?? .null; o["isNew"] = .bool(false)
         let title = note?.displayTitle ?? "Notes"
-        if !newTab, preferActiveTab, replaceCurrentTab(.note, in: .notes, title: title, state: o) {
-            if let tab = activeTab { noteListReturnTabs.removeValue(forKey: tab.id) }
-            return
+        let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        if disposition == .currentTab {
+            var state = o
+            var destinationTitle = title
+            if intent.replacesDestinationState, let current = activeTab, current.tabType == .note,
+               let folder = current.state["listFolderId"] {
+                state["listFolderId"] = folder
+                if id == nil {
+                    destinationTitle = NotesHomeView.title(folder.stringValue?.string, (try? notes?.folders()) ?? [])
+                }
+            }
+            if replaceCurrentTab(.note, in: .notes, title: destinationTitle, state: state,
+                                 freshState: intent.replacesDestinationState) {
+                if let tab = activeTab { noteListReturnTabs.removeValue(forKey: tab.id) }
+                return
+            }
         }
         let writableActive = preferActiveTab && activeTab?.tabType == .note
-        if !newTab, !writableActive, let id, let exact = tabs(in: .notes).first(where: { $0.tabType == .note && $0.state["noteId"]?.stringValue?.string == id }) {
+        if disposition == .reuse, !writableActive, let id, let exact = tabs(in: .notes).first(where: { $0.tabType == .note && $0.state["noteId"]?.stringValue?.string == id }) {
             noteListReturnTabs[exact.id] = source == exact.id ? nil : source
             select(exact.id, in: .notes)
 
             return
         }
-        if !newTab, let cur = activeTabId(in: .notes), let t = tabs(in: .notes).first(where: { $0.id == cur }),
+        if disposition == .reuse, let cur = activeTabId(in: .notes), let t = tabs(in: .notes).first(where: { $0.id == cur }),
            t.tabType == .note, (!t.isPinned || id == nil || writableActive), activeSpace == .notes {
             noteListReturnTabs.removeValue(forKey: t.id)
             // Keep the Notes home location, so closing the note returns to the same folder.
@@ -2736,7 +2802,8 @@ final class AppModel {
         printMarkup(title: "Idioms", markup: IdiomReferenceBook.html(all, hermas: hermasEdition))
     }
 
-    func reopenComparison(bookId: String, chapter: Int, verse: Int?, destination: CompareHistoryDestination?) {
+    func reopenComparison(bookId: String, chapter: Int, verse: Int?, destination: CompareHistoryDestination?,
+                          intent: TabOpeningIntent = .automatic) {
         var reader = BibleState(bookId: bookId, chapter: chapter)
         reader.translation = destination?.passage.textId ?? defaultText
         reader.verse = verse
@@ -2760,7 +2827,10 @@ final class AppModel {
         let comparison = CompareHistoryDestination(state: state)
         let title = Reference.readerChapterLabel(bookId, chapter, textId: reader.translation)
         // Keep other open comparisons intact when a History entry has a different destination.
-        if let existing = tabs(in: .scripture).first(where: {
+        let disposition = intent.disposition(legacyNewTab: false)
+        if disposition == .currentTab,
+           replaceCurrentTab(.bible, in: .scripture, title: title, state: state, freshState: true) { return }
+        if disposition == .reuse, let existing = tabs(in: .scripture).first(where: {
             $0.tabType == .bible && BibleState($0.state).compareMode && CompareHistoryDestination(state: $0.state) == comparison
         }) {
             select(existing.id, in: .scripture)
@@ -2853,10 +2923,10 @@ final class AppModel {
     }
 
     /// Go switches to an exact open passage without resetting that tab's saved scroll position.
-    func goToScripture(_ passage: ResolvedPassage, newTab: Bool, preferActiveTab: Bool = false) {
+    func goToScripture(_ passage: ResolvedPassage, newTab: Bool, preferActiveTab: Bool = false, intent: TabOpeningIntent = .automatic) {
         let sourceID = activeTab?.id
-        let changeCurrent = preferActiveTab && activeTab != nil
-        if !newTab, !changeCurrent {
+        let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        if disposition == .reuse {
             let matches = tabs(in: .scripture).filter(passage.isShown(in:))
             if let match = matches.first(where: { $0.id == sourceID }) ?? matches.first {
                 select(match.id, in: .scripture)
@@ -2867,21 +2937,21 @@ final class AppModel {
             }
         }
         visitScripture(passage, reuseTab: !newTab, returningTo: newTab ? nil : sourceID,
-                       preferActiveTab: changeCurrent)
+                       preferActiveTab: preferActiveTab, intent: intent)
     }
 
     func visitScripture(_ passage: ResolvedPassage, reuseTab: Bool = false, returningTo sourceTabID: String? = nil,
-                        preferActiveTab: Bool = false) {
+                        preferActiveTab: Bool = false, intent: TabOpeningIntent = .automatic) {
         openScripture(bookId: passage.bookId, chapter: passage.chapter, verse: passage.verse,
                       endVerse: passage.endVerse, textId: passage.textId, reuseTab: reuseTab, verseGroups: passage.verseGroups,
-                      preferActiveTab: preferActiveTab)
+                      preferActiveTab: preferActiveTab, intent: intent)
 
         recordRecent(textId: passage.textId, bookId: passage.bookId, chapter: passage.chapter,
                      verse: passage.verse, endVerse: passage.endVerse, verseGroups: passage.verseGroups)
     }
 
     func openScripture(bookId: String, chapter: Int, verse: Int? = nil, endVerse: Int? = nil, textId: String? = nil, reuseTab: Bool = false, verseGroups: [ClosedRange<Int>] = [],
-                       preferActiveTab: Bool = false) {
+                       preferActiveTab: Bool = false, intent: TabOpeningIntent = .automatic) {
         let isLetter = PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter)
         let translation = textId ?? (isLetter ? letterOfJeremiahEdition() : nil) ?? defaultText
         let address = PassageAliases.resolve(bookId, chapter: chapter, textId: translation)
@@ -2892,8 +2962,9 @@ final class AppModel {
         let title = Reference.readerChapterLabel(st.bookId, st.chapter, textId: st.translation)
         let passage = ResolvedPassage(textId: st.translation, bookId: st.bookId, chapter: st.chapter, verse: verse,
                                       endVerse: st.endVerse, verseGroups: verseGroups)
+        let disposition = intent.disposition(legacyNewTab: !reuseTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
         let reusedExact: Bool
-        if reuseTab {
+        if disposition != .newTab {
             var location = JSObject()
             location["bookId"] = .string(JSString(st.bookId))
             location["chapter"] = .number(Double(st.chapter))
@@ -2902,9 +2973,26 @@ final class AppModel {
             location["endVerse"] = st.endVerse.map { .number(Double($0)) } ?? .null
             location["endChapter"] = .null
             location["nativeSelectedVerses"] = passage.savedSelection
-            reusedExact = openOrReuse(.bible, in: .scripture, title: title, state: location,
-                        preferActiveTab: preferActiveTab, canReplace: { !BibleState($0.state).compareMode && $0.state["endChapter"]?.numberValue == nil },
-                        matches: passage.isShown(in:))
+            if disposition == .currentTab, intent.replacesDestinationState {
+                var state = st.object
+                for field in location.entries { state[field.key.string] = field.value }
+                if let current = activeTab, current.tabType == .bible {
+                    for key in ["scriptureLayout", "showStrongs", "rightPanelOpen", "rightPanelTab", "rightPanelLexiconEntry"] {
+                        state[key] = current.state[key]
+                    }
+                } else if let layout = UserLibrary.defaults.string(forKey: "defaultScriptureLayout"), !layout.isEmpty {
+                    state["scriptureLayout"] = .string(JSString(layout))
+                }
+                if !replaceCurrentTab(.bible, in: .scripture, title: title, state: state, freshState: true) {
+                    openTab(.bible, in: .scripture, title: title, state: state)
+                }
+                reusedExact = false
+            } else {
+                reusedExact = openOrReuse(.bible, in: .scripture, title: title, state: location,
+                                          preferActiveTab: disposition == .currentTab,
+                                          canReplace: { !BibleState($0.state).compareMode && $0.state["endChapter"]?.numberValue == nil },
+                                          matches: passage.isShown(in:))
+            }
         } else {
             reusedExact = false
             var state = st.object

@@ -1711,7 +1711,7 @@ struct ScriptureView: View {
         let workspaceID = app.currentSessionId
         let navigationVisit = app.navigationGestureVisit
         let ownsSwipe = {
-            app.currentSessionId == workspaceID && app.activeTab?.id == tabId && app.activeTab?.tabType == .bible
+            !chapterFindFocused && app.currentSessionId == workspaceID && app.activeTab?.id == tabId && app.activeTab?.tabType == .bible
                 && !state.compareMode && ChapterEdition(state) == edition
                 && app.scripturePositionEpoch(for: tabId, edition: edition) == positionEpoch
                 && app.navigationGestureVisit == navigationVisit
@@ -1735,7 +1735,7 @@ struct ScriptureView: View {
             animateOutline: !reduceMotion && scenePhase == .active,
             scrollRevision: scrollRevision,
             positionEpoch: positionEpoch,
-            navigationVisit: navigationVisit,
+            navigationVisit: chapterFindFocused ? nil : navigationVisit,
             isNavigationVisitCurrent: { $0 == app.navigationGestureVisit },
             positionReader: positionReader,
             restorePosition: { restoreReaderPosition(st) },
@@ -2319,7 +2319,7 @@ struct ScriptureView: View {
             }
         }
         Button("Compare This Verse") { perform { compareVerse(v, in: st) } }
-        Button("Open in New Tab") { perform { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verseNum, textId: st.translation) } }
+        Button("Open in New Tab") { perform { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verseNum, textId: st.translation, intent: .newTab) } }
     }
     #endif
 
@@ -2348,7 +2348,7 @@ struct ScriptureView: View {
         let reader = state
         app.recordStudyStrongsLookup(id, from: ChapterEdition(reader), verse: verse)
         if newTab {
-            app.openLexicon(id, from: app.findTab(tabId))
+            app.openLexicon(id, from: app.findTab(tabId), intent: .newTab)
 
         } else {
             app.inspectStrongs(id, in: tabId, textId: reader.translation, bookId: reader.bookId, chapter: reader.chapter, verse: verse)
@@ -3158,7 +3158,7 @@ extension ScriptureView {
         m.addItem(ClosureMenuItem("Cross References", image: "arrow.triangle.branch") { openInspector("crossrefs", verse: v.verseNum) })
         m.addItem(.separator())
         m.addItem(ClosureMenuItem("Compare This Verse", image: "rectangle.split.2x1") { compareVerse(v, in: st) })
-        m.addItem(ClosureMenuItem("Open in New Tab") { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verseNum, textId: st.translation) })
+        m.addItem(ClosureMenuItem("Open in New Tab") { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verseNum, textId: st.translation, intent: .newTab) })
         return m
     }
 

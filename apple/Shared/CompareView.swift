@@ -2887,7 +2887,8 @@ struct CompareView: View {
         }
         Button("Open in Reader", systemImage: "book.pages") { openReader(row, in: column) }
         Button("Open in New Tab", systemImage: "plus.square") {
-            app.openScripture(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum, textId: column.text)
+            app.openScripture(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum,
+                              textId: column.text, intent: .newTab)
         }
     }
 

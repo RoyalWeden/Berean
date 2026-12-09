@@ -365,7 +365,7 @@ struct LexiconEntryView: View {
         Button("Open", systemImage: "character.book.closed") { app.navigateLexicon(id, in: tabId) }
         Button("Open in New Tab", systemImage: "plus.square.on.square") {
             leaveInspector()
-            app.openLexicon(id, from: app.findTab(tabId))
+            app.openLexicon(id, from: app.findTab(tabId), intent: .newTab)
 
         }
         Divider()
@@ -457,7 +457,7 @@ struct LexiconEntryView: View {
                                         .contextMenu {
                                             Button("Open in New Tab", systemImage: "plus.square.on.square") {
                                                 leaveInspector()
-                                                app.openNote(note.id, newTab: true, fromList: tabId)
+                                                app.openNote(note.id, newTab: true, fromList: tabId, intent: .newTab)
                                             }
                                         }
                                     }
@@ -888,7 +888,7 @@ struct LexiconEntryView: View {
         .buttonStyle(OptionButtonStyle())
         .contextMenu {
             Button("Open Verse", systemImage: "book") { openOccurrence(passage, key: key) }
-            Button("Open in New Tab", systemImage: "plus.square") { openOccurrence(passage, key: key, newTab: true) }
+            Button("Open in New Tab", systemImage: "plus.square") { openOccurrence(passage, key: key, newTab: true, intent: .newTab) }
             Divider()
             if !preview.words.isEmpty {
                 Button("Copy Verse", systemImage: "doc.on.doc") {
@@ -906,10 +906,11 @@ struct LexiconEntryView: View {
         .id(key)
     }
 
-    private func openOccurrence(_ passage: ResolvedPassage, key: OccurrenceKey, newTab: Bool = true) {
+    private func openOccurrence(_ passage: ResolvedPassage, key: OccurrenceKey, newTab: Bool = true,
+                                intent: TabOpeningIntent = .automatic) {
         if !compact { app.lexiconOccurrenceReturns[tabId, default: [:]][strongsId] = key }
         leaveInspector()
-        app.visitScripture(passage, reuseTab: !newTab, returningTo: tabId)
+        app.visitScripture(passage, reuseTab: !newTab, returningTo: tabId, intent: intent)
     }
 
     private func leaveInspector() {
@@ -1755,11 +1756,12 @@ struct CrossRefsView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func openReference(_ passage: ResolvedPassage, fromVerse: Int, newTab: Bool = true) {
+    private func openReference(_ passage: ResolvedPassage, fromVerse: Int, newTab: Bool = true,
+                               intent: TabOpeningIntent = .automatic) {
         openDestination {
             app.recordStudyCrossReference(passage, sourceBook: bookId, chapter: chapter,
                                           edition: textId, verse: fromVerse > 0 ? fromVerse : nil)
-            app.visitScripture(passage, reuseTab: !newTab, returningTo: sourceTabID)
+            app.visitScripture(passage, reuseTab: !newTab, returningTo: sourceTabID, intent: intent)
         }
     }
 
@@ -1800,7 +1802,7 @@ struct CrossRefsView: View {
             Button("Open Source Note", systemImage: "note.text") { openSourceNote(sourceNote) }
         }
         Button("Open in New Tab", systemImage: "plus.square") {
-            openReference(passage, fromVerse: fromVerse, newTab: true)
+            openReference(passage, fromVerse: fromVerse, newTab: true, intent: .newTab)
         }
     }
 }
