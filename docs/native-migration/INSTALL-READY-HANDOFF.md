@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+**December10 — app727c7c44:** reachable iPhone toolbar NewTab; mapped KJV/LXX selections with exact untouched return and semantic reading alignment; stale edition callback guards; safe fresh-snapshot Notes folder recovery. All3ownerbuilds/signatures and scoped actual Mac/phone tests pass;27focused shared tests pass. Split selections show only the displayed chapter, wider mapping/phone-edition/VO/rapid-race tests remain open. [Exact evidence](EDITION-FLIP-2026-12-10.md).
+
 ## December9 ready artifacts
 
 Native app source13a28604, owner checkout fast-forwarded through documentation successor. Mac, signed iPhone and Simulator builds and strict deep signatures/DevIDs/no-cloud-groups/signing SHA PASS; post-UI binary hashes reverified. Receipt `build/apple/qa-evidence/20261209/owner-ready-artifacts.json`, all3 logs/source receipts in20261207. Physical phone not installed. No app/build input changes after13a28604. Read HANDOFF for actual scoped tests, QA metadata timestamp caveat and remaining accessibility/pinned/default-size checks.
