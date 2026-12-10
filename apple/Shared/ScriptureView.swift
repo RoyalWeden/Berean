@@ -338,9 +338,13 @@ extension AppModel {
         let request = UUID()
         scriptureEditionRequests[tabId] = request
         let origin = selected ?? ReaderEditionSelection(verses: [], active: nil)
-        let roundTrip = scriptureEditionSelections[tabId].flatMap { lease in
-            lease.session == session && lease.target == source && lease.projected == origin
-                && lease.source.text == fallback.text ? lease : nil
+        let roundTrip = scriptureEditionSelections[tabId].flatMap { lease -> ScriptureEditionSelectionLease? in
+            guard lease.session == session, lease.target == source, lease.projected == origin else { return nil }
+            // The picker uses KJVA, while saved tabs and links can still open KJV.
+            let previousText = lease.source.text
+            let sameEdition = previousText == fallback.text
+                || (ChapterMap.isKjv(previousText) && ChapterMap.isKjv(fallback.text))
+            return sameEdition ? lease : nil
         }
         let exactAnchor = position?.verse.flatMap {
             PsalmSuperscription.verseCounterpart(source.book, chapter: source.chapter, verse: $0,
