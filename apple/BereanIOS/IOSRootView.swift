@@ -857,8 +857,7 @@ struct TabCardsSheet: View {
                     }
                 }
                 if !isSelecting { WorkspaceTabResults(matches: otherMatches, onOpen: { dismiss() }) }
-                // The overview opens to the tabs the user already has. Creation
-                // and cleanup stay available after the working set.
+                // Workspace cleanup and recents follow the working set.
                 if !isSelecting, !hasQuery, !isFiltering {
                     workspaceActions
                     WorkspaceTabResults(title: "Recent Tabs", matches: Array(app.recentWorkspaceTabs.prefix(3)),
@@ -893,6 +892,19 @@ struct TabCardsSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(layout == "grid" ? "Show as List" : "Show as Grid", systemImage: layout == "grid" ? "list.bullet" : "square.grid.2x2") {
                         withAnimation(.snappy) { layout = layout == "grid" ? "list" : "grid" }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !isSelecting {
+                        Button {
+                            searchFocused = false
+                            onNewTab()
+                        } label: {
+                            Image(systemName: "plus")
+                                .frame(width: 44, height: 44)
+                                .contentShape(.rect)
+                        }
+                        .accessibilityLabel("New Tab")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) { if !isSelecting { Button("Done") { dismiss() } } }
@@ -1158,7 +1170,6 @@ struct TabCardsSheet: View {
 
     private var workspaceActions: some View {
         Section {
-            Button(action: onNewTab) { Label("New Tab", systemImage: "plus") }
             if !app.inactiveTabs.isEmpty {
                 Button { showTabCleanup = true } label: { Label("Archive Inactive Tabs…", systemImage: "archivebox") }
             }

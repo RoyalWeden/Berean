@@ -132,6 +132,9 @@ struct NotesHomeView: View {
     }
 
     private struct BrowseLoad: Equatable {
+        let workspaceID: String
+        let ownsNotesHome: Bool
+        let folderID: String?
         let notesRevision: Int
         let retryRevision: Int
     }
@@ -442,8 +445,8 @@ struct NotesHomeView: View {
             Button("Cancel", role: .cancel) { renamingFolder = nil }
         }
         .confirmationDialog("Delete “\(deletingFolder?.name ?? "")”?", isPresented: Binding(get: { deletingFolder != nil }, set: { if !$0 { deletingFolder = nil } }), titleVisibility: .visible) {
-            Button("Delete Folder, Keep Notes") { if let f = deletingFolder { try? app.notes?.deleteFolder(f.id); if location == f.id { go(nil) } }; deletingFolder = nil }
-            Button("Delete Folder and Its Notes", role: .destructive) { if let f = deletingFolder { _ = try? app.notes?.deleteFolderDeep(f.id); if location == f.id { go(nil) } }; deletingFolder = nil }
+            Button("Delete Folder, Keep Notes") { deleteSelectedFolder(keepingNotes: true) }
+            Button("Delete Folder and Its Notes", role: .destructive) { deleteSelectedFolder(keepingNotes: false) }
         } message: { Text("Kept notes move to the top level. Deleted notes go to Trash, where you can restore them.") }
         .alert(pendingTrash.count == 1 ? "Move Note to Trash?" : "Move \(pendingTrash.count) Notes to Trash?",
                isPresented: Binding(get: { !pendingTrash.isEmpty }, set: { if !$0 { pendingTrash = [] } }),
@@ -481,23 +484,52 @@ struct NotesHomeView: View {
     private var loadedNotes: Bool { browseSnapshot != nil }
 
     private var currentBrowseLoad: BrowseLoad {
-        BrowseLoad(notesRevision: app.notesRevision, retryRevision: browseRetryRevision)
+        BrowseLoad(workspaceID: app.currentSessionId, ownsNotesHome: ownsNotesHome,
+                   folderID: location, notesRevision: app.notesRevision, retryRevision: browseRetryRevision)
     }
 
     private func retryBrowseLoad() {
         browseRetryRevision &+= 1
     }
 
+    private func deleteSelectedFolder(keepingNotes: Bool) {
+        let folder = deletingFolder
+        deletingFolder = nil
+        guard ownsNotesHome, let folder else { return }
+        guard let service = app.notes else {
+            app.userMessage = "The notes library is unavailable."
+            return
+        }
+        app.attempt("Couldn’t delete the folder") {
+            if keepingNotes {
+                try service.deleteFolder(folder.id)
+            } else {
+                try service.deleteFolderDeep(folder.id)
+            }
+            retryBrowseLoad()
+        }
+    }
+
     private func load(_ request: BrowseLoad) {
-        guard !Task.isCancelled, ownsNotesHome, request == currentBrowseLoad else { return }
+        guard !Task.isCancelled, request.ownsNotesHome, request == currentBrowseLoad else { return }
         do {
             guard let service = app.notes else {
                 browseLoadFailed = true
                 return
             }
-            browseSnapshot = try service.browseSnapshot()
+            let snapshot = try service.browseSnapshot()
+            guard !Task.isCancelled, request == currentBrowseLoad else { return }
+            browseSnapshot = snapshot
             browseLoadFailed = false
+            if snapshot.requiresFolderRecovery(at: request.folderID) {
+                browseVisitRevision &+= 1
+                app.update(tabId, recordHistory: false) {
+                    $0.state["listFolderId"] = .null
+                    $0.title = Self.title(nil, snapshot.folders)
+                }
+            }
         } catch {
+            guard !Task.isCancelled, request == currentBrowseLoad else { return }
             browseLoadFailed = true
         }
     }
