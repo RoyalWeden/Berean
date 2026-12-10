@@ -1,5 +1,11 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+## December 10 — edition selection and Compare Presenter follow
+
+For an edition flip, restore the recorded source edition and selection on an untouched return. Preserve the saved plain KJV ID when the return action defaults to KJVA. Otherwise, the active selected verse chooses the destination chapter before viewport fallback. Project only onto prepared rows in the displayed destination chapter. Count matched source verses in the floating action controls, including when two source verses share one displayed record. Selection edits invalidate the exact-return record.
+
+For Compare Presenter, derive a transient semantic fraction from the selected column’s rendered cell and its next available neighbor. Validate workspace, tab, visit, layout, stable column and destination on sampling and receipt. Keep the last valid sample for a geometry gap within the current scope. An explicit selection keeps focus until native user scroll takes over. Keep scroll samples out of persistent workspace state. [Detailed acceptance](COMPARE-MOTION-2026-12-10.md).
+
 ## December9 — explicit tab opening and independent search scope
 
 Use TabOpeningIntent to distinguish user-requested new tabs from legacy route booleans. Automatic iPhone destinations replace the active tab before any destination-match scan; Mac automatic routing retains existing behavior. Fresh destinations clear incompatible Compare/search/viewport state while preserving reader display preferences and note folder return where appropriate. Empty-workspace initialization and explicit tab-management operations are distinct. Search Options owns matching/tags/presentation; Search in owns edition/books/chapter. Resetting one must not silently reset the other. Source/pure tests pass; live interaction acceptance is recorded separately.
