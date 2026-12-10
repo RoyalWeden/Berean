@@ -10,13 +10,20 @@ public struct ReaderEditionSelection: Equatable, Sendable {
         self.active = active.flatMap { verses.contains($0) ? $0 : nil } ?? verses.min()
     }
 
-    public func projected(book: String, chapter: Int, from: String, destinationChapter: Int,
-                          to: String, installed: Set<Int>) -> Self {
-        func mapped(_ verse: Int) -> Set<Int> {
-            Self.counterparts(book: book, chapter: chapter, verse: verse, from: from,
-                              destinationChapter: destinationChapter, to: to).intersection(installed)
+    public func projection(book: String, chapter: Int, from: String, destinationChapter: Int,
+                           to: String, installed: Set<Int>) -> (selection: Self, matchedSourceCount: Int) {
+        var matched = 0
+        var projected = Set<Int>()
+        var focus: Int?
+        for verse in verses {
+            let rows = Self.counterparts(book: book, chapter: chapter, verse: verse, from: from,
+                destinationChapter: destinationChapter, to: to).intersection(installed)
+            guard !rows.isEmpty else { continue }
+            matched += 1
+            projected.formUnion(rows)
+            if verse == active { focus = rows.min() }
         }
-        return Self(verses: Set(verses.flatMap(mapped)), active: active.flatMap { mapped($0).min() })
+        return (Self(verses: projected, active: focus), matched)
     }
 
     public static func counterparts(book: String, chapter: Int, verse: Int, from: String,

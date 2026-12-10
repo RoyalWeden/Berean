@@ -190,6 +190,64 @@ private struct ComparePickedColumnJump: Equatable {
     let verse: Int
 }
 
+private struct ComparePresenterFrames: Equatable {
+    var scope: ComparePresenterMotionScope?
+    var frames: [Int: ComparePresenterBracket.Frame] = [:]
+    var origin: CGFloat?
+    var invalid = false
+
+    mutating func merge(_ value: Self) {
+        guard let scope = value.scope else { return }
+        guard !invalid, !value.invalid, self.scope == nil || self.scope == scope,
+              value.frames.keys.allSatisfy({ frames[$0] == nil }), origin == nil || value.origin == nil else {
+            invalid = true
+            return
+        }
+        self.scope = scope
+        frames.merge(value.frames, uniquingKeysWith: { original, _ in original })
+        if let origin = value.origin { self.origin = origin }
+    }
+}
+
+private struct ComparePresenterFramesKey: PreferenceKey {
+    static let defaultValue = ComparePresenterFrames()
+
+    static func reduce(value: inout ComparePresenterFrames, nextValue: () -> ComparePresenterFrames) {
+        value.merge(nextValue())
+    }
+}
+
+private struct ComparePresenterSource {
+    let scope: ComparePresenterMotionScope
+    let orderedVerses: [Int]
+    let canReachOpening: Bool
+    let canReachEnd: Bool
+    let publish: (ComparePresenterBracket.Position) -> Void
+
+    func measure(_ geometry: GeometryProxy, in coordinate: UUID, verse: Int? = nil) -> ComparePresenterFrames {
+        let frame = geometry.frame(in: .named(coordinate))
+        if let verse {
+            return ComparePresenterFrames(scope: scope, frames: [verse: .init(start: frame.minY, end: frame.maxY)])
+        }
+        return ComparePresenterFrames(scope: scope, origin: frame.minY)
+    }
+
+    func sample(_ measured: ComparePresenterFrames, offset: CGFloat, end: CGFloat, viewportHeight: CGFloat,
+                topInset: CGFloat = 0, bottomInset: CGFloat = 0, actionClearance: CGFloat) {
+        guard measured.scope == scope, !measured.invalid, let origin = measured.origin,
+              offset.isFinite, end.isFinite, viewportHeight.isFinite, topInset.isFinite, bottomInset.isFinite,
+              actionClearance.isFinite,
+              abs(origin + offset) <= 1 || abs(origin + offset - topInset) <= 1 else { return }
+        let readableHeight = max(0, viewportHeight - topInset - max(bottomInset, actionClearance))
+        guard readableHeight > 0 else { return }
+        let line = max(0, topInset) + PresenterFollowSpan.openingLead(offset: offset, readableHeight: readableHeight)
+        guard let position = ComparePresenterBracket.position(at: line, viewportHeight: viewportHeight,
+            orderedVerses: orderedVerses, frames: measured.frames, atOpening: canReachOpening && offset <= 1,
+            atEnd: canReachEnd && end > 1 && offset >= end - 1) else { return }
+        publish(position)
+    }
+}
+
 private struct CompareIndependentRowFrame: Equatable {
     let verse: Int
     let minY: CGFloat
@@ -257,6 +315,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
     let observe: (CompareBookmarkAnchor, CompareIndependentScrollOrigin) -> Void
     let userPhase: (Bool) -> Void
     let beganWheel: () -> Void
+    let presenterSource: ComparePresenterSource?
     @ViewBuilder let row: (ChapterVerseRow) -> Row
 
     @Environment(\.displayScale) private var displayScale
@@ -281,8 +340,14 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
     private struct NativeViewport: Equatable {
         let offset: CGFloat
         let end: CGFloat
+        let height: CGFloat
+        let topInset: CGFloat
+        let bottomInset: CGFloat
 
         init(_ geometry: ScrollGeometry) {
+            height = geometry.containerSize.height
+            topInset = geometry.contentInsets.top
+            bottomInset = geometry.contentInsets.bottom
             offset = geometry.contentOffset.y + geometry.contentInsets.top
             end = max(0, geometry.contentSize.height + geometry.contentInsets.top
                       + geometry.contentInsets.bottom - geometry.containerSize.height)
@@ -294,6 +359,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
         var user = false
         var wheelUntil: TimeInterval = 0
         var latestMeasurement: CompareIndependentMeasurements?
+        var presenterFrames = ComparePresenterFrames()
         var nativeViewport: NativeViewport?
         var settledStamp: UUID?
         var acknowledgedCorrection: UUID?
@@ -316,6 +382,8 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
                             GeometryReader { geometry in
                                 Color.clear.preference(key: CompareIndependentMeasurementKey.self,
                                                        value: measurement(for: item.verseNum, geometry: geometry))
+                                    .preference(key: ComparePresenterFramesKey.self,
+                                        value: presenterCellFrame(item, geometry: geometry))
                             }
                             .allowsHitTesting(false)
                         }
@@ -329,6 +397,8 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
                     Color.clear.preference(key: CompareIndependentMeasurementKey.self,
                         value: .init(content: .init(frame: geometry.frame(in: space),
                                                    viewportHeight: geometry.bounds(of: space)?.height ?? 0)))
+                        .preference(key: ComparePresenterFramesKey.self,
+                                    value: presenterSource?.measure(geometry, in: coordinate) ?? .init())
                 }
                 .allowsHitTesting(false)
             }
@@ -347,9 +417,15 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
             if pending != nil || reading.selectionOffset != nil, let measured = reading.latestMeasurement {
                 didMeasure(measured)
             }
+            publishPresenterSample()
         }
         .onPreferenceChange(CompareIndependentMeasurementKey.self) { measured in
             didMeasure(measured)
+            publishPresenterSample()
+        }
+        .onPreferenceChange(ComparePresenterFramesKey.self) { measured in
+            reading.presenterFrames = measured
+            publishPresenterSample()
         }
         .onScrollPhaseChange { _, phase in
             guard reading.current, isCurrent() else { return }
@@ -428,10 +504,25 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
                   pending?.stamp == placement.stamp else { return }
             reading.acknowledgedCorrection = placement.stamp
             if let measured = reading.latestMeasurement { didMeasure(measured) }
+            publishPresenterSample()
         }
         .onDisappear {
             reading.current = false
         }
+    }
+
+    private func publishPresenterSample() {
+        guard reading.current, isCurrent(), let presenterSource, let native = reading.nativeViewport,
+              pending == nil || pending?.stamp == reading.settledStamp, reading.selectionOffset == nil else { return }
+        presenterSource.sample(reading.presenterFrames, offset: native.offset, end: native.end,
+            viewportHeight: native.height, topInset: native.topInset, bottomInset: native.bottomInset,
+            actionClearance: bottomMargin)
+    }
+
+    private func presenterCellFrame(_ row: ChapterVerseRow, geometry: GeometryProxy) -> ComparePresenterFrames {
+        guard let presenterSource, row.bookId == presenterSource.scope.edition.book,
+              row.chapter == presenterSource.scope.edition.chapter else { return .init() }
+        return presenterSource.measure(geometry, in: coordinate, verse: row.verseNum)
     }
 
     private func measurement(for verse: Int, geometry: GeometryProxy) -> CompareIndependentMeasurements {
@@ -690,7 +781,6 @@ struct CompareColumn: Identifiable {
     }
 }
 
-#if os(macOS)
 struct ComparePresentationConfiguration: Equatable {
     let passage: String
     let syncScrolling: Bool
@@ -700,7 +790,6 @@ struct ComparePresentationConfiguration: Equatable {
         syncScrolling = state["compareSyncScroll"]?.boolValue ?? true
     }
 }
-#endif
 
 private struct CompareSelectionCell: Hashable {
     let column: Int
@@ -1023,6 +1112,7 @@ struct CompareView: View {
     @MainActor private final class SharedPrecisionReading {
         var native: SharedNativeSample?
         var measured: SharedMeasurements?
+        var presenterFrames = ComparePresenterFrames()
         var userOffset: CGFloat?
         var selectionDestination: (scope: SharedViewportScope, offset: CGFloat)?
         var acknowledgedStamp: UUID?
@@ -1202,7 +1292,14 @@ struct CompareView: View {
                 clearPresentation()
             }
         }
-        .onDisappear { clearPresentation() }
+        .onChange(of: presenterMotionScope, initial: true) { _, value in
+            guard value == presenterMotionScope else { return }
+            app.comparePresenterMotion.activate(value, owner: presentationOwner)
+        }
+        .onDisappear {
+            clearPresentation()
+            app.comparePresenterMotion.activate(nil, owner: presentationOwner)
+        }
         .onChange(of: presentationAnchor) { _, anchor in
             if let presentationFocus, presentationFocus.anchor != anchor { self.presentationFocus = nil }
         }
@@ -1616,11 +1713,13 @@ struct CompareView: View {
         #else
         let spacing: CGFloat = 18
         #endif
+        let presenter = presenterSource(for: .aligned)
         return LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(rows.keys.sorted(), id: \.self) { v in
                 HStack(alignment: .firstTextBaseline, spacing: spacing) {
                     ForEach(cols) { c in
-                        comparisonText(v, text: c, state: st)
+                        comparisonText(v, text: c, state: st,
+                                       presenterSource: presenter?.columnID == c.id ? presenter?.source : nil)
                             #if os(macOS)
                             .frame(width: columnWidth(c, columns: cols, space: space), alignment: .leading)
                             #else
@@ -1649,6 +1748,7 @@ struct CompareView: View {
     private func stackedComparison(_ state: BibleState, _ columns: [CompareColumn], passage: String) -> some View {
         let available = availableColumnIDs
         let scope = sharedViewportScope(passage, layout: .aligned)
+        let presenter = presenterSource(for: .aligned)
         return LazyVStack(alignment: .leading, spacing: 14) {
             ForEach(rows.keys.sorted(), id: \.self) { verse in
                 VStack(alignment: .leading, spacing: 8) {
@@ -1664,7 +1764,8 @@ struct CompareView: View {
                                     comparisonVerseControls(row, column: text)
                                 }
                             }
-                            comparisonText(verse, text: text, state: state, showsControls: false, dimsDragSource: false)
+                            comparisonText(verse, text: text, state: state, showsControls: false, dimsDragSource: false,
+                                           presenterSource: presenter?.columnID == text.id ? presenter?.source : nil)
                         }
                         #if os(macOS)
                         .modifier(columnDragBehavior(text))
@@ -1829,6 +1930,9 @@ struct CompareView: View {
         if origin == .user, app.scriptureJumpRequest?.tabID == tabId {
             app.scriptureJumpRequest = nil
         }
+        #if os(macOS)
+        if origin == .user, presentationFocus?.target.column == column.id { presentationFocus = nil }
+        #endif
         let pickedJump = origin == .jump ? pendingPickedColumnJump.flatMap { $0.target.column == column.id ? $0 : nil } : nil
         if let pickedJump { handledPickedColumnJump = pickedJump.id }
         let verse = anchor.verse
@@ -2200,16 +2304,29 @@ struct CompareView: View {
         return visibleAlignedVerses.min()
     }
 
+    private func publishSharedPresenterSample(_ source: ComparePresenterSource?, scope: SharedViewportScope) {
+        guard let source, isCurrentSharedViewport(scope), restoredSharedScroll == scope,
+              sharedPrecisionPlacement == nil, sharedPrecision.selectionDestination == nil,
+              let sample = sharedPrecision.native, sample.scope == scope else { return }
+        let viewport = sample.viewport
+        source.sample(sharedPrecision.presenterFrames, offset: viewport.offset, end: viewport.end,
+                      viewportHeight: viewport.size.height, topInset: viewport.topInset, bottomInset: viewport.bottomInset,
+                      actionClearance: comparisonActionClearance)
+    }
+
     private func restoredCompareScroll<Content: View>(_ scope: SharedViewportScope,
                                                       initialJump: @escaping () -> Void,
                                                       @ViewBuilder content: () -> Content) -> some View {
         let taskScope = SharedViewportTaskScope(viewport: scope, ready: isCurrentSharedViewport(scope))
+        let presenter = presenterSource(for: scope.layout)?.source
         return ScrollView {
             content().background {
                 GeometryReader { geometry in
                     let origin = geometry.frame(in: .named(sharedCoordinateSpace)).minY
                     Color.clear.preference(key: SharedMeasurementKey.self,
                         value: .init(content: .init(scope: scope, originY: origin)))
+                        .preference(key: ComparePresenterFramesKey.self,
+                                    value: presenter?.measure(geometry, in: sharedCoordinateSpace) ?? .init())
                 }
                 .allowsHitTesting(false)
             }
@@ -2226,7 +2343,7 @@ struct CompareView: View {
                 }, consumed: consumeSelectionReveal))
             .onScrollGeometryChange(for: SharedNativeSample.self) {
                 SharedNativeSample(scope: scope, viewport: SharedNativeViewport($0))
-            } action: { _, sample in
+            } action: { previous, sample in
                 guard isCurrentSharedViewport(scope) else { return }
                 sharedPrecision.native = sample
                 guard restoredSharedScroll == scope else { return }
@@ -2234,11 +2351,19 @@ struct CompareView: View {
                 sharedMeasuredOffset = (scope, offset)
                 app.compareScrollOffsets[tabId, default: [:]][scope.key] = offset
                 if isSharedUserScroll(scope) {
+                    #if os(macOS)
+                    if previous.viewport.offset != offset, presentationFocus != nil { presentationFocus = nil }
+                    #endif
                     sharedPrecision.userOffset = offset
                     saveSharedBookmark(scope)
                 }
                 correctSharedCrop(scope)
                 saveSelectionRevealBookmark(scope)
+                publishSharedPresenterSample(presenter, scope: scope)
+            }
+            .onPreferenceChange(ComparePresenterFramesKey.self) { measured in
+                sharedPrecision.presenterFrames = measured
+                publishSharedPresenterSample(presenter, scope: scope)
             }
             .onPreferenceChange(SharedMeasurementKey.self) { measurement in
                 guard isCurrentSharedViewport(scope), measurement.content?.scope == scope else { return }
@@ -2249,6 +2374,7 @@ struct CompareView: View {
                    coherentSharedGeometry(scope) != nil {
                     saveSharedBookmark(scope)
                 }
+                publishSharedPresenterSample(presenter, scope: scope)
             }
             #if os(macOS)
             .background {
@@ -2290,6 +2416,7 @@ struct CompareView: View {
                       restoredSharedScroll == scope, isCurrentSharedViewport(scope) else { return }
                 sharedPrecision.acknowledgedStamp = placement.stamp
                 correctSharedCrop(scope)
+                publishSharedPresenterSample(presenter, scope: scope)
             }
     }
 
@@ -2356,6 +2483,7 @@ struct CompareView: View {
         let scope = viewportScope(passage)
         let renderingKey = independentRenderingKey(compact: compact)
         let taskScope = ViewportTaskScope(viewport: scope, ready: isCurrentLoadedLayout(.independent, passage: passage))
+        let presenter = presenterSource(for: .independent)
         return HStack(spacing: spacing) {
             ForEach(columns) { column in
                 VStack(spacing: 0) {
@@ -2400,7 +2528,8 @@ struct CompareView: View {
                             wheelDriver = (ProcessInfo.processInfo.systemUptime + 0.25, column.id)
                             lastScrolledColumn = column.id
                             #endif
-                        }
+                        },
+                        presenterSource: presenter?.columnID == column.id ? presenter?.source : nil
                     ) { row in
                         independentVerseRow(row, column: column, compact: compact,
                                             selected: selectionNumbers(in: column).contains(row.verseNum))
@@ -2560,10 +2689,12 @@ struct CompareView: View {
     }
 
     private func independentComparison(_ columns: [CompareColumn], scope: SharedViewportScope) -> some View {
-        LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
+        let presenter = presenterSource(for: .stacked)
+        return LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
             ForEach(columns) { column in
                 Section {
-                    stackedVerses(column, scope: scope)
+                    stackedVerses(column, scope: scope,
+                                  presenterSource: presenter?.columnID == column.id ? presenter?.source : nil)
                 } header: {
                     independentHeader(column, columns: columns)
                         .background(.regularMaterial, in: .rect(cornerRadius: 10))
@@ -2764,7 +2895,8 @@ struct CompareView: View {
         column.mappedVerse(verse, from: source)
     }
 
-    @ViewBuilder private func stackedVerses(_ column: CompareColumn, scope: SharedViewportScope) -> some View {
+    @ViewBuilder private func stackedVerses(_ column: CompareColumn, scope: SharedViewportScope,
+                                            presenterSource: ComparePresenterSource?) -> some View {
         if let verses = independentRows[column.id], !verses.isEmpty {
             let selected = selectionNumbers(in: column)
             ForEach(verses, id: \.verseNum) { row in
@@ -2775,6 +2907,7 @@ struct CompareView: View {
                         if let id = column.bookmarkColumn?.id {
                             sharedRowMeasurement(.init(verse: row.verseNum, columnID: id), scope: scope)
                         }
+                        presenterCellMeasurement(row, text: column.text, source: presenterSource)
                     }
                     .onScrollVisibilityChange(threshold: 0.2) { visible in
                         trackStackedVerse(row.verseNum, columnID: column.id, scope: scope, visible: visible)
@@ -2996,7 +3129,9 @@ struct CompareView: View {
                          verse: passage.verse, endVerse: passage.endVerse, verseGroups: passage.verseGroups)
     }
 
-    @ViewBuilder private func comparisonText(_ verse: Int, text column: CompareColumn, state: BibleState, showsControls: Bool = true, dimsDragSource: Bool = true) -> some View {
+    @ViewBuilder private func comparisonText(_ verse: Int, text column: CompareColumn, state: BibleState,
+                                             showsControls: Bool = true, dimsDragSource: Bool = true,
+                                             presenterSource: ComparePresenterSource? = nil) -> some View {
         if let row = rows[verse]?[column.id] {
             #if os(iOS)
             independentVerseRow(row, column: column, compact: true,
@@ -3011,9 +3146,21 @@ struct CompareView: View {
             .anchorPreference(key: CompareSelectionBounds.self, value: .bounds) { anchor in
                 [CompareSelectionCell(column: column.id, book: row.bookId, chapter: row.chapter, verse: row.verseNum): [anchor]]
             }
+            .background { presenterCellMeasurement(row, text: column.text, source: presenterSource) }
             #endif
         } else {
             Text("—").foregroundStyle(.tertiary)
+        }
+    }
+
+    @ViewBuilder private func presenterCellMeasurement(_ row: ChapterVerseRow, text: String,
+                                                        source: ComparePresenterSource?) -> some View {
+        if let source, source.scope.edition == ChapterEdition(book: row.bookId, chapter: row.chapter, text: text) {
+            GeometryReader { geometry in
+                Color.clear.preference(key: ComparePresenterFramesKey.self,
+                    value: source.measure(geometry, in: sharedCoordinateSpace, verse: row.verseNum))
+            }
+            .allowsHitTesting(false)
         }
     }
 
@@ -3848,6 +3995,10 @@ struct CompareView: View {
         let columns = CompareColumn.resolved(in: tab.state)
         guard source.compareMode, loadedPassage == passageKey(source, columns) else { return nil }
         let visible = columns.filter { availableColumnIDs.contains($0.id) }
+        if let jump = pendingPickedColumnJump,
+           let column = visible.first(where: { $0.id == jump.target.column && $0.historyKey == jump.target.destination }) {
+            return column
+        }
         if let target = selectedPassage, compareSelection.scope == target.scope, !compareSelection.verses.isEmpty,
            let column = visible.first(where: { $0.id == target.column && $0.historyKey == target.destination }) {
             return column
@@ -3867,20 +4018,65 @@ struct CompareView: View {
             target.column == column.id && target.destination == column.historyKey && compareSelection.scope == target.scope
                 && !compareSelection.verses.isEmpty ? target : nil
         }
-        let hasExplicitFocus = selected != nil && presentationFocus?.target == selected && presentationFocus?.anchor == anchor
-        let edition = (hasExplicitFocus || anchor == nil ? selected?.edition : nil)
+        let picked = pendingPickedColumnJump.flatMap { jump in
+            jump.target.column == column.id && jump.target.destination == column.historyKey ? jump : nil
+        }
+        let hasExplicitSelection = selected != nil && presentationFocus?.target == selected && presentationFocus?.anchor == anchor
+        let hasExplicitFocus = picked != nil || hasExplicitSelection
+        let edition = picked?.target.edition ?? (hasExplicitSelection || anchor == nil ? selected?.edition : nil)
             ?? ChapterEdition(book: column.book, chapter: anchor?.chapter ?? column.chapter, text: column.text)
         let verses = selected?.edition == edition ? compareSelection.verses : []
+        let focus = picked?.verse ?? (hasExplicitSelection ? compareSelection.focus : anchor?.verse ?? (verses.isEmpty ? nil : compareSelection.focus))
         return AppModel.ComparePresentation(owner: presentationOwner, tabID: tabId,
             configuration: ComparePresentationConfiguration(state: tab.state, columns: columns),
             columnID: column.id, columnDestination: column.historyKey, edition: edition, verses: verses,
-            focus: hasExplicitFocus ? compareSelection.focus : anchor?.verse ?? (verses.isEmpty ? nil : compareSelection.focus))
+            focus: focus, hasExplicitFocus: hasExplicitFocus)
+    }
+
+    private var presenterMotionScope: ComparePresenterMotionScope? {
+        guard app.presenterOpen, let presentation, let layout = loadedComparisonLayout,
+              let column = presentationColumn, let identity = column.bookmarkColumn?.id,
+              columns.filter({ $0.bookmarkColumn?.id == identity }).count == 1 else { return nil }
+        let shared = sharedViewportScope(presentation.configuration.passage, layout: layout)
+        guard let rendering = sharedRenderingKey(shared) else { return nil }
+        return ComparePresenterMotionScope(workspaceID: app.currentSessionId, tabID: tabId, owner: presentationOwner,
+            navigationGeneration: app.navigationGestureGeneration, configuration: presentation.configuration,
+            layout: layout.rawValue,
+            rendering: "\(rendering)|\(displayScale)|\(prefersStackedComparison)|\(comparisonActionClearance)|\(shared.viewport.historyRevision)",
+            columnIdentity: identity, columnDestination: presentation.columnDestination, edition: presentation.edition)
     }
 
     private func clearPresentation() {
         if app.comparePresentation?.owner == presentationOwner { app.comparePresentation = nil }
     }
     #endif
+
+    private func presenterSource(for layout: ComparisonLayout) -> (columnID: Int, source: ComparePresenterSource)? {
+        #if os(macOS)
+        guard let scope = presenterMotionScope, scope.layout == layout.rawValue,
+              let column = presentationColumn else { return nil }
+        let candidates = layout == .aligned
+            ? rows.keys.sorted().compactMap { rows[$0]?[column.id] }
+            : independentRows[column.id] ?? []
+        func isPresented(_ row: ChapterVerseRow) -> Bool {
+            ChapterEdition(book: row.bookId, chapter: row.chapter, text: column.text) == scope.edition
+        }
+        let verses = candidates.lazy.filter(isPresented).map(\.verseNum)
+        let visible = columns.filter { availableColumnIDs.contains($0.id) }
+        let opensChapter = candidates.first.map(isPresented) == true
+        let endsChapter = candidates.last.map(isPresented) == true
+        let source = ComparePresenterSource(scope: scope, orderedVerses: Array(verses),
+            canReachOpening: opensChapter && (layout != .stacked || visible.first?.id == column.id),
+            canReachEnd: endsChapter && (layout != .stacked || visible.last?.id == column.id)) { position in
+            guard app.comparePresentation?.owner == presentationOwner, presenterMotionScope == scope else { return }
+            app.comparePresenterMotion.activate(scope, owner: presentationOwner)
+            app.comparePresenterMotion.publish(position, in: scope)
+        }
+        return (column.id, source)
+        #else
+        return nil
+        #endif
+    }
 
     private func setColumns(_ cols: [CompareColumn], pickedReference: ComparePickedColumnReference? = nil) {
         #if os(macOS)

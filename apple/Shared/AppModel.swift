@@ -511,8 +511,10 @@ final class AppModel {
         let edition: ChapterEdition
         let verses: Set<Int>
         let focus: Int?
+        var hasExplicitFocus = false
     }
     var comparePresentation: ComparePresentation?
+    let comparePresenterMotion = ComparePresenterMotion()
     #endif
     var eSwordImportShown = false
 
@@ -2021,11 +2023,15 @@ final class AppModel {
     @ObservationIgnored var scriptureEditionSources: [String: ScriptureEditionTransition] = [:]
     @ObservationIgnored var scriptureEditionRequests: [String: UUID] = [:]
     @ObservationIgnored var scriptureEditionSelections: [String: ScriptureEditionSelectionLease] = [:]
+    var scriptureEditionSelectionNotices: [String: ScriptureEditionSelectionNotice] = [:]
 
     func invalidateScriptureEditionSelection(in tabId: String) {
         scriptureEditionRequests.removeValue(forKey: tabId)
         scriptureEditionSelections.removeValue(forKey: tabId)
         scriptureEditionSources.removeValue(forKey: tabId)
+        if scriptureEditionSelectionNotices[tabId] != nil {
+            scriptureEditionSelectionNotices.removeValue(forKey: tabId)
+        }
     }
     @ObservationIgnored private var searchViewportRecords: [String: JSObject] = [:]
     @ObservationIgnored private var currentSearchVisits: [String: SearchViewportVisit] = [:]

@@ -11,6 +11,7 @@ import BereanReference
 private struct PresenterScriptureFollow: Equatable {
     let position: AppModel.PresenterAnchor.Position
     var tracksMotion = false
+    var comparisonScope: ComparePresenterMotionScope?
 }
 
 /// A calm audience view. Pausing retains the rendered document as well as its
@@ -123,7 +124,10 @@ struct PresenterView: View {
     private var scriptureFollow: PresenterScriptureFollow? {
         guard !paused, !outputHidden else { return nil }
         if let comparison {
-            return PresenterScriptureFollow(position: comparison.focus.map { .verse($0, fraction: 0) } ?? .opening)
+            if comparison.hasExplicitFocus, let verse = comparison.focus {
+                return PresenterScriptureFollow(position: .verse(verse, fraction: 0))
+            }
+            return comparisonFollow(comparison)
         }
         guard case .scripture(let tabID, let edition) = source, let tab = app.activeTab else { return nil }
         if let jump = app.scriptureJumpRequest, jump.tabID == tabID, jump.chapter == edition,
@@ -146,6 +150,23 @@ struct PresenterView: View {
         }
         let verse = selected.min() ?? BibleState(tab.state).verse
         return PresenterScriptureFollow(position: verse.map { .verse($0, fraction: 0) } ?? .opening)
+    }
+
+    private func comparisonFollow(_ comparison: AppModel.ComparePresentation) -> PresenterScriptureFollow? {
+        guard case .comparison(let tabID, _, let identity?, let edition) = source,
+              let scope = app.comparePresenterMotion.scope,
+              scope.workspaceID == app.currentSessionId, scope.tabID == tabID,
+              scope.owner == comparison.owner, scope.navigationGeneration == app.navigationGestureGeneration,
+              scope.configuration == comparison.configuration, scope.columnIdentity == identity,
+              scope.columnDestination == comparison.columnDestination, scope.edition == edition,
+              let sample = app.comparePresenterMotion.sample, sample.scope == scope else { return nil }
+        let position: AppModel.PresenterAnchor.Position
+        switch sample.position {
+        case .opening: position = .opening
+        case .verse(let verse, let fraction): position = .verse(verse, fraction: fraction)
+        case .end: position = .end
+        }
+        return PresenterScriptureFollow(position: position, tracksMotion: true, comparisonScope: scope)
     }
     @State private var frozenSelection: Set<Int> = []
 
@@ -587,6 +608,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
                 localReflow = nil
             }
             let interpolate = old?.tracksMotion == true && next?.tracksMotion == true
+                && old?.comparisonScope == next?.comparisonScope
             if old?.tracksMotion == true, !interpolate, motion.isMoving {
                 lastCommand = nil
             }

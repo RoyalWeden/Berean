@@ -55,6 +55,15 @@ struct ScriptureEditionSelectionLease {
     let projected: ReaderEditionSelection
 }
 
+struct ScriptureEditionSelectionNotice: Equatable {
+    let id = UUID()
+    let session: String
+    let source: ChapterEdition
+    let target: ChapterEdition
+    let matched: Int
+    let total: Int
+}
+
 struct ScriptureEditionTransition {
     let source: ChapterEdition
     let target: ChapterEdition
@@ -355,10 +364,16 @@ extension AppModel {
             var reader = BibleState(tab.state)
             guard !reader.compareMode, ChapterEdition(reader) == source else { return }
             let installed = Set(prepared.rows.map(\.verseNum))
-            let projected = roundTrip.map {
-                ReaderEditionSelection(verses: $0.original.verses.intersection(installed), active: $0.original.active)
-            } ?? origin.projected(book: source.address.bookId, chapter: source.address.chapter, from: source.text,
-                                  destinationChapter: target.address.chapter, to: target.text, installed: installed)
+            let projected: ReaderEditionSelection
+            let matched: Int
+            if let roundTrip {
+                projected = ReaderEditionSelection(verses: roundTrip.original.verses.intersection(installed),
+                                                   active: roundTrip.original.active)
+                matched = origin.verses.count
+            } else {
+                (projected, matched) = origin.projection(book: source.address.bookId, chapter: source.address.chapter,
+                    from: source.text, destinationChapter: target.address.chapter, to: target.text, installed: installed)
+            }
             if let position { saveScripturePosition(tabId: tabId, edition: source, position: position) }
             // The outgoing viewport is captured above. A deferred callback
             // from either earlier visit must not replace the new arrival.
@@ -392,16 +407,13 @@ extension AppModel {
             if roundTrip == nil, !origin.verses.isEmpty {
                 scriptureEditionSelections[tabId] = ScriptureEditionSelectionLease(session: session, source: source,
                     target: target, original: origin, projected: projected)
+                if matched < origin.verses.count {
+                    scriptureEditionSelectionNotices[tabId] = ScriptureEditionSelectionNotice(session: session,
+                        source: source, target: target, matched: matched, total: origin.verses.count)
+                }
             }
             recordRecent(textId: target.text, bookId: target.book, chapter: target.chapter, verse: reader.verse,
                          endVerse: reader.endVerse, verseGroups: savedGroups)
-            if roundTrip == nil, origin.verses.contains(where: { verse in
-                ReaderEditionSelection.counterparts(book: source.address.bookId, chapter: source.address.chapter,
-                    verse: verse, from: source.text, destinationChapter: target.address.chapter, to: target.text)
-                    .isDisjoint(with: installed)
-            }) {
-                userMessage = "Some selected verses have no match in this chapter."
-            }
             #if os(iOS)
             readerNavigationFeedback()
             #endif
@@ -788,6 +800,7 @@ struct ScriptureView: View {
     private var highlights: [Int: [Highlight]] { presentation?.highlights ?? [:] }
     @State private var pickerShown = false
     @State private var numberingExplanation: String?
+    @State private var shownEditionSelectionNotice: UUID?
     #if os(macOS)
     private enum VersePopover { case highlight, export }
     @State private var versePopover: VersePopover?
@@ -1049,7 +1062,8 @@ struct ScriptureView: View {
 
     @ViewBuilder func chapterBody(_ st: BibleState) -> some View {
         let chapter = chapterKey(st)
-        let showActions = loadedChapter == chapter && !verses.isEmpty && !selection.isEmpty
+        let editionNotice = editionSelectionNotice(for: st)
+        let showActions = loadedChapter == chapter && !verses.isEmpty && (!selection.isEmpty || editionNotice != nil)
         let actionSpace = showActions ? ReaderFloatingControls.selectionHeight : 0
         #if os(iOS)
         let shareBottomRow = sideBySideReaderControls && dockClearance > 0
@@ -1175,13 +1189,14 @@ struct ScriptureView: View {
         #endif
         .overlay(alignment: actionAlignment) {
             if showActions {
-                selectionBar(st)
+                selectionBar(st, editionNotice: editionNotice)
                     #if os(iOS)
                     .padding(.bottom, shareBottomRow ? 0 : dockClearance)
                     .padding(.leading, shareBottomRow ? 6 : 0)
                     #endif
             }
         }
+        .onChange(of: editionNotice?.id) { shownEditionSelectionNotice = nil }
         .onChange(of: SelectionDestination(st)) { _, destination in
             let appliedLocally = pendingSelectionDestination == destination
             pendingSelectionDestination = nil
@@ -1487,11 +1502,27 @@ struct ScriptureView: View {
         AccessibilityNotification.Announcement(action == .verses ? "Verses copied" : "Reference copied").post()
     }
 
-    @ViewBuilder func selectionBar(_ st: BibleState) -> some View {
-        if !selection.isEmpty {
-            adaptiveVerseActions(st)
-                .popoverTip(VerseActionsTip(), arrowEdge: .bottom)
-                .task { await HighlightTip.verseSelected.donate() }
+    private func editionSelectionNotice(for st: BibleState) -> ScriptureEditionSelectionNotice? {
+        guard app.activeTab?.id == tabId, !st.compareMode,
+              let notice = app.scriptureEditionSelectionNotices[tabId],
+              notice.session == app.currentSessionId, notice.target == ChapterEdition(st) else { return nil }
+        return notice
+    }
+
+    @ViewBuilder private func selectionBar(_ st: BibleState, editionNotice: ScriptureEditionSelectionNotice?) -> some View {
+        if !selection.isEmpty || editionNotice != nil {
+            Group {
+                if selection.isEmpty {
+                    HStack(spacing: ReaderFloatingControls.actionSpacing) {
+                        editionSelectionNoticeButton(editionNotice)
+                        clearSelectionButton
+                    }
+                } else {
+                    adaptiveVerseActions(st, editionNotice: editionNotice)
+                        .popoverTip(editionNotice == nil ? VerseActionsTip() : nil, arrowEdge: .bottom)
+                        .task { await HighlightTip.verseSelected.donate() }
+                }
+            }
                 .padding(.horizontal, ReaderFloatingControls.surfaceHorizontalPadding)
                 .padding(.vertical, ReaderFloatingControls.surfacePadding)
                 #if os(macOS)
@@ -1504,7 +1535,7 @@ struct ScriptureView: View {
                 .padding(.bottom, ReaderFloatingControls.bottomPadding)
                 #if os(macOS)
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel("Selected \(selectionLabel(st))")
+                .accessibilityLabel(selection.isEmpty ? "Verse Selection" : "Selected \(selectionLabel(st))")
                 #endif
                 .task(id: copyFeedbackID) {
                     guard copiedAction != nil else { return }
@@ -1518,17 +1549,64 @@ struct ScriptureView: View {
                     }
                 }
                 .onChange(of: selection) { copiedAction = nil }
-                .onDisappear { copiedAction = nil }
+                .onDisappear {
+                    copiedAction = nil
+                    shownEditionSelectionNotice = nil
+                }
         }
     }
 
-    @ViewBuilder private func adaptiveVerseActions(_ st: BibleState) -> some View {
+    @ViewBuilder private func editionSelectionNoticeButton(_ notice: ScriptureEditionSelectionNotice?) -> some View {
+        if let notice {
+            let presented = Binding(get: {
+                shownEditionSelectionNotice == notice.id && editionSelectionNotice(for: state)?.id == notice.id
+            }, set: { isPresented in
+                if isPresented, editionSelectionNotice(for: state)?.id == notice.id {
+                    shownEditionSelectionNotice = notice.id
+                } else if shownEditionSelectionNotice == notice.id {
+                    shownEditionSelectionNotice = nil
+                }
+            })
+            Button {
+                presented.wrappedValue.toggle()
+            } label: {
+                Text("\(notice.matched) of \(notice.total)")
+                    .font(.caption2.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .buttonStyle(VerseActionButtonStyle(width: max(54, ReaderFloatingControls.actionWidth)))
+            .accessibilityLabel("\(notice.matched) of \(notice.total) selected verses match this chapter")
+            .accessibilityHint("Shows how the selection carries across editions")
+            .verseActionHelp("Selection across editions")
+            .popover(isPresented: presented, arrowEdge: .top) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Selection across editions").font(.headline)
+                    Text(notice.matched == 0
+                         ? "None of the selected verses match this chapter."
+                         : "Only the matching verses in this chapter are selected.")
+                    Text("Switch back to \(textInfo(notice.source.text).short) before changing the selection to restore the original verses.")
+                }
+                .font(.callout)
+                .frame(maxWidth: 260, alignment: .leading)
+                .padding(14)
+                .presentationCompactAdaptation(.popover)
+                #if os(macOS)
+                .onExitCommand { presented.wrappedValue = false }
+                #endif
+            }
+        }
+    }
+
+    @ViewBuilder private func adaptiveVerseActions(_ st: BibleState, editionNotice: ScriptureEditionSelectionNotice?) -> some View {
         ViewThatFits(in: .horizontal) {
-            verseActionRow(st)
+            verseActionRow(st, editionNotice: editionNotice)
             #if os(macOS)
             HStack(spacing: ReaderFloatingControls.actionSpacing) {
                 primaryVerseActions(st)
                 compactVerseMenu(st, includesTag: false)
+                editionSelectionNoticeButton(editionNotice)
                 clearSelectionButton
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -1539,6 +1617,7 @@ struct ScriptureView: View {
                     .verseActionHelp("Copy with reference (⌘C)")
                 highlightMenu(st).verseActionHelp("Highlight")
                 compactVerseMenu(st)
+                editionSelectionNoticeButton(editionNotice)
                 clearSelectionButton
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -1553,6 +1632,7 @@ struct ScriptureView: View {
                 .modifier(VerseActionMenuChrome())
                 .accessibilityLabel("Verse Actions")
                 .verseActionHelp("Verse actions")
+                editionSelectionNoticeButton(editionNotice)
                 clearSelectionButton
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -1571,7 +1651,7 @@ struct ScriptureView: View {
         .verseActionHelp("Tag verses")
     }
 
-    private func verseActionRow(_ st: BibleState) -> some View {
+    private func verseActionRow(_ st: BibleState, editionNotice: ScriptureEditionSelectionNotice?) -> some View {
         HStack(spacing: ReaderFloatingControls.actionSpacing) {
             primaryVerseActions(st)
             #if os(macOS)
@@ -1603,6 +1683,7 @@ struct ScriptureView: View {
             compactVerseMenu(st, includesTag: false)
             #endif
             Divider().frame(height: 16).padding(.horizontal, 3)
+            editionSelectionNoticeButton(editionNotice)
             clearSelectionButton
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -1684,9 +1765,9 @@ struct ScriptureView: View {
     private var clearSelectionButton: some View {
         Button("Clear Selection", systemImage: "xmark") { VerseActionsTip().invalidate(reason: .actionPerformed); clearVerseSelection() }
             .buttonStyle(VerseActionButtonStyle())
-            .accessibilityHint("Clears \(selectionLabel(state))")
+            .accessibilityHint(selection.isEmpty ? "Dismisses the selection notice" : "Clears \(selectionLabel(state))")
             #if os(macOS)
-            .keyboardShortcut(versePopover == nil ? .cancelAction : nil)
+            .keyboardShortcut(versePopover == nil && shownEditionSelectionNotice == nil ? .cancelAction : nil)
             .help("Clear selection (Esc)")
             #endif
     }
@@ -2983,7 +3064,8 @@ import AppKit
 extension ScriptureView {
     private func handleChapterFindKey(_ event: NSEvent, editing: Bool) -> Bool {
         guard app.activeTab?.id == tabId, !app.commandPaletteShown, !pickerShown,
-              !displayOptionsShown, numberingExplanation == nil, versePopover == nil else { return false }
+              !displayOptionsShown, numberingExplanation == nil, versePopover == nil,
+              shownEditionSelectionNotice == nil else { return false }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let key = event.charactersIgnoringModifiers?.lowercased()
         if mods == [.command], key == "f", !editing || chapterFindFocused {
@@ -3416,9 +3498,11 @@ struct VerseActionMenuChrome: ViewModifier {
 }
 
 struct VerseActionButtonStyle: ButtonStyle {
+    var width = ReaderFloatingControls.actionWidth
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .modifier(VerseActionControlAppearance())
+            .modifier(VerseActionControlAppearance(width: width))
             .opacity(configuration.isPressed ? 0.55 : 1)
     }
 }
