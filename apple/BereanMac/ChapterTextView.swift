@@ -647,7 +647,11 @@ struct ChapterTextView: NSViewRepresentable {
                     let verseTop = position.offset == 0 ? position.verse.flatMap { c.verseRanges[$0] }
                         .flatMap { tv.firstVerseLineTop(in: $0) }
                         .map { tv.convert(NSPoint(x: 0, y: $0), to: clip).y - tv.visibleTitleBarClearance - 12 } : nil
-                    if position.atEnd {
+                    if position.isSemanticEditionArrival, let range = position.verse.flatMap({ c.verseRanges[$0] }),
+                       let line = tv.firstVerseLineTop(in: range) {
+                        let relativeY = position.verseOffsetFromTop ?? (tv.visibleTitleBarClearance + 12)
+                        bounds.origin.y = tv.convert(NSPoint(x: 0, y: line), to: clip).y - relativeY
+                    } else if position.atEnd {
                         bounds.origin.y = clip.documentRect.maxY
                     } else if atOpening {
                         bounds.origin.y = clip.documentRect.minY

@@ -1219,6 +1219,7 @@ final class AppModel {
     }
 
     func close(_ tabId: String) {
+        invalidateScriptureEditionSelection(in: tabId)
         lexiconPanelHistory.removeValue(forKey: tabId)
         searchViewportRecords.removeValue(forKey: tabId)
         currentSearchVisits.removeValue(forKey: tabId)
@@ -1371,6 +1372,12 @@ final class AppModel {
                 }
             }
             let after = sessions[sessionIndex].tabs[sp]![idx]
+            if before.tabType == .bible,
+               after.tabType != .bible || Self.selectionLocation(before) != Self.selectionLocation(after)
+                || before.state["nativeSelectedVerses"] != after.state["nativeSelectedVerses"]
+                || BibleState(before.state).compareMode != BibleState(after.state).compareMode {
+                invalidateScriptureEditionSelection(in: tabId)
+            }
             if activeTab?.id == tabId,
                before.type != after.type || Self.navigationGestureLocation(before) != Self.navigationGestureLocation(after) {
                 advanceNavigationGestureGeneration()
@@ -1501,6 +1508,9 @@ final class AppModel {
     private func replaceCurrentTab(_ type: TabType, in space: SpaceId, title: String, state: JSObject,
                                    origin: BereanWorkspace.Tab? = nil, freshState: Bool = false) -> Bool {
         guard let current = activeTab else { return false }
+        if current.tabType == .bible {
+            invalidateScriptureEditionSelection(in: current.id)
+        }
         if current.tabType == type, current.spaceId == space {
             let previousPdfVisit = type == .pdf ? pdfDocumentVisit(for: current.id) : nil
             let previousPdfPage = previousPdfVisit == nil ? nil : pendingPdfPage(in: current)
@@ -1585,7 +1595,7 @@ final class AppModel {
         compareHistoryRestore = nil
         compareSelections[id] = location.compareSelection
         if scriptureJumpRequest?.tabID == id { scriptureJumpRequest = nil }
-        scriptureEditionSources.removeValue(forKey: id)
+        invalidateScriptureEditionSelection(in: id)
         if location.tab.tabType == .bible {
             let state = BibleState(location.tab.state)
             if state.compareMode {
@@ -2008,7 +2018,15 @@ final class AppModel {
     @ObservationIgnored private var scripturePositionEpochs: [String: [ChapterEdition: UInt64]] = [:]
     var scriptureJumpRequest: (tabID: String, chapter: ChapterEdition, revision: UUID)?
     var scriptureHistoryRestore: ScriptureHistoryRestore?
-    @ObservationIgnored var scriptureEditionSources: [String: (source: ChapterEdition, target: ChapterEdition, position: ScriptureReadingPosition?)] = [:]
+    @ObservationIgnored var scriptureEditionSources: [String: ScriptureEditionTransition] = [:]
+    @ObservationIgnored var scriptureEditionRequests: [String: UUID] = [:]
+    @ObservationIgnored var scriptureEditionSelections: [String: ScriptureEditionSelectionLease] = [:]
+
+    func invalidateScriptureEditionSelection(in tabId: String) {
+        scriptureEditionRequests.removeValue(forKey: tabId)
+        scriptureEditionSelections.removeValue(forKey: tabId)
+        scriptureEditionSources.removeValue(forKey: tabId)
+    }
     @ObservationIgnored private var searchViewportRecords: [String: JSObject] = [:]
     @ObservationIgnored private var currentSearchVisits: [String: SearchViewportVisit] = [:]
     var searchHistoryRevision: (tabID: String, revision: UUID)?
@@ -3063,6 +3081,7 @@ final class AppModel {
     }
 
     private func advanceScripturePositionEpoch(for tabID: String, edition: ChapterEdition) {
+        invalidateScriptureEditionSelection(in: tabID)
         if activeTab?.id == tabID { advanceNavigationGestureGeneration() }
         scripturePositionEpochs[tabID, default: [:]][edition, default: 0] &+= 1
     }
@@ -3074,7 +3093,6 @@ final class AppModel {
         advanceScripturePositionEpoch(for: tabID, edition: chapter)
         if scriptureJumpRequest?.tabID == tabID { scriptureJumpRequest = nil }
         if scriptureHistoryRestore?.tabID == tabID { scriptureHistoryRestore = nil }
-        scriptureEditionSources.removeValue(forKey: tabID)
         let position = ScriptureReadingPosition(offset: 0, verse: nil, atEnd: atEnd)
         saveScripturePosition(tabId: tabID, edition: chapter, position: position)
         scriptureHistoryRestore = ScriptureHistoryRestore(tabID: tabID, edition: chapter, position: position)

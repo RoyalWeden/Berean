@@ -774,7 +774,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             var y = position.atEnd ? maximum : min(max(target, minimum), maximum)
             let top = y + inset.top
             let bottom = y + view.bounds.height - inset.bottom
-            if revealSelection, position.selectedVerses == parent.selectedVerses,
+            if revealSelection, !position.isSemanticEditionArrival, position.selectedVerses == parent.selectedVerses,
                let lines = selectedGroupLines(in: view), top <= bottom,
                let delta = selectionRevealOffset(lines: lines, visible: top...bottom, gap: ReaderFloatingControls.readingGap) {
                 y = min(max(y + delta, minimum), maximum)

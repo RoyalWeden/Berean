@@ -27,6 +27,7 @@ struct ScriptureReadingPosition: Equatable {
     var returnEdition: ChapterEdition?
     var viewportWidth: CGFloat?
     var verseOffsetFromTop: CGFloat?
+    var isSemanticEditionArrival = false
 
     var persisted: ReaderViewport? {
         ReaderViewport(offset: Double(offset), verse: verse, atEnd: atEnd, selectedVerses: selectedVerses,
@@ -44,6 +45,22 @@ struct ScriptureReadingPosition: Equatable {
         self.offset = offset; self.verse = verse; self.atEnd = atEnd; self.selectedVerses = selectedVerses
         self.returnEdition = returnEdition; self.viewportWidth = viewportWidth; self.verseOffsetFromTop = verseOffsetFromTop
     }
+}
+
+struct ScriptureEditionSelectionLease {
+    let session: String
+    let source: ChapterEdition
+    let target: ChapterEdition
+    let original: ReaderEditionSelection
+    let projected: ReaderEditionSelection
+}
+
+struct ScriptureEditionTransition {
+    let source: ChapterEdition
+    let target: ChapterEdition
+    let position: ScriptureReadingPosition?
+    let mappedAnchor: Int?
+    var needsViewportRestore = true
 }
 
 struct ScriptureEditionArrival {
@@ -303,43 +320,91 @@ extension AppModel {
     }
 
     func switchChapterEdition(in tabId: String, from source: ChapterEdition, to fallback: ChapterEdition,
-                              position: ScriptureReadingPosition? = nil) {
+                              position: ScriptureReadingPosition? = nil, selected: ReaderEditionSelection? = nil) {
         guard let tab = activeTab, tab.id == tabId, tab.tabType == .bible else { return }
-        var reader = BibleState(tab.state)
+        let reader = BibleState(tab.state)
         guard !reader.compareMode, ChapterEdition(reader) == source, source.counterpart == fallback else { return }
-        var target = fallback
-        if let previous = position?.returnEdition, previous.address.bookId == fallback.book, previous.text == fallback.text {
-            target = previous
-        } else if let verse = position?.verse,
-                  let mapped = PsalmSuperscription.verseCounterpart(source.book, chapter: source.chapter, verse: verse,
-                                                           from: source.text, to: fallback.text) {
-            target = ChapterEdition(book: fallback.book, chapter: mapped.chapter, text: fallback.text)
+        let session = currentSessionId
+        let generation = navigationGestureGeneration
+        let request = UUID()
+        scriptureEditionRequests[tabId] = request
+        let origin = selected ?? ReaderEditionSelection(verses: [], active: nil)
+        let roundTrip = scriptureEditionSelections[tabId].flatMap { lease in
+            lease.session == session && lease.target == source && lease.projected == origin
+                && lease.source.text == fallback.text ? lease : nil
         }
-        if let position { saveScripturePosition(tabId: tabId, edition: source, position: position) }
-        scriptureEditionSources[tabId] = (source, target, position)
-        let isLetter = PassageAliases.isLetterOfJeremiah(source.book, chapter: source.chapter)
-        let groups = isLetter ? consecutiveVerseRuns(ResolvedPassage.savedVerses(in: tab.state, reader: reader)) : []
-        reader.translation = target.text
-        reader.bookId = target.book
-        reader.chapter = target.chapter
-        if !isLetter {
-            reader.verse = nil
-            reader.endVerse = nil
+        let exactAnchor = position?.verse.flatMap {
+            PsalmSuperscription.verseCounterpart(source.book, chapter: source.chapter, verse: $0,
+                                                 from: source.text, to: fallback.text)
         }
-        let passage = ResolvedPassage(textId: target.text, bookId: target.book, chapter: target.chapter,
-                                      verse: reader.verse, endVerse: reader.endVerse, verseGroups: groups)
-        update(tabId) {
-            $0.state = reader.merged(into: $0.state)
-            $0.state.remove("endChapter")
-            if isLetter { $0.state["nativeSelectedVerses"] = passage.savedSelection }
-            $0.title = Reference.readerChapterLabel(target.book, target.chapter, textId: target.text)
+        let viewportReturn = position?.returnEdition.flatMap { previous in
+            previous.address.bookId == fallback.book && previous.text == fallback.text ? previous : nil
         }
-        recordRecent(textId: target.text, bookId: target.book, chapter: target.chapter, verse: reader.verse,
-                     endVerse: reader.endVerse, verseGroups: groups)
-        #if os(iOS)
-        readerNavigationFeedback()
-        #endif
+        let target = roundTrip?.source ?? viewportReturn ?? exactAnchor.map {
+            ChapterEdition(book: fallback.book, chapter: $0.chapter, text: fallback.text)
+        } ?? fallback
+
+        Task {
+            defer {
+                if scriptureEditionRequests[tabId] == request { scriptureEditionRequests.removeValue(forKey: tabId) }
+            }
+            let prepared = await readerChapter(target)
+            guard !prepared.rows.isEmpty, scriptureEditionRequests[tabId] == request,
+                  currentSessionId == session, navigationGestureGeneration == generation,
+                  let tab = activeTab, tab.id == tabId, tab.tabType == .bible else { return }
+            var reader = BibleState(tab.state)
+            guard !reader.compareMode, ChapterEdition(reader) == source else { return }
+            let installed = Set(prepared.rows.map(\.verseNum))
+            let projected = roundTrip.map {
+                ReaderEditionSelection(verses: $0.original.verses.intersection(installed), active: $0.original.active)
+            } ?? origin.projected(book: source.address.bookId, chapter: source.address.chapter, from: source.text,
+                                  destinationChapter: target.address.chapter, to: target.text, installed: installed)
+            if let position { saveScripturePosition(tabId: tabId, edition: source, position: position) }
+            let mappedAnchor = position?.verse.flatMap { verse in
+                ReaderEditionSelection.counterparts(book: source.address.bookId, chapter: source.address.chapter,
+                    verse: verse, from: source.text, destinationChapter: target.address.chapter, to: target.text)
+                    .intersection(installed).min()
+            }
+            let groups = consecutiveVerseRuns(projected.verses)
+            reader.translation = target.text
+            reader.bookId = target.book
+            reader.chapter = target.chapter
+            reader.verse = projected.active
+            // A contiguous selection with a non-leading active verse needs the
+            // same exact-set record as a disjoint selection to preserve focus.
+            reader.endVerse = groups.count == 1 && groups[0].lowerBound == projected.active
+                && groups[0].count > 1 ? groups[0].upperBound : nil
+            let savedGroups = projected.verses.count > 1 && reader.endVerse == nil ? groups : []
+            let passage = ResolvedPassage(textId: target.text, bookId: target.book, chapter: target.chapter,
+                                          verse: reader.verse, endVerse: reader.endVerse, verseGroups: savedGroups)
+            update(tabId) {
+                $0.state = reader.merged(into: $0.state)
+                $0.state.remove("endChapter")
+                if savedGroups.isEmpty { $0.state.remove("nativeSelectedVerses") }
+                else { $0.state["nativeSelectedVerses"] = passage.savedSelection }
+                $0.title = Reference.readerChapterLabel(target.book, target.chapter, textId: target.text)
+            }
+            scriptureEditionSources[tabId] = ScriptureEditionTransition(source: source, target: target,
+                position: position, mappedAnchor: mappedAnchor)
+            if roundTrip == nil, !origin.verses.isEmpty {
+                scriptureEditionSelections[tabId] = ScriptureEditionSelectionLease(session: session, source: source,
+                    target: target, original: origin, projected: projected)
+            }
+            recordRecent(textId: target.text, bookId: target.book, chapter: target.chapter, verse: reader.verse,
+                         endVerse: reader.endVerse, verseGroups: savedGroups)
+            if roundTrip == nil, origin.verses.contains(where: { verse in
+                ReaderEditionSelection.counterparts(book: source.address.bookId, chapter: source.address.chapter,
+                    verse: verse, from: source.text, destinationChapter: target.address.chapter, to: target.text)
+                    .isDisjoint(with: installed)
+            }) {
+                userMessage = "Some selected verses have no match in this chapter."
+            }
+            #if os(iOS)
+            readerNavigationFeedback()
+            #endif
+        }
     }
+
     func savedScripturePosition(tabId: String, edition: ChapterEdition) -> ScriptureReadingPosition? {
         if let position = scriptureReadingPositions[tabId]?[edition.key] { return position }
         guard let tab = findTab(tabId), let saved = ReaderViewports.position(in: tab.state, chapter: edition.key) else { return nil }
@@ -367,7 +432,10 @@ extension AppModel {
 
     func restoreScripturePosition(tabId: String, edition: ChapterEdition) -> ScriptureReadingPosition? {
         if let transition = scriptureEditionSources[tabId], transition.target == edition {
-            scriptureEditionSources.removeValue(forKey: tabId)
+            guard transition.needsViewportRestore else { return savedScripturePosition(tabId: tabId, edition: edition) }
+            // SwiftUI may apply the projected selection after the native
+            // reader restores the viewport. Keep the scoped arrival marker.
+            scriptureEditionSources[tabId]?.needsViewportRestore = false
             let isLetter = PassageAliases.isLetterOfJeremiah(edition.book, chapter: edition.chapter)
             guard let saved = transition.position ?? savedScripturePosition(tabId: tabId, edition: transition.source) else {
                 guard isLetter, let tab = findTab(tabId), let verse = BibleState(tab.state).verse else { return nil }
@@ -377,13 +445,11 @@ extension AppModel {
                 original.returnEdition = transition.source
                 return original
             }
-            var verse = saved.verse
-            if let number = verse,
-               let mapped = PsalmSuperscription.verseCounterpart(transition.source.book, chapter: transition.source.chapter, verse: number,
-                                                        from: transition.source.text, to: edition.text) {
-                verse = mapped.chapter == edition.address.chapter ? mapped.verse : nil
-            }
-            return ScriptureReadingPosition(offset: 0, verse: verse, returnEdition: transition.source)
+            let verse = transition.mappedAnchor
+            var arrival = ScriptureReadingPosition(offset: 0, verse: verse, returnEdition: transition.source,
+                                                   verseOffsetFromTop: saved.verseOffsetFromTop)
+            arrival.isSemanticEditionArrival = true
+            return arrival
         }
         scriptureEditionSources.removeValue(forKey: tabId)
         return savedScripturePosition(tabId: tabId, edition: edition)
@@ -1240,6 +1306,7 @@ struct ScriptureView: View {
     }
 
     private func persistLocalSelection() {
+        app.invalidateScriptureEditionSelection(in: tabId)
         let destination: SelectionDestination
         if let first = selection.min(), let last = selection.max(), first != last, selection.count == last - first + 1 {
             destination = SelectionDestination(verse: first, endVerse: last)
@@ -2063,7 +2130,8 @@ struct ScriptureView: View {
             PsalmSuperscription.verseCounterpart(source.book, chapter: source.chapter, verse: verse,
                                         from: source.text, to: target.text) == nil ? nil : verse
         } : nil
-        app.switchChapterEdition(in: tabId, from: source, to: target, position: positionReader.capture(preferred))
+        app.switchChapterEdition(in: tabId, from: source, to: target, position: positionReader.capture(preferred),
+                                 selected: ReaderEditionSelection(verses: selection, active: selectedVerse))
     }
 
     @ViewBuilder private func passageControls(_ st: BibleState) -> some View {
