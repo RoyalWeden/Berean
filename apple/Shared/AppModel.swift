@@ -3086,6 +3086,11 @@ final class AppModel {
         scripturePositionEpochs[tabID, default: [:]][edition, default: 0] &+= 1
     }
 
+    func advanceScriptureEditionPositionEpochs(in tabID: String, from source: ChapterEdition, to target: ChapterEdition) {
+        advanceScripturePositionEpoch(for: tabID, edition: source)
+        advanceScripturePositionEpoch(for: tabID, edition: target)
+    }
+
     func requestScriptureOpening(in tabID: String, to chapter: ChapterEdition, atEnd: Bool = false) {
         guard let tab = findTab(tabID), tab.tabType == .bible else { return }
         let reader = BibleState(tab.state)

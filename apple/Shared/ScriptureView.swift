@@ -360,6 +360,9 @@ extension AppModel {
             } ?? origin.projected(book: source.address.bookId, chapter: source.address.chapter, from: source.text,
                                   destinationChapter: target.address.chapter, to: target.text, installed: installed)
             if let position { saveScripturePosition(tabId: tabId, edition: source, position: position) }
+            // The outgoing viewport is captured above. A deferred callback
+            // from either earlier visit must not replace the new arrival.
+            advanceScriptureEditionPositionEpochs(in: tabId, from: source, to: target)
             let mappedAnchor = position?.verse.flatMap { verse in
                 ReaderEditionSelection.counterparts(book: source.address.bookId, chapter: source.address.chapter,
                     verse: verse, from: source.text, destinationChapter: target.address.chapter, to: target.text)
@@ -3080,6 +3083,8 @@ extension ScriptureView {
     /// The continuous TextKit reader (cross-verse selection, clickable verse numbers / Strong's / tags).
     func macReader(_ st: BibleState, actionClearance: CGFloat, titleBarClearance: CGFloat) -> some View {
         let rv = readerVerses(st)
+        let edition = ChapterEdition(st)
+        let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: edition)
         let presenterScrollVisit = app.navigationGestureVisit
         let header = ChapterMap.readerNumberingSummary(st.bookId, st.chapter, textId: st.translation).map { [$0] } ?? []
         let reader = ChapterTextView(
@@ -3106,7 +3111,9 @@ extension ScriptureView {
             historyRestore: historyRestore(for: st),
             isHistoryRestoreCurrent: { isHistoryRestoreCurrent($0, for: st) },
             finishHistoryRestore: finishHistoryRestore,
-            savePosition: { app.saveScripturePosition(tabId: tabId, edition: ChapterEdition(st), position: $0) },
+            savePosition: { app.saveScripturePosition(tabId: tabId, edition: edition, position: $0, expectedEpoch: positionEpoch) },
+            positionEpoch: positionEpoch,
+            isPositionCurrent: { app.scripturePositionEpoch(for: tabId, edition: edition) == positionEpoch },
             onPresenterViewport: app.presenterOpen && app.activeTab?.id == tabId ? { position in
                 guard app.presenterOpen, let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible else { return }
                 let current = BibleState(tab.state)

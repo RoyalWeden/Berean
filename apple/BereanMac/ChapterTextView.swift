@@ -414,6 +414,8 @@ struct ChapterTextView: NSViewRepresentable {
     var isHistoryRestoreCurrent: (UUID?) -> Bool = { _ in true }
     var finishHistoryRestore: (ScriptureHistoryRestore, ScriptureReadingPosition?) -> Void = { _, _ in }
     var savePosition: (ScriptureReadingPosition) -> Void = { _ in }
+    var positionEpoch: UInt64 = 0
+    var isPositionCurrent: () -> Bool = { true }
     var onPresenterViewport: ((AppModel.PresenterAnchor.Position) -> Void)?
     var presenterScrollVisit: NavigationGestureVisit?
     var onPresenterScroll: ((PresenterRelativeScroll) -> Bool)?
@@ -510,7 +512,10 @@ struct ChapterTextView: NSViewRepresentable {
            let position = c.readingPosition(in: scroll) {
             // Warm chapter changes reuse this view instead of dismantling it.
             // Save through the outgoing callback, outside the view update.
-            DispatchQueue.main.async { previous.savePosition(position) }
+            DispatchQueue.main.async {
+                guard previous.isPositionCurrent() else { return }
+                previous.savePosition(position)
+            }
         }
         c.parent = self
         if coverageChanged { c.textView?.needsDisplay = true }
@@ -522,6 +527,13 @@ struct ChapterTextView: NSViewRepresentable {
         let clip = scroll.contentView
         let firstPassage = c.lastPassage.isEmpty
         let passageChanged = c.lastPassage != passageId
+        let visitChanged = passageChanged || c.lastPositionEpoch != positionEpoch
+        c.lastPositionEpoch = positionEpoch
+        if visitChanged {
+            (scroll as? ChapterPullScrollView)?.cancelViewportAction()
+            c.editionArrival = nil
+            c.scrolledTo = nil
+        }
         let key = Key(header: header, chapterTags: chapterTags.map(\.name), chapterStudy: chapterStudy, verses: verses, style: style)
         let insetChanged = scroll.contentInsets.bottom != actionClearance
         let wasAtEnd = !passageChanged && (insetChanged || key != c.lastKey) && Self.isAtChapterEnd(clip)
@@ -538,7 +550,7 @@ struct ChapterTextView: NSViewRepresentable {
         }
         let previousBounds = clip.bounds
         let previousSelection = c.renderedSelection
-        let revealSelection = !passageChanged && !selectedVerses.subtracting(previousSelection).isEmpty
+        let revealSelection = !visitChanged && !selectedVerses.subtracting(previousSelection).isEmpty
         if key != c.lastKey || passageChanged {
             tv.dismissStudyPreview()
             let keepScroll = c.lastPassage == passageId
@@ -582,12 +594,10 @@ struct ChapterTextView: NSViewRepresentable {
             c.lastTooltips = strongsTooltips
             if passageChanged {
                 c.lastPassage = passageId
-                c.editionArrival = nil
                 var start = clip.bounds
                 start.origin.y = clip.documentRect.minY
                 clip.scroll(to: clip.constrainBoundsRect(start).origin)
                 scroll.reflectScrolledClipView(clip)
-                c.scrolledTo = nil
             }
         }
         if c.lastTooltips != strongsTooltips, let storage = tv.textStorage {
@@ -605,7 +615,8 @@ struct ChapterTextView: NSViewRepresentable {
             let destination = passageId
             DispatchQueue.main.async { [weak scroll, weak c] in
                 guard let scroll, let c, c.lastPassage == destination,
-                      c.parent.passageId == destination, c.parent.scrollTarget == nil,
+                      c.parent.passageId == destination, c.lastPositionEpoch == positionEpoch,
+                      isPositionCurrent(), c.parent.scrollTarget == nil,
                       c.parent.selectedVerses == selectedVerses,
                       c.parent.isHistoryRestoreCurrent(nil) else { return }
                 for range in selectionRevealRanges(selectedVerses, previous: previousSelection, focus: selectionFocus, in: c.verseRanges, orderedVerses: c.parent.verses.map(\.verse)) {
@@ -613,19 +624,19 @@ struct ChapterTextView: NSViewRepresentable {
                 }
             }
         }
-        if (passageChanged || historyRestore != nil), scrollTarget == nil {
+        if (visitChanged || historyRestore != nil), scrollTarget == nil {
             let restore = historyRestore
             let revision = restore?.revision
             DispatchQueue.main.async { [weak tv, weak scroll, weak c] in
                 guard let tv, let scroll = scroll as? ChapterPullScrollView, let c, c.lastPassage == passageId,
-                      c.parent?.scrollTarget == nil, c.parent?.historyRestore?.revision == revision,
+                      c.lastPositionEpoch == positionEpoch, isPositionCurrent(), c.parent?.scrollTarget == nil, c.parent?.historyRestore?.revision == revision,
                       c.parent?.isHistoryRestoreCurrent(revision) == true,
                       let position = restore?.position ?? c.parent?.restorePosition(),
                       let container = tv.textContainer else { return }
                 var finishedHistoryRestore = false
                 scroll.enqueueViewportAction(correctHistoryOffset: firstPassage && restore != nil) { [weak scroll, weak tv, weak c] in
                     guard let scroll, let tv, let c, let parent = c.parent, c.lastPassage == passageId,
-                          parent.scrollTarget == nil else { return }
+                          c.lastPositionEpoch == positionEpoch, isPositionCurrent(), parent.scrollTarget == nil else { return }
                     if finishedHistoryRestore {
                         // A newly mounted reader can still change geometry after its
                         // first application. Let the native layout burst correct it
@@ -678,13 +689,14 @@ struct ChapterTextView: NSViewRepresentable {
             let destination = passageId
             DispatchQueue.main.async { [weak tv, weak scroll, weak c] in
                 guard let tv, let scroll = scroll as? ChapterPullScrollView, let c,
-                      c.parent.passageId == destination, c.parent.scrollTarget == target,
+                      c.parent.passageId == destination, c.lastPositionEpoch == positionEpoch,
+                      isPositionCurrent(), c.parent.scrollTarget == target,
                       c.parent.isHistoryRestoreCurrent(nil),
                       c.scrolledTo == request, c.parent.selectedVerses.max() == request.lastSelectedVerse,
                       let range = c.verseRanges[target], let container = tv.textContainer else { return }
                 scroll.enqueueViewportAction { [weak scroll, weak tv, weak c] in
                     guard let scroll, let tv, let c, c.parent.passageId == destination,
-                          c.parent.scrollTarget == target, c.scrolledTo == request,
+                          c.lastPositionEpoch == positionEpoch, isPositionCurrent(), c.parent.scrollTarget == target, c.scrolledTo == request,
                           c.parent.isHistoryRestoreCurrent(nil),
                           c.parent.selectedVerses.max() == request.lastSelectedVerse else { return }
                     scroll.layoutSubtreeIfNeeded()
@@ -725,6 +737,7 @@ struct ChapterTextView: NSViewRepresentable {
         var lastKey: Key?
         var lastTooltips: [String: String] = [:]
         var lastPassage = ""
+        var lastPositionEpoch: UInt64 = 0
         var scrolledTo: ScriptureScrollTarget?
         var editionArrival: ScriptureEditionArrival?
         /// verse → range of its paragraph (number + text) in the text storage.
