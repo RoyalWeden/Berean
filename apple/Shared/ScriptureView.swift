@@ -349,7 +349,12 @@ extension AppModel {
         let viewportReturn = position?.returnEdition.flatMap { previous in
             previous.address.bookId == fallback.book && previous.text == fallback.text ? previous : nil
         }
-        let target = roundTrip?.source ?? viewportReturn ?? exactAnchor.map {
+        let selectionTarget = origin.active.map { verse in
+            let mapped = PsalmSuperscription.verseCounterpart(source.book, chapter: source.chapter, verse: verse,
+                                                              from: source.text, to: fallback.text)
+            return ChapterEdition(book: fallback.book, chapter: mapped?.chapter ?? fallback.chapter, text: fallback.text)
+        }
+        let target = roundTrip?.source ?? selectionTarget ?? viewportReturn ?? exactAnchor.map {
             ChapterEdition(book: fallback.book, chapter: $0.chapter, text: fallback.text)
         } ?? fallback
 
@@ -2210,10 +2215,7 @@ struct ScriptureView: View {
 
     private func flipEdition(_ state: BibleState, to target: ChapterEdition) {
         let source = ChapterEdition(state)
-        let preferred = selection.count == 1 ? selection.first.flatMap { verse in
-            PsalmSuperscription.verseCounterpart(source.book, chapter: source.chapter, verse: verse,
-                                        from: source.text, to: target.text) == nil ? nil : verse
-        } : nil
+        let preferred = selectedVerse.flatMap { selection.contains($0) ? $0 : nil } ?? selection.min()
         app.switchChapterEdition(in: tabId, from: source, to: target, position: positionReader.capture(preferred),
                                  selected: ReaderEditionSelection(verses: selection, active: selectedVerse))
     }
