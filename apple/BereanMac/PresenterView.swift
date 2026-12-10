@@ -547,8 +547,11 @@ private struct PresenterScriptureViewport<Content: View>: View {
     @State private var motion = PresenterScrollMotion()
     @State private var localOwnership = false
     @State private var localReflow: LocalReflow?
+    @State private var localScrollPhase = false
+    @State private var deferredFollow = PresenterDeferredFollow<PresenterScriptureFollow>()
 
     private static var readingLine: CGFloat { 40 }
+    private var isUserScrolling: Bool { localScrollPhase || motion.isUserScrolling }
 
     private struct ViewportSample: Equatable {
         let layout: PresenterScriptureLayoutKey
@@ -592,7 +595,8 @@ private struct PresenterScriptureViewport<Content: View>: View {
         ScrollView {
             content.coordinateSpace(.named(PresenterVerseFrames.coordinateSpace))
                 .background {
-                    PresenterScrollProbe(motion: motion, onUserScroll: claimLocalViewport)
+                    PresenterScrollProbe(motion: motion, onUserScroll: claimLocalViewport,
+                                         onUserScrollEnd: resumeDeferredFollow)
                         .frame(width: 0, height: 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -601,11 +605,13 @@ private struct PresenterScriptureViewport<Content: View>: View {
         }
         .scrollPosition($position)
         .onChange(of: follow, initial: true) { old, next in
+            deferredFollow.intent = nil
             if next != nil {
-                if motion.isUserScrolling { return }
-                if localOwnership { lastCommand = nil }
-                localOwnership = false
-                localReflow = nil
+                if isUserScrolling {
+                    deferredFollow.intent = next
+                    return
+                }
+                releaseLocalViewport()
             }
             let interpolate = old?.tracksMotion == true && next?.tracksMotion == true
                 && old?.comparisonScope == next?.comparisonScope
@@ -615,7 +621,13 @@ private struct PresenterScriptureViewport<Content: View>: View {
             apply(next, interpolate: interpolate)
         }
         .onScrollPhaseChange { _, phase in
-            if phase == .interacting || phase == .decelerating { claimLocalViewport() }
+            if phase == .interacting || phase == .decelerating {
+                localScrollPhase = true
+                claimLocalViewport()
+            } else if phase == .idle {
+                localScrollPhase = false
+                resumeDeferredFollow()
+            }
         }
         .onPreferenceChange(PresenterVerseFrames.self) { next in
             guard next.layout == layout else { return }
@@ -666,6 +678,9 @@ private struct PresenterScriptureViewport<Content: View>: View {
             motion.sourceScrollEnabled = false
             motion.detach()
             motion.onUserScroll = nil
+            motion.onUserScrollEnd = nil
+            localScrollPhase = false
+            deferredFollow.intent = nil
             reportingTask?.cancel()
             reportingTask = nil
             onCoverage(nil)
@@ -685,6 +700,19 @@ private struct PresenterScriptureViewport<Content: View>: View {
         motion.cancel()
         if !localOwnership { localOwnership = true }
         if localReflow != nil { localReflow = nil }
+    }
+
+    private func releaseLocalViewport() {
+        if localOwnership { lastCommand = nil }
+        localOwnership = false
+        localReflow = nil
+    }
+
+    private func resumeDeferredFollow() {
+        let current = isPaused || !isVisible ? nil : follow
+        guard let request = deferredFollow.take(ifCurrent: current, isUserScrolling: isUserScrolling) else { return }
+        releaseLocalViewport()
+        apply(request, interpolate: false)
     }
 
     private func stageLocalReflow(to layout: PresenterScriptureLayoutKey) {
@@ -801,12 +829,12 @@ private struct PresenterScriptureViewport<Content: View>: View {
             motion.cancel()
             return
         }
+        guard !isUserScrolling else { return }
         // Geometry observations must not restart motion at the same target.
         guard let command = scrollCommand(for: follow.position), command != lastCommand else { return }
         lastCommand = command
         if interpolate && !reduceMotion, motion.follow(command) { return }
         motion.cancel()
-        guard !motion.isUserScrolling else { return }
         move(command)
     }
 
@@ -829,17 +857,20 @@ private enum PresenterScrollCommand: Equatable {
 private struct PresenterScrollProbe: NSViewRepresentable {
     let motion: PresenterScrollMotion
     let onUserScroll: () -> Void
+    let onUserScrollEnd: () -> Void
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         motion.probe = view
         motion.onUserScroll = onUserScroll
+        motion.onUserScrollEnd = onUserScrollEnd
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
         motion.probe = nsView
         motion.onUserScroll = onUserScroll
+        motion.onUserScrollEnd = onUserScrollEnd
     }
 }
 
@@ -847,6 +878,7 @@ private struct PresenterScrollProbe: NSViewRepresentable {
 private final class PresenterScrollMotion: NSObject, PresenterScrollReceiving {
     weak var probe: NSView?
     var onUserScroll: (() -> Void)?
+    var onUserScrollEnd: (() -> Void)?
     var sourceScrollEnabled = false
     private weak var scrollView: NSScrollView?
     private var displayLink: CADisplayLink?
@@ -1013,6 +1045,7 @@ private final class PresenterScrollMotion: NSObject, PresenterScrollReceiving {
 
     @objc private func endUserScroll(_ notification: Notification) {
         isUserScrolling = false
+        onUserScrollEnd?()
     }
 
     func cancel(reason: String = "cancel") {

@@ -67,6 +67,30 @@ close(PresenterFollowSpan.openingLead(offset: 2, readableHeight: 800), 2)
 close(PresenterFollowSpan.openingLead(offset: 300, readableHeight: 800), 240)
 print("Presenter follow spans passed: gap continuity, independent wrap, terminal clamp and opening ramp")
 
+struct FollowRequest: Equatable {
+    let column: String
+    let verse: Int
+}
+
+var deferred = PresenterDeferredFollow<FollowRequest>()
+let firstFollow = FollowRequest(column: "KJV", verse: 4)
+let latestFollow = FollowRequest(column: "KJV", verse: 9)
+precondition(deferred.take(ifCurrent: firstFollow, isUserScrolling: false) == nil,
+             "A local scroll alone must keep its position")
+deferred.intent = firstFollow
+deferred.intent = latestFollow
+precondition(deferred.take(ifCurrent: latestFollow, isUserScrolling: true) == nil)
+precondition(deferred.take(ifCurrent: latestFollow, isUserScrolling: false) == latestFollow)
+precondition(deferred.take(ifCurrent: latestFollow, isUserScrolling: false) == nil)
+deferred.intent = latestFollow
+precondition(deferred.take(ifCurrent: nil, isUserScrolling: false) == nil)
+precondition(deferred.take(ifCurrent: latestFollow, isUserScrolling: false) == nil,
+             "A request deferred before hiding or pausing cannot replay")
+deferred.intent = latestFollow
+precondition(deferred.take(ifCurrent: .init(column: "LXX", verse: 9), isUserScrolling: false) == nil,
+             "The same verse from a replacement column cannot replay an old request")
+print("Presenter deferred follow passed: latest request, local ownership, pause and source change")
+
 // A short source must still control a larger audience without changing its
 // own saved scroll position. Long sources retain normal semantic following.
 precondition(PresenterRelativeScroll.canRelay(sourceHeight: 700, viewportHeight: 900))

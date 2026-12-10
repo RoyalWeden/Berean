@@ -1,5 +1,17 @@
 import Foundation
 
+/// A source request that arrived while the audience was scrolling locally.
+/// A gesture without an intervening request keeps its local position.
+struct PresenterDeferredFollow<Intent: Equatable> {
+    var intent: Intent?
+
+    mutating func take(ifCurrent current: Intent?, isUserScrolling: Bool) -> Intent? {
+        guard !isUserScrolling else { return nil }
+        defer { intent = nil }
+        return intent == current ? intent : nil
+    }
+}
+
 /// Audience coverage uses verse-relative edges, so different fonts and window
 /// widths can map the visible region without sharing raw scroll coordinates.
 struct PresenterVisibleRange: Equatable, Sendable {

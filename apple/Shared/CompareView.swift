@@ -188,6 +188,7 @@ private struct ComparePickedColumnJump: Equatable {
     let selection: JSValue
     let target: CompareSelectedPassage
     let verse: Int
+    let navigationGeneration: UInt64
 }
 
 private struct ComparePresenterFrames: Equatable {
@@ -314,6 +315,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
     let initialAnchor: () -> CompareBookmarkAnchor?
     let observe: (CompareBookmarkAnchor, CompareIndependentScrollOrigin) -> Void
     let userPhase: (Bool) -> Void
+    let userMoved: () -> Void
     let beganWheel: () -> Void
     let presenterSource: ComparePresenterSource?
     @ViewBuilder let row: (ChapterVerseRow) -> Row
@@ -412,8 +414,12 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
                 beginUserScroll()
                 reading.selectionOffset = destination
             }, consumed: consumedSelectionReveal))
-        .onScrollGeometryChange(for: NativeViewport.self) { NativeViewport($0) } action: { _, viewport in
+        .onScrollGeometryChange(for: NativeViewport.self) { NativeViewport($0) } action: { previous, viewport in
             reading.nativeViewport = viewport
+            if reading.current, isCurrent(), previous.offset != viewport.offset,
+               reading.user || ProcessInfo.processInfo.systemUptime <= reading.wheelUntil {
+                userMoved()
+            }
             if pending != nil || reading.selectionOffset != nil, let measured = reading.latestMeasurement {
                 didMeasure(measured)
             }
@@ -981,10 +987,11 @@ struct CompareView: View {
     @FocusState private var selectionHasKeyboardFocus: Bool
     @State private var presentationOwner = UUID()
     @State private var presentationFocus: PresentationFocus?
+    @State private var releasedPickedPresentation: UUID?
 
     private struct PresentationFocus {
         let target: CompareSelectedPassage
-        let anchor: ReadingAnchor?
+        let navigationGeneration: UInt64
     }
     #endif
     @State private var editingColumn: CompareColumn?
@@ -1300,9 +1307,6 @@ struct CompareView: View {
             clearPresentation()
             app.comparePresenterMotion.activate(nil, owner: presentationOwner)
         }
-        .onChange(of: presentationAnchor) { _, anchor in
-            if let presentationFocus, presentationFocus.anchor != anchor { self.presentationFocus = nil }
-        }
         #endif
         .onChange(of: app.activeTab?.id == tabId, initial: true) { _, active in
             if active { materializeBookmarkColumns() }
@@ -1390,8 +1394,8 @@ struct CompareView: View {
             selectedPassage = nil
             seedComparisonSelection(st, columns: cols)
             #if os(macOS)
-            if let target = selectedPassage, let column = selectionColumn {
-                presentationFocus = PresentationFocus(target: target, anchor: readingAnchor(in: column, source: st))
+            if let target = selectedPassage {
+                presentationFocus = PresentationFocus(target: target, navigationGeneration: app.navigationGestureGeneration)
             } else {
                 presentationFocus = nil
             }
@@ -1930,9 +1934,6 @@ struct CompareView: View {
         if origin == .user, app.scriptureJumpRequest?.tabID == tabId {
             app.scriptureJumpRequest = nil
         }
-        #if os(macOS)
-        if origin == .user, presentationFocus?.target.column == column.id { presentationFocus = nil }
-        #endif
         let pickedJump = origin == .jump ? pendingPickedColumnJump.flatMap { $0.target.column == column.id ? $0 : nil } : nil
         if let pickedJump { handledPickedColumnJump = pickedJump.id }
         let verse = anchor.verse
@@ -2352,7 +2353,7 @@ struct CompareView: View {
                 app.compareScrollOffsets[tabId, default: [:]][scope.key] = offset
                 if isSharedUserScroll(scope) {
                     #if os(macOS)
-                    if previous.viewport.offset != offset, presentationFocus != nil { presentationFocus = nil }
+                    if previous.viewport.offset != offset { releasePresentationFocus() }
                     #endif
                     sharedPrecision.userOffset = offset
                     saveSharedBookmark(scope)
@@ -2522,6 +2523,11 @@ struct CompareView: View {
                             } else if scrollingColumn == column.id {
                                 scrollingColumn = nil
                             }
+                        },
+                        userMoved: {
+                            #if os(macOS)
+                            releasePresentationFocus(in: column.id)
+                            #endif
                         },
                         beganWheel: {
                             #if os(macOS)
@@ -3301,7 +3307,7 @@ struct CompareView: View {
         #if os(macOS)
         selectionHasKeyboardFocus = true
         presentationFocus = compareSelection.verses.isEmpty ? nil : PresentationFocus(
-            target: target, anchor: readingAnchor(in: column, source: state))
+            target: target, navigationGeneration: app.navigationGestureGeneration)
         #endif
         persistComparisonSelection(in: column, target: target)
         rememberComparisonSelection()
@@ -3822,7 +3828,8 @@ struct CompareView: View {
                   let selected = columns.first(where: { CompareViewports.columnID(in: $0.record) == stableID
                     && ChapterEdition(book: $0.book, chapter: $0.chapter, text: $0.text) == edition }) else { return }
             let target = CompareSelectedPassage(column: selected.id, destination: selected.historyKey, edition: edition)
-            pickedColumnJump = ComparePickedColumnJump(selection: value, target: target, verse: first)
+            pickedColumnJump = ComparePickedColumnJump(selection: value, target: target, verse: first,
+                                                       navigationGeneration: app.navigationGestureGeneration)
         }
     }
 
@@ -3995,7 +4002,7 @@ struct CompareView: View {
         let columns = CompareColumn.resolved(in: tab.state)
         guard source.compareMode, loadedPassage == passageKey(source, columns) else { return nil }
         let visible = columns.filter { availableColumnIDs.contains($0.id) }
-        if let jump = pendingPickedColumnJump,
+        if let jump = pickedPresentationFocus,
            let column = visible.first(where: { $0.id == jump.target.column && $0.historyKey == jump.target.destination }) {
             return column
         }
@@ -4007,8 +4014,21 @@ struct CompareView: View {
             ?? visible.first
     }
 
-    private var presentationAnchor: ReadingAnchor? {
-        presentationColumn.flatMap { readingAnchor(in: $0, source: state) }
+    // The placement can settle before the audience finishes loading. Keep the
+    // picked reference as its own focus until the source viewport actually moves.
+    private var pickedPresentationFocus: ComparePickedColumnJump? {
+        guard let jump = readyPickedColumnJump, jump.id != releasedPickedPresentation,
+              jump.navigationGeneration == app.navigationGestureGeneration else { return nil }
+        return jump
+    }
+
+    private func releasePresentationFocus(in column: Int? = nil) {
+        if let focus = presentationFocus, column == nil || focus.target.column == column {
+            presentationFocus = nil
+        }
+        if let jump = pickedPresentationFocus, column == nil || jump.target.column == column {
+            releasedPickedPresentation = jump.id
+        }
     }
 
     private var presentation: AppModel.ComparePresentation? {
@@ -4018,10 +4038,11 @@ struct CompareView: View {
             target.column == column.id && target.destination == column.historyKey && compareSelection.scope == target.scope
                 && !compareSelection.verses.isEmpty ? target : nil
         }
-        let picked = pendingPickedColumnJump.flatMap { jump in
+        let picked = pickedPresentationFocus.flatMap { jump in
             jump.target.column == column.id && jump.target.destination == column.historyKey ? jump : nil
         }
-        let hasExplicitSelection = selected != nil && presentationFocus?.target == selected && presentationFocus?.anchor == anchor
+        let hasExplicitSelection = selected != nil && presentationFocus?.target == selected
+            && presentationFocus?.navigationGeneration == app.navigationGestureGeneration
         let hasExplicitFocus = picked != nil || hasExplicitSelection
         let edition = picked?.target.edition ?? (hasExplicitSelection || anchor == nil ? selected?.edition : nil)
             ?? ChapterEdition(book: column.book, chapter: anchor?.chapter ?? column.chapter, text: column.text)
