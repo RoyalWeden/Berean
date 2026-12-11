@@ -535,22 +535,16 @@ struct ChapterTextView: NSViewRepresentable {
             c.scrolledTo = nil
         }
         let key = Key(header: header, chapterTags: chapterTags.map(\.name), chapterStudy: chapterStudy, verses: verses, style: style)
-        let insetChanged = scroll.contentInsets.bottom != actionClearance
-        let wasAtEnd = !passageChanged && (insetChanged || key != c.lastKey) && Self.isAtChapterEnd(clip)
-        if insetChanged {
-            var bounds = clip.bounds
-            // Preserve the chapter end when the floating capsule adds scroll room.
-            // Elsewhere, preserve the visible text and let the selection reveal run separately.
+        let wasAtEnd = !passageChanged && key != c.lastKey && Self.isAtChapterEnd(clip)
+        if scroll.contentInsets.bottom != actionClearance {
+            let bounds = clip.bounds
+            // Add room to scroll past the capsule while keeping the visible lines in place.
             scroll.contentInsets.bottom = actionClearance
             scroll.scrollerInsets.bottom = actionClearance
-            if wasAtEnd { bounds.origin.y = clip.documentRect.maxY }
-            else if wasAtOpening { bounds.origin.y = clip.documentRect.minY }
             clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
             scroll.reflectScrolledClipView(clip)
         }
         let previousBounds = clip.bounds
-        let previousSelection = c.renderedSelection
-        let revealSelection = !visitChanged && !selectedVerses.subtracting(previousSelection).isEmpty
         if key != c.lastKey || passageChanged {
             tv.dismissStudyPreview()
             let keepScroll = c.lastPassage == passageId
@@ -610,19 +604,6 @@ struct ChapterTextView: NSViewRepresentable {
             }
             c.renderedSelection = selectedVerses
             tv.needsDisplay = true
-        }
-        if revealSelection, scrollTarget == nil, historyRestore == nil {
-            let destination = passageId
-            DispatchQueue.main.async { [weak scroll, weak c] in
-                guard let scroll, let c, c.lastPassage == destination,
-                      c.parent.passageId == destination, c.lastPositionEpoch == positionEpoch,
-                      isPositionCurrent(), c.parent.scrollTarget == nil,
-                      c.parent.selectedVerses == selectedVerses,
-                      c.parent.isHistoryRestoreCurrent(nil) else { return }
-                for range in selectionRevealRanges(selectedVerses, previous: previousSelection, focus: selectionFocus, in: c.verseRanges, orderedVerses: c.parent.verses.map(\.verse)) {
-                    if c.revealSelectedRange(range, in: scroll) { break }
-                }
-            }
         }
         if (visitChanged || historyRestore != nil), scrollTarget == nil {
             let restore = historyRestore

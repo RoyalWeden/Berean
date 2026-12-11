@@ -222,11 +222,9 @@ struct IOSChapterTextView: UIViewRepresentable {
         view.updateOutlineMotion()
         let rerender = key != coordinator.key || !samePassage
         let previousSelection = coordinator.renderedSelection
-        let revealSelection = samePassage && !selectedVerses.subtracting(previousSelection).isEmpty
         if view.contentInset.bottom != actionClearance {
             let previousOffset = view.contentOffset
-            // New floating controls add scroll room, but must not snap an
-            // end-aligned page before the targeted selection reveal runs.
+            // Add room to scroll past the capsule while keeping the visible lines in place.
             view.contentInset.bottom = actionClearance
             view.verticalScrollIndicatorInsets.bottom = actionClearance
             let inset = view.adjustedContentInset
@@ -290,36 +288,6 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
         if previousSelection != selectedVerses || !samePassage {
             view.layoutManager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: view.textStorage.length))
-        }
-        if revealSelection, !newArrival, scrollTarget == nil, historyRestore == nil {
-            let currentPassage = passageId
-            DispatchQueue.main.async { [weak view, weak coordinator] in
-                guard let view, let coordinator, coordinator.passageId == currentPassage,
-                      coordinator.viewportGeneration == generation, coordinator.viewportReady,
-                      coordinator.parent.passageId == currentPassage, coordinator.parent.scrollTarget == nil,
-                      coordinator.parent.selectedVerses == selectedVerses,
-                      coordinator.parent.isHistoryRestoreCurrent(nil) else { return }
-                let ranges = selectionRevealRanges(selectedVerses, previous: previousSelection, focus: selectionFocus, in: coordinator.verseRanges, orderedVerses: coordinator.parent.verses.map(\.verse))
-                for range in ranges {
-                    coordinator.layoutThroughEnd(of: range, in: view)
-                    guard let lines = coordinator.renderedLineBounds(of: range, in: view) else { continue }
-                    let inset = view.adjustedContentInset
-                    let top = view.bounds.minY + inset.top
-                    let bottom = view.bounds.maxY - inset.bottom
-                    guard top <= bottom,
-                          let offset = selectionRevealOffset(lines: lines, visible: top...bottom,
-                                                             gap: ReaderFloatingControls.readingGap) else { continue }
-                    if offset != 0 {
-                        let end = max(-inset.top, view.contentSize.height + inset.bottom - view.bounds.height)
-                        let y = min(max(view.contentOffset.y + offset, -inset.top), end)
-                        if y != view.contentOffset.y {
-                            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: y), animated: false)
-                            coordinator.checkpointPosition(in: view)
-                        }
-                    }
-                    break
-                }
-            }
         }
         let hasValidTarget = scrollTarget.flatMap { coordinator.verseRanges[$0] } != nil
         if (newArrival || historyRestore != nil || !coordinator.viewportReady), !hasValidTarget,
@@ -1496,7 +1464,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         @objc func tapVerse(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? UITextView else { return }
             traceTap("recognized-tap", in: view)
-            // Keep the touch-down target if selection reveal/layout moved the
+            // Keep the touch-down target if layout moved the
             // document while this short tap was being recognized.
             let tap = pendingReaderTap
             guard let tap else { return }
