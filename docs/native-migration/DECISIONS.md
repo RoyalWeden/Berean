@@ -1,10 +1,18 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+## December 11 — defer the verse action bar
+
+Build the selection bar and adaptive contents in separate view bodies. A wrapper whose initializer eagerly receives the completed view would still build it under the chapter stack. Keep native menu item builders intact to preserve their platform rendering and accessibility. Judge a physical iPhone stack failure on a signed build launched on the affected device. [Crash evidence](CRASH-2026-12-11.md).
+
 ## December 10 — edition selection and Compare Presenter follow
 
 For an edition flip, restore the recorded source edition and selection on an untouched return. Preserve the saved plain KJV ID when the return action defaults to KJVA. Otherwise, the active selected verse chooses the destination chapter before viewport fallback. Project only onto prepared rows in the displayed destination chapter. Count matched source verses in the floating action controls, including when two source verses share one displayed record. Selection edits invalidate the exact-return record.
 
-For Compare Presenter, derive a transient semantic fraction from the selected column’s rendered cell and its next available neighbor. Validate workspace, tab, visit, layout, stable column and destination on sampling and receipt. Keep the last valid sample for a geometry gap within the current scope. An explicit selection keeps focus until native user scroll takes over. Keep scroll samples out of persistent workspace state. [Detailed acceptance](COMPARE-MOTION-2026-12-10.md).
+Mac Compare Presenter renders every available passage in source order. Stable column IDs keep duplicate-edition samples, audience panes and coverage independent. Derive fractions from rendered cells and immediate installed neighbors. Scope motion by workspace, tab, visit, layout, rendering, stable ID, destination and edition. Retain the last valid sample for its scope. Explicit focus survives placement until native user motion releases it. A request received during local scrolling applies when the gesture ends if it remains current and output is visible and resumed. Keep motion and coverage transient.
+
+Manual selection keeps the source viewport, including at the chapter end. Floating actions provide clearance for deliberate scrolling. Explicit picker and history placement retain their navigation behavior. Capture native position through the full TextKit marker edit and inset/layout transaction. Verify rendered position and native offset because cached offsets can miss a layout displacement.
+
+Use normal passage controls for each Compare column, including the Mac navigation group and popover and iPhone Go to flow. Separate each column’s picker target and show the edition badge only for LXX. Study Panel Strong’s numbers use Title 3 for the heading and Body for inline links. [Detailed acceptance](COMPARE-MOTION-2026-12-10.md).
 
 ## December9 — explicit tab opening and independent search scope
 

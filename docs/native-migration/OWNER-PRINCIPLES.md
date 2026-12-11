@@ -12,6 +12,7 @@ Protect production data/sync/identities and existing review guards. The owner pe
 
 ## Reading and native controls
 
+- **December 10.** Clicking or tapping a verse keeps the source reading position, including at the chapter bottom. Keep actions floating and let the reader scroll deliberately. This supersedes earlier automatic selection reveal. Mac Compare Presenter shows every available passage in order, with distinct audience panes and separate coverage outlines. This supersedes selected-only output. Compare columns use the normal passage picker with a visible edition badge for LXX. Keep Strong’s numbers in the Study Panel readable, including inline links. [Implementation and acceptance](COMPARE-MOTION-2026-12-10.md).
 - Minimal, coherent native controls. Use glass/translucency where it helps floating chrome and grouped controls; retain contrast and readable Scripture. Do not turn everything into opaque panels or random materials.
 - Scripture top bars and find/selection controls genuinely float **over** flowing verse text. Add only the scroll clearance needed to reach the final content; do not end the reading text above the action bar. Top background lets Scripture remain visible/translucent.
 - Keep the Mac passage/book picker in the top bar. Keep sidebar toggle and Back/Forward grouped in the sidebar title area, including its collapsed behavior. The owner explicitly reverted relocations; do not move them again without a new reason/direction.
