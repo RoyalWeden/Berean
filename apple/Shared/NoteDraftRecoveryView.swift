@@ -91,8 +91,21 @@ private struct NoteDraftRecoveryDetail: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+        #if os(macOS)
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 10) {
+                Spacer()
+                recoveryActions
+            }
+            .buttonStyle(.bordered)
+            .padding(16).background(.bar)
+        }
+        #else
+        .toolbar { ToolbarItemGroup(placement: .primaryAction) { recoveryActions } }
+        #endif
+    }
+
+    @ViewBuilder private var recoveryActions: some View {
                 Button(copied ? "Copied" : "Copy Draft", systemImage: copied ? "checkmark" : "doc.on.doc") {
                     let text = record.title + (record.content.isEmpty ? "" : "\n\n" + record.content)
                     #if os(macOS)
@@ -109,7 +122,5 @@ private struct NoteDraftRecoveryDetail: View {
                         else { error = "The note saved, but its recovery checkpoint could not be cleared. The draft is still available." }
                     } catch { self.error = error.localizedDescription }
                 }
-            }
-        }
     }
 }
