@@ -877,6 +877,10 @@ struct ScriptureView: View {
     private enum VerseSheetPage: Hashable { case notes, crossReferences, noteEditor(String) }
     private static let verseSheetCompactDetent = PresentationDetent.height(300)
     @State private var verseSheetPath: [VerseSheetPage] = []
+    private var verseSheetIsEditingNote: Bool {
+        if case .noteEditor = verseSheetPath.last { return true }
+        return false
+    }
     @State private var directVerseNoteID: String?
     @State private var verseSheetDetent = Self.verseSheetCompactDetent
     #endif
@@ -2005,7 +2009,11 @@ struct ScriptureView: View {
                     ? item.row.readerReferenceLabel(textId: st.translation)
                     : "Verse Notes")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { tappedVerse = nil } } }
+                .toolbar {
+                    if !verseSheetIsEditingNote {
+                        ToolbarItem(placement: .cancellationAction) { Button("Done") { tappedVerse = nil } }
+                    }
+                }
                 .navigationDestination(for: VerseSheetPage.self) { page in
                     switch page {
                     case .notes:
@@ -2019,21 +2027,19 @@ struct ScriptureView: View {
                             .navigationTitle("Cross References")
                             .navigationBarTitleDisplayMode(.inline)
                     case .noteEditor(let id):
-                        NoteDetailView(noteId: id, performDestination: finishVerseSheet)
-                            .navigationBarBackButtonHidden(directVerseNoteID == id)
-                            .toolbar {
-                                if directVerseNoteID == id {
-                                    ToolbarItem(placement: .topBarLeading) {
-                                        Button { tappedVerse = nil } label: {
-                                            Label("Scripture", systemImage: "chevron.backward")
-                                        }
-                                        .accessibilityLabel("Back to Scripture")
-                                    }
-                                }
-                            }
+                        NoteDetailView(noteId: id, performDestination: finishVerseSheet,
+                                       returnFromSheet: {
+                            // An old editor must not dismiss a subsequently opened page.
+                            guard verseSheetPath.last == .noteEditor(id) else { return }
+                            if directVerseNoteID == id { tappedVerse = nil }
+                            else { verseSheetPath.removeLast() }
+                        }, sheetReturnTitle: directVerseNoteID == id ? "Scripture" : "Verse Notes")
                     }
                 }
             }
+            // Native sheet dismissal cannot ask the editor to flush or veto a
+            // failed save. Use its guarded Back/Open in Notes actions instead.
+            .interactiveDismissDisabled(verseSheetIsEditingNote)
             .presentationDetents([Self.verseSheetCompactDetent, .large], selection: $verseSheetDetent)
             .presentationDragIndicator(.visible)
         }

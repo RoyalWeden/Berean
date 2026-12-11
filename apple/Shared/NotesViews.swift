@@ -679,12 +679,17 @@ struct NoteDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     let noteId: String
     var performDestination: ((@escaping () -> Void) -> Void)?
+    /// The Scripture-owned sheet supplies its return route. Keep the save gate
+    /// inside the editor, where the current native draft and baseline live.
+    var returnFromSheet: (() -> Void)? = nil
+    var sheetReturnTitle: String = "Verse Notes"
     @State private var note: Note?
     @State private var title = ""
     @State private var formatRequest: NoteFormatRequest?
     @State private var editingTable = false
     @State private var content = ""
     @State private var saveTask: Task<Void, Never>?
+    @State private var sheetSaveError: String?
     @State private var snapshotTask: Task<Void, Never>?
     /// Content of the last version snapshot (or as opened) — a snapshot is only taken after edits.
     @State private var lastSnapshot: String?
@@ -845,8 +850,22 @@ struct NoteDetailView: View {
         .navigationTitle(note.flatMap(dailyHeader) ?? (title.isEmpty ? "Untitled" : title))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(returnFromSheet != nil)
         #endif
         .toolbar {
+            #if os(iOS)
+            if let returnFromSheet {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        guard saveDraftBeforeNavigation() else { return }
+                        returnFromSheet()
+                    } label: {
+                        Label(sheetReturnTitle, systemImage: "chevron.backward")
+                    }
+                    .accessibilityLabel("Back to \(sheetReturnTitle)")
+                }
+            }
+            #endif
             ToolbarItemGroup {
                 if let performDestination {
                     Button("Open in Notes", systemImage: "arrow.up.right.square") {
@@ -1157,6 +1176,14 @@ struct NoteDetailView: View {
         .onChange(of: scenePhase) { _, phase in
             // A suspended scene may never get to finish the editor's debounce task.
             if phase == .background { saveNow() }
+        }
+        .alert("Couldn’t Save Note", isPresented: Binding(
+            get: { sheetSaveError != nil },
+            set: { if !$0 { sheetSaveError = nil } }
+        )) {
+            Button("OK", role: .cancel) { sheetSaveError = nil }
+        } message: {
+            Text(sheetSaveError ?? "Your edits are still in this editor. Try again before leaving.")
         }
         .onDisappear { leaveEditor() }
     }
@@ -1848,10 +1875,17 @@ struct NoteDetailView: View {
         guard let note, note.id == noteId, loadedId == noteId, mountedNoteId == noteId,
               title != note.title || content != note.content else { return true }
         guard app.notes != nil, note.deletedAt == nil else {
-            app.userMessage = "Could not save the note because it is no longer available."
+            reportSaveFailure("Could not save the note because it is no longer available.")
             return false
         }
         return saveNow() != nil
+    }
+
+    private func reportSaveFailure(_ message: String) {
+        // The scene-level notice waits for child sheets to close. A failed
+        // sheet departure must explain why Back stayed here, immediately.
+        if returnFromSheet != nil { sheetSaveError = message }
+        else { app.userMessage = message }
     }
 
     @discardableResult
@@ -1863,14 +1897,15 @@ struct NoteDetailView: View {
             guard try service.update(note.id, .init(title: title, content: content), ifUnchanged: note),
                   let saved = try service.one(note.id), saved.deletedAt == nil,
                   saved.title == title, saved.content == content else {
-                app.userMessage = "The note changed elsewhere before these edits could be saved."
+                reportSaveFailure("The note changed elsewhere before these edits could be saved.")
                 return nil
             }
             self.note = saved
+            sheetSaveError = nil
             app.refreshNoteTabTitles(saved)
             return saved
         } catch {
-            app.userMessage = "Could not save the note: \(error)"
+            reportSaveFailure("Could not save the note: \(error)")
             return nil
         }
     }
