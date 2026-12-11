@@ -64,7 +64,18 @@ extension AppModel {
         let handlers = Array(noteSaveHandlers.values)
         var safe = true
         for handler in handlers { if !handler() { safe = false } }
+        // A failed writer may already have left its tab/window. Those drafts
+        // are still owned by AppModel and must participate in the quit gate.
+        if !checkpointPendingNoteDrafts() { safe = false }
         if !safe { userMessage = "Some note edits could not be saved or safely checkpointed. Keep Berean open and try again." }
+        return safe
+    }
+
+    @discardableResult
+    func checkpointPendingNoteDrafts() -> Bool {
+        let pending = noteDraftRecords.values.filter { durableNoteDraftRevisions[$0.id] != $0.revision }
+        var safe = true
+        for record in pending { if !checkpointNoteDraft(record) { safe = false } }
         return safe
     }
 

@@ -22,6 +22,7 @@ struct BereanIOSApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     // Search, Lexicon, Notes and empty workspaces also need a
                     // synchronous flush before iOS suspends the scene.
+                    if phase == .inactive || phase == .background { app.checkpointPendingNoteDrafts() }
                     if phase == .background { app.saveNow() }
                     if phase == .active { app.retryWorkspaceSave() }
                 }
