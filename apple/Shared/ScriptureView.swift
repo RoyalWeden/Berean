@@ -1198,7 +1198,9 @@ struct ScriptureView: View {
         #endif
         .overlay(alignment: actionAlignment) {
             if showActions {
-                selectionBar(st, editionNotice: editionNotice)
+                DeferredVerseActionContent {
+                    AnyView(selectionBar(st, editionNotice: editionNotice))
+                }
                     #if os(iOS)
                     .padding(.bottom, shareBottomRow ? 0 : dockClearance)
                     .padding(.leading, shareBottomRow ? 6 : 0)
@@ -1371,7 +1373,10 @@ struct ScriptureView: View {
         scrollTargetScope = selectionScope
     }
 
-    var selectedRows: [ChapterVerseRow] { verses.filter { selection.contains($0.verseNum) } }
+    var selectedRows: [ChapterVerseRow] {
+        let selected = selection
+        return verses.filter { selected.contains($0.verseNum) }
+    }
 
     /// "John 3:16", "John 3:16-18", "John 3:16-18, 21"
     func selectionLabel(_ st: BibleState) -> String {
@@ -1527,7 +1532,9 @@ struct ScriptureView: View {
                         clearSelectionButton
                     }
                 } else {
-                    adaptiveVerseActions(st, editionNotice: editionNotice)
+                    DeferredVerseActionContent {
+                        AnyView(adaptiveVerseActions(st, editionNotice: editionNotice))
+                    }
                         .popoverTip(editionNotice == nil ? VerseActionsTip() : nil, arrowEdge: .bottom)
                         .task { await HighlightTip.verseSelected.donate() }
                 }
@@ -1710,17 +1717,18 @@ struct ScriptureView: View {
     }
 
     @ViewBuilder private func additionalVerseActions(_ st: BibleState, includesTag: Bool = true) -> some View {
+        let rows = selectedRows
         selectionCopyButton(.reference, state: st)
         #if os(iOS)
-        if selectedRows.count == 1, let row = selectedRows.first {
+        if rows.count == 1, let row = rows.first {
             Button("All Verse Actions", systemImage: "list.bullet") {
                 tappedVerse = TappedVerse(row: row)
             }
         }
-        if selectedRows.count > 1, let row = selectedRows.first {
+        if rows.count > 1, let row = rows.first {
             Button("Notes for Selected Verses", systemImage: "note.text") {
                 verseSheetDetent = .large
-                tappedVerse = TappedVerse(row: row, notesSelection: Set(selectedRows.map(\.verseNum)))
+                tappedVerse = TappedVerse(row: row, notesSelection: Set(rows.map(\.verseNum)))
             }
         }
         #endif
@@ -1729,7 +1737,7 @@ struct ScriptureView: View {
                 tagging = (selectionRanges(st), selectionLabel(st), "verses")
             }
         }
-        if !selectedRows.isEmpty {
+        if !rows.isEmpty {
             Button("Add Note", systemImage: "square.and.pencil") {
                 #if os(iOS)
                 addNoteInVerseSheet(st)
@@ -3662,3 +3670,12 @@ private extension ToolbarContent {
     }
 }
 #endif
+
+/// A separate body evaluation keeps the adaptive native menus off the reader's
+/// already deep SwiftUI construction stack. In Debug on a physical iPhone,
+/// eagerly constructing every menu candidate here can exhaust its main stack.
+private struct DeferredVerseActionContent: View {
+    let content: () -> AnyView
+
+    var body: some View { content() }
+}
