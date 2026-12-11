@@ -1,5 +1,7 @@
 # Current owner principles
 
+**Required input-restoration check (owner, December11).** Before every handoff, pause, usage/context limit or AI switch, restore any temporary keyboard/input/access changes and verify the resulting state. Never leave the owner's normal keyboard unusable. Record the initial state before changing input routing; release Device Hub/Simulator keyboard capture after test typing so keys return to the Mac. Capture Keyboard OFF means simulator capture is released, not that the user's keyboard is disabled. Preserve macOS Accessibility/Input Monitoring permissions; do not toggle permissions as test cleanup. Verify live state rather than assuming a click worked, and record anything that could not be restored. Latest actual check: Device Hub Capture Keyboard OFF, simulator returned to Home; no OS access permissions changed.
+
 Curated from the owner’s direct instructions through 2026-11-23. Read with [AI-CONTINUITY](AI-CONTINUITY.md). This is a living decision record: add new instructions and explicit supersessions, preserve the reason for a change, and verify implementation separately in [TASKS](TASKS.md)/[parity](FULL-FEATURE-PARITY.md). These principles do not mean every feature is finished.
 
 ## Mission and continuity

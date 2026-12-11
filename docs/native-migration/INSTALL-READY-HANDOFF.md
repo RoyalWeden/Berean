@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+**Required input-restoration check (owner, December11).** Before every handoff, pause, usage/context limit or AI switch, restore any temporary keyboard/input/access changes and verify the resulting state. Never leave the owner's normal keyboard unusable. Record the initial state before changing input routing; release Device Hub/Simulator keyboard capture after test typing so keys return to the Mac. Capture Keyboard OFF means simulator capture is released, not that the user's keyboard is disabled. Preserve macOS Accessibility/Input Monitoring permissions; do not toggle permissions as test cleanup. Verify live state rather than assuming a click worked, and record anything that could not be restored. Latest actual check: Device Hub Capture Keyboard OFF, simulator returned to Home; no OS access permissions changed.
+
 **December10 — app727c7c44:** reachable iPhone toolbar NewTab; mapped KJV/LXX selections with exact untouched return and semantic reading alignment; stale edition callback guards; safe fresh-snapshot Notes folder recovery. All3ownerbuilds/signatures and scoped actual Mac/phone tests pass;27focused shared tests pass. Split selections show only the displayed chapter, wider mapping/phone-edition/VO/rapid-race tests remain open. [Exact evidence](EDITION-FLIP-2026-12-10.md).
 
 ## December9 ready artifacts
