@@ -8,6 +8,11 @@ import BereanNotes
 import BereanWorkspace
 import BereanReference
 
+private enum PresenterCoverageContext: Hashable {
+    case scripture(String?, ChapterEdition)
+    case comparison(AppModel.ComparePresentationVisit, AppModel.ComparePresentationColumn, UUID)
+}
+
 private struct PresenterScriptureFollow: Equatable {
     let position: AppModel.PresenterAnchor.Position
     var tracksMotion = false
@@ -28,6 +33,8 @@ struct PresenterView: View {
     @State private var snapshot: Snapshot = .idle
     @State private var loadedSource: Source = .idle
     @State private var loading = false
+    @State private var renderedComparisonConfiguration: ComparisonIdentity?
+    @State private var retainedCompareSelection: [UUID: Set<Int>] = [:]
     @State private var selectionFocus: AppModel.PresenterAnchor?
     @State private var renderedAppearance = Appearance.standard
 
@@ -67,6 +74,57 @@ struct PresenterView: View {
         var id: UUID { column.id }
     }
 
+    private struct ComparisonContent: Hashable {
+        let edition: ChapterEdition
+        let destination: String
+    }
+    private typealias ComparisonIdentity = PresenterComparisonIdentity<ComparisonContent>
+
+    private func comparisonIdentity(_ source: Source) -> ComparisonIdentity? {
+        guard case .comparison(let visit, let columns) = source else { return nil }
+        return ComparisonIdentity(workspaceID: visit.workspaceID, tabID: visit.tabID, owner: visit.owner,
+            columns: columns.map { .init(id: $0.id, destination: ComparisonContent(edition: $0.edition, destination: $0.destination)) })
+    }
+
+    private var audienceMountIdentity: AnyHashable {
+        comparisonIdentity(loadedSource).map { AnyHashable($0.mount) } ?? AnyHashable(loadedSource)
+    }
+
+    private var retainsComparisonAudience: Bool {
+        guard let loaded = comparisonIdentity(loadedSource) else { return false }
+        if let next = comparisonIdentity(source) { return loaded == next }
+        // Compare briefly withdraws its publication while it transfers source
+        // viewports. Keep identical chapter content mounted, with follow and
+        // coverage still gated by the exact currently published visit.
+        guard case .comparisonUnavailable = source, let tab = app.activeTab,
+              tab.id == loaded.mount.tabID, app.currentSessionId == loaded.mount.workspaceID,
+              tab.tabType == .bible, BibleState(tab.state).compareMode else { return false }
+        guard let renderedComparisonConfiguration else { return false }
+        return configuredComparisonIdentity(owner: loaded.mount.owner) == renderedComparisonConfiguration
+
+    }
+
+    private func configuredComparisonIdentity(owner: UUID) -> ComparisonIdentity? {
+        guard let tab = app.activeTab, tab.tabType == .bible, BibleState(tab.state).compareMode else { return nil }
+        let columns = CompareColumn.resolved(in: tab.state)
+        let members = columns.compactMap { column -> ComparisonIdentity.Column? in
+            guard let id = column.bookmarkColumn?.id else { return nil }
+            return .init(id: id, destination: ComparisonContent(
+                edition: ChapterEdition(book: column.book, chapter: column.chapter, text: column.text),
+                destination: column.historyKey))
+        }
+        guard members.count == columns.count else { return nil }
+        return ComparisonIdentity(workspaceID: app.currentSessionId, tabID: tab.id, owner: owner, columns: members)
+    }
+
+    private var requestedComparisonConfiguration: ComparisonIdentity? {
+        if let current = comparisonIdentity(source) { return configuredComparisonIdentity(owner: current.mount.owner) }
+        if case .comparisonUnavailable = source, let loaded = comparisonIdentity(loadedSource) {
+            return configuredComparisonIdentity(owner: loaded.mount.owner)
+        }
+        return nil
+    }
+
     private enum Snapshot {
         case scripture(ChapterEdition, [PresentedVerse])
         case comparison(AppModel.ComparePresentationVisit, [PresentedColumn])
@@ -77,6 +135,7 @@ struct PresenterView: View {
     }
     private struct Request: Equatable {
         let source: Source
+        let comparisonConfiguration: ComparisonIdentity?
         let notesRevision: Int
         let noteConfiguration: RichNotePreviewConfiguration?
         let replacer: Bool
@@ -173,7 +232,7 @@ struct PresenterView: View {
     }
 
     private var request: Request {
-        Request(source: source, notesRevision: { if case .note = source { return app.notesRevision }; return 0 }(),
+        Request(source: source, comparisonConfiguration: requestedComparisonConfiguration, notesRevision: { if case .note = source { return app.notesRevision }; return 0 }(),
                 noteConfiguration: { if case .note = source { return RichNotePreviewConfiguration(app: app) }; return nil }(),
                 replacer: source.rendersScripture && app.wordReplacerEnabled,
                 rules: source.rendersScripture ? app.wordReplacerRules : [],
@@ -189,13 +248,13 @@ struct PresenterView: View {
     var body: some View {
         ZStack {
             pageBackground.ignoresSafeArea()
-            if !paused && !outputHidden && loadedSource != source {
+            if !paused && !outputHidden && loadedSource != source && !retainsComparisonAudience {
                 ProgressView().controlSize(.small)
                     .opacity(outputHidden ? 0 : 1)
                     .accessibilityHidden(outputHidden)
             } else {
                 audienceContent
-                    .id(loadedSource)
+                    .id(audienceMountIdentity)
                     .presenterClearScrollEdge()
                     .opacity(outputHidden ? 0 : 1)
                     .allowsHitTesting(!outputHidden)
@@ -233,6 +292,11 @@ struct PresenterView: View {
         // Follow the latest interaction: selection focuses its first verse;
         // subsequent reader scrolling must still move the audience view.
         .onChange(of: source) { _, _ in selectionFocus = nil }
+        .onChange(of: comparison, initial: true) { _, value in
+            if let value {
+                retainedCompareSelection = Dictionary(uniqueKeysWithValues: value.panes.map { ($0.column.id, $0.verses) })
+            }
+        }
         .onChange(of: liveReaderAnchor) { _, _ in selectionFocus = nil }
         .onChange(of: app.presenterSelection) { _, selection in
             guard let selection, selection.requestsFocus,
@@ -403,14 +467,16 @@ struct PresenterView: View {
                     let frame = index < frames.count ? frames[index] : .zero
                     let active = follows ? live?.panes.first { $0.column == pane.column } : nil
                     let highlights = mirrorsSelection
-                        ? (paused || outputHidden ? frozenCompareSelection[pane.id] : active?.verses) ?? [] : []
+                        ? (paused || outputHidden ? frozenCompareSelection[pane.id] : active?.verses ?? retainedCompareSelection[pane.id]) ?? [] : []
                     CompareAudienceFollow(visit: visit, column: pane.column, active: follows,
                                           explicitFocus: active?.explicitFocus) { follow, reporter in
                         scripture(pane.column.edition, verses: pane.verses, highlights: highlights, follow: follow,
-                                  readerTabID: nil, label: pane.column.label) { range in
+                                  readerTabID: nil, label: pane.column.label,
+                                  coverageContext: .comparison(visit, pane.column, reporter)) { range in
                             publishCompareCoverage(range, visit: visit, column: pane.column, reporter: reporter)
                         }
                     }
+                    .id(pane.column.edition)
                     .frame(width: frame.width, height: frame.height)
                     .clipShape(.rect(cornerRadius: 12))
                     .overlay {
@@ -427,11 +493,13 @@ struct PresenterView: View {
 
     private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse], highlights: Set<Int>,
                            follow: PresenterScriptureFollow?, readerTabID: String?, label: String?,
+                           coverageContext: PresenterCoverageContext? = nil,
                            onCoverage: @escaping (PresenterVisibleRange?) -> Void) -> some View {
         let typography = PresenterScriptureTypography(scale: scale, family: renderedAppearance.family,
             spacing: renderedAppearance.spacing, numbers: renderedAppearance.numbers)
         return PresenterScriptureViewport(edition: edition, readerTabID: readerTabID, follow: follow, typography: typography,
-            isPaused: paused || outputHidden, isVisible: !outputHidden, chapterLabel: label, onCoverage: onCoverage) {
+            isPaused: paused || outputHidden, isVisible: !outputHidden, chapterLabel: label,
+            coverageContext: coverageContext ?? .scripture(readerTabID, edition), onCoverage: onCoverage) {
             VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(verses, id: \.id) { verse in
                     HStack(alignment: .firstTextBaseline, spacing: 12 * scale) {
@@ -503,7 +571,8 @@ struct PresenterView: View {
     }
 
     @MainActor private func load(_ request: Request) async {
-        guard !request.paused else { return }
+        guard !request.paused, !Task.isCancelled else { return }
+        if case .comparisonUnavailable = request.source, retainsComparisonAudience { return }
         loading = true
         app.presenterCoverage = nil
         let result: Snapshot
@@ -536,6 +605,7 @@ struct PresenterView: View {
         }
         guard !Task.isCancelled, self.request == request else { return }
         snapshot = result
+        renderedComparisonConfiguration = request.comparisonConfiguration
         renderedAppearance = request.appearance
         loadedSource = request.source
         loading = false
@@ -635,6 +705,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
     let isPaused: Bool
     let isVisible: Bool
     let chapterLabel: String?
+    let coverageContext: PresenterCoverageContext
     let onCoverage: (PresenterVisibleRange?) -> Void
     @ViewBuilder let content: Content
     @State private var position = ScrollPosition(edge: .top)
@@ -646,6 +717,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
     @State private var lastCommand: PresenterScrollCommand?
     @State private var motion = PresenterScrollMotion()
     @State private var localOwnership = false
+    @State private var observedComparisonFollow: PresenterScriptureFollow?
     @State private var localReflow: LocalReflow?
     @State private var localScrollPhase = false
     @State private var deferredFollow = PresenterDeferredFollow<PresenterScriptureFollow>()
@@ -706,6 +778,14 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .scrollPosition($position)
         .onChange(of: follow, initial: true) { old, next in
             deferredFollow.intent = nil
+            let keepsLocalPosition = localOwnership && !isPaused
+                && isScopeRefresh(atSamePosition: next, previous: observedComparisonFollow)
+            if let next { observedComparisonFollow = next.comparisonScope == nil ? nil : next }
+            if keepsLocalPosition {
+                motion.cancel()
+                lastCommand = nil
+                return
+            }
             if next != nil {
                 if isUserScrolling {
                     deferredFollow.intent = next
@@ -766,7 +846,12 @@ private struct PresenterScriptureViewport<Content: View>: View {
             apply(follow, interpolate: false)
         }
         .onAppear { updateSourceScrollRoute() }
-        .onChange(of: isPaused) { _, _ in updateSourceScrollRoute(); scheduleCoverage() }
+        .onChange(of: isPaused) { _, paused in
+            if paused { observedComparisonFollow = nil }
+            updateSourceScrollRoute()
+            restartCoverage()
+        }
+        .onChange(of: coverageContext) { _, _ in restartCoverage() }
         .onChange(of: isVisible) { _, visible in
             updateSourceScrollRoute()
             reportingTask?.cancel()
@@ -892,6 +977,21 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isAtChapterOpening)
         .padding(.horizontal, chapterLabel == nil ? 100 : 12).padding(.top, 4)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private func isScopeRefresh(atSamePosition next: PresenterScriptureFollow?, previous: PresenterScriptureFollow?) -> Bool {
+        guard let next, let previous, next.tracksMotion, previous.tracksMotion,
+              next.position == previous.position,
+              let new = next.comparisonScope, let old = previous.comparisonScope, new != old else { return false }
+        return new.workspaceID == old.workspaceID && new.tabID == old.tabID && new.owner == old.owner
+            && new.columnIdentity == old.columnIdentity && new.columnDestination == old.columnDestination
+            && new.edition == old.edition
+    }
+
+    private func restartCoverage() {
+        reportingTask?.cancel()
+        reportingTask = nil
+        scheduleCoverage()
     }
 
     private func scheduleCoverage() {
