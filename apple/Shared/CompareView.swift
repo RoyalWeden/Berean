@@ -2655,7 +2655,7 @@ struct CompareView: View {
             let canAdd = addingColumn && current == nil && columns.count < 4 && editingColumn?.id == target.id
             let ownsColumn = current.map { samePickerColumn($0, target) } ?? canAdd
             guard app.activeTab?.id == tabId, state.compareMode, ownsColumn else { dismiss(); return }
-            pickColumnReference(passage, in: target)
+            pickColumnReference(passage, in: target, adding: canAdd)
             dismiss()
         }, compact: compact, onPreview: preview)
     }
@@ -3749,7 +3749,7 @@ struct CompareView: View {
         #endif
     }
 
-    private func pickColumnReference(_ passage: ResolvedPassage, in column: CompareColumn) {
+    private func pickColumnReference(_ passage: ResolvedPassage, in column: CompareColumn, adding: Bool = false) {
         let requestID = UUID()
         pickedReferenceRequestID = requestID
         pickedColumnJump = nil
@@ -3759,6 +3759,8 @@ struct CompareView: View {
         }
         let sourcePassage = passageKey(state, columns)
         let sourceColumnID = CompareViewports.columnID(in: column.record)
+        let sourceColumns = columns.map(\.selectionBookmarkColumn)
+        let sourceVisit = app.navigationGestureGeneration
         let sourceJumpRevision = app.scriptureJumpRequest?.revision
         Task { @MainActor in
             let edition = ChapterEdition(book: passage.bookId, chapter: passage.chapter, text: passage.textId)
@@ -3766,10 +3768,19 @@ struct CompareView: View {
             guard !Task.isCancelled, pickedReferenceRequestID == requestID, app.activeTab?.id == tabId,
                   state.compareMode, passageKey(state, columns) == sourcePassage,
                   app.scriptureJumpRequest?.revision == sourceJumpRevision,
-                  let sourceColumnID,
-                  columns.filter({ CompareViewports.columnID(in: $0.record) == sourceColumnID }).count == 1,
-                  columns.contains(where: { $0.id == column.id && $0.historyKey == column.historyKey
-                    && CompareViewports.columnID(in: $0.record) == sourceColumnID }) else { return }
+                  app.navigationGestureGeneration == sourceVisit else { return }
+            if adding {
+                // The picker has already dismissed. A reserved new column has no
+                // persisted identity yet; validate its unchanged source visit and
+                // configuration rather than requiring it to exist in the list.
+                guard columns.count < 4, !columns.contains(where: { $0.id == column.id }),
+                      columns.map(\.selectionBookmarkColumn) == sourceColumns else { return }
+            } else {
+                guard let sourceColumnID,
+                      columns.filter({ CompareViewports.columnID(in: $0.record) == sourceColumnID }).count == 1,
+                      columns.contains(where: { $0.id == column.id && $0.historyKey == column.historyKey
+                        && CompareViewports.columnID(in: $0.record) == sourceColumnID }) else { return }
+            }
             let end = passage.endVerse ?? first
             guard (0...999).contains(first), (first...999).contains(end),
                   passage.verseGroups.allSatisfy({ $0.lowerBound >= 0 && $0.upperBound <= 999 }) else { return }
