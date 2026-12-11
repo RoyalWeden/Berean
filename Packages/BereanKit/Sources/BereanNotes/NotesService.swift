@@ -446,6 +446,12 @@ public final class NotesService: @unchecked Sendable {
     }
 
     private func updateDraftFields(_ id: String, _ u: Update, baseline: NoteDraftBaseline?) throws -> Bool {
+        // The legacy SQLite text bridge uses NUL-terminated strings. Refuse an
+        // unrepresentable draft before writing rather than commit a truncation.
+        if let baseline,
+           [baseline.title, baseline.content, u.title ?? "", u.content ?? ""].contains(where: { $0.contains("\0") }) {
+            return false
+        }
         var fields = ["updated_at = ?"], values: [SQLiteValue] = [.integer(now())]
         func nonEmpty(_ s: String?) -> SQLiteValue { (s?.isEmpty ?? true) ? .null : .text(s!) }
         if let v = u.title { fields.append("title = ?"); values.append(.text(v)) }

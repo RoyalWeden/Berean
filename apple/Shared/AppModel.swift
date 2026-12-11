@@ -300,7 +300,9 @@ final class AppModel {
     var noteDraftRecoveryShown = false
     var noteDraftRecords: [UUID: NoteDraftRecord] = [:]
     var activeNoteDraftIDs: Set<UUID> = []
-    var noteDraftRecoveryIssues: [String] = []
+    var noteDraftScanIssues: [String] = []
+    var noteDraftOperationErrors: [UUID: String] = [:]
+    var noteDraftRecoveryIssues: [String] { noteDraftScanIssues + noteDraftOperationErrors.values.sorted() }
     @ObservationIgnored var noteDraftStore: NoteDraftRecoveryStore?
     @ObservationIgnored var durableNoteDraftRevisions: [UUID: UUID] = [:]
     @ObservationIgnored var noteSaveHandlers: [UUID: () -> Bool] = [:]

@@ -3,7 +3,7 @@ import BereanNotes
 
 extension AppModel {
     var recoverableNoteDrafts: [NoteDraftRecord] {
-        noteDraftRecords.values.filter { !activeNoteDraftIDs.contains($0.id) }
+        noteDraftRecords.values.filter { !activeNoteDraftIDs.contains($0.id) && !isRevertedNoteDraft($0) }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
 
@@ -17,9 +17,9 @@ extension AppModel {
                 if noteDraftRecords[record.id] == nil { noteDraftRecords[record.id] = record }
                 durableNoteDraftRevisions[record.id] = record.revision
             }
-            noteDraftRecoveryIssues = scan.issues.map { "\($0.fileName): \($0.reason)" }
+            noteDraftScanIssues = scan.issues.map { "\($0.fileName): \($0.reason)" }
         } catch {
-            noteDraftRecoveryIssues = ["Draft recovery is unavailable: \(error)"]
+            noteDraftScanIssues = ["Draft recovery is unavailable: \(error)"]
         }
     }
 
@@ -32,11 +32,28 @@ extension AppModel {
             guard let noteDraftStore else { return false }
             try noteDraftStore.write(record)
             durableNoteDraftRevisions[record.id] = record.revision
+            noteDraftOperationErrors.removeValue(forKey: record.id)
             return true
         } catch {
-            noteDraftRecoveryIssues = ["Could not checkpoint an unsaved draft: \(error)"]
+            noteDraftOperationErrors[record.id] = "Could not checkpoint an unsaved draft: \(error)"
             return false
         }
+    }
+
+    private func isRevertedNoteDraft(_ record: NoteDraftRecord) -> Bool {
+        record.title.utf8.elementsEqual(record.baseline.title.utf8)
+            && record.content.utf8.elementsEqual(record.baseline.content.utf8)
+    }
+
+    /// A clean checkpoint records the user's reversion before unlinking. Failed
+    /// cleanup must not offer an intentionally discarded revision as a draft.
+    func revertNoteDraft(_ previous: NoteDraftRecord) {
+        guard noteDraftRecords[previous.id] == previous else { return }
+        let clean = isRevertedNoteDraft(previous) ? previous : NoteDraftRecord(
+            id: previous.id, baseline: previous.baseline,
+            title: previous.baseline.title, content: previous.baseline.content,
+            updatedAt: Int64(Date().timeIntervalSince1970 * 1000))
+        if checkpointNoteDraft(clean) { clearNoteDraft(clean) }
     }
 
     /// Called only after a confirmed save or an explicit edit back to baseline.
@@ -54,8 +71,9 @@ extension AppModel {
             }
             noteDraftRecords.removeValue(forKey: record.id)
             durableNoteDraftRevisions.removeValue(forKey: record.id)
+            noteDraftOperationErrors.removeValue(forKey: record.id)
         } catch {
-            noteDraftRecoveryIssues = ["The note saved, but its recovery checkpoint could not be cleared: \(error)"]
+            noteDraftOperationErrors[record.id] = "The note saved, but its recovery checkpoint could not be cleared: \(error)"
         }
     }
 

@@ -797,7 +797,7 @@ struct NoteDetailView: View {
                                 .submitLabel(.next)
                                 .onSubmit { focus = .body }
                                 .onKeyPress(.return) { focus = .body; return .handled }
-                                .onChange(of: title) { scheduleSave() }
+                                .onChange(of: Data(title.utf8)) { scheduleSave() }
                         }
                     }
                     if note.type == "idiom" { IdiomHeader(note: note) }
@@ -836,7 +836,7 @@ struct NoteDetailView: View {
                         .task(id: referenceCompletion) { await prepareReference() }
                         .task(id: scriptureBlockInput) { await prepareScriptureBlocks(scriptureBlockInput) }
                 }
-                .onChange(of: content) { scheduleSave(); scheduleSnapshot() }
+                .onChange(of: Data(content.utf8)) { scheduleSave(); scheduleSnapshot() }
                 .frame(maxWidth: 720, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
@@ -1898,7 +1898,7 @@ struct NoteDetailView: View {
     @discardableResult
     private func stageRecoveryDraft() -> NoteDraftRecord? {
         guard hasDirtyDraft, let note else {
-            if let previous = app.noteDraftRecords[draftID] { app.clearNoteDraft(previous) }
+            if let previous = app.noteDraftRecords[draftID] { app.revertNoteDraft(previous) }
             return nil
         }
         let baseline = NoteDraftBaseline(note: note)
@@ -1931,7 +1931,7 @@ struct NoteDetailView: View {
     func saveNow() -> Note? {
         guard let note, note.id == loadedId, note.id == mountedNoteId, note.deletedAt == nil else { return nil }
         guard hasDirtyDraft else {
-            if let old = app.noteDraftRecords[draftID] { app.clearNoteDraft(old) }
+            if let old = app.noteDraftRecords[draftID] { app.revertNoteDraft(old) }
             return note
         }
         let recovery = stageRecoveryDraft()
