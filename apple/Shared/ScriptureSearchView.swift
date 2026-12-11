@@ -429,9 +429,22 @@ struct ScriptureSearchView: View {
             Divider()
             searchContent.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .navigationTitle(query.isEmpty ? "Search" : "Search: \(query)")
         #if os(iOS)
+        .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if app.activeTab?.id == tabId, app.canGoBack {
+                ToolbarItem(placement: .topBarLeading) {
+                    let visit = app.navigationGestureVisit
+                    Button("Back", systemImage: "chevron.backward") {
+                        guard app.activeTab?.id == tabId, app.navigationGestureVisit == visit else { return }
+                        app.goBack()
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityLabel("Back to Previous Page")
+                }
+            }
+        }
         .sheet(isPresented: $showScope) {
             scopePicker
                 .presentationDetents([.large])
@@ -493,6 +506,7 @@ struct ScriptureSearchView: View {
         #if os(iOS)
         44
         #else
+        .navigationTitle(query.isEmpty ? "Search" : "Search: \(query)")
         32
         #endif
     }
