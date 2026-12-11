@@ -222,16 +222,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         view.updateOutlineMotion()
         let rerender = key != coordinator.key || !samePassage
         let previousSelection = coordinator.renderedSelection
-        if view.contentInset.bottom != actionClearance {
-            let previousOffset = view.contentOffset
-            // Add room to scroll past the capsule while keeping the visible lines in place.
-            view.contentInset.bottom = actionClearance
-            view.verticalScrollIndicatorInsets.bottom = actionClearance
-            let inset = view.adjustedContentInset
-            let bottom = max(-inset.top, view.contentSize.height + inset.bottom - view.bounds.height)
-            let y = min(max(previousOffset.y, -inset.top), bottom)
-            view.setContentOffset(CGPoint(x: previousOffset.x, y: y), animated: false)
-        }
+        view.updateActionClearance(actionClearance)
         if rerender {
             let previousOffset = view.contentOffset
             let selection = view.selectedRange
@@ -413,6 +404,15 @@ struct IOSChapterTextView: UIViewRepresentable {
             return rect.offsetBy(dx: textContainerInset.left, dy: textContainerInset.top)
         }
 
+        private var pendingActionClearance: CGFloat?
+
+        func updateActionClearance(_ clearance: CGFloat) {
+            guard clearance != contentInset.bottom || pendingActionClearance != nil else { return }
+            pendingActionClearance = clearance
+            setNeedsLayout()
+            layoutIfNeeded()
+        }
+
         private var pendingViewportActions: [() -> Void] = []
 
         private var viewportSize = CGSize.zero
@@ -456,7 +456,22 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
 
         override func layoutSubviews() {
+            let clearance = pendingActionClearance
+            pendingActionClearance = nil
+            let previousOffset = contentOffset
+            if let clearance {
+                contentInset.bottom = clearance
+                verticalScrollIndicatorInsets.bottom = clearance
+            }
             super.layoutSubviews()
+            if clearance != nil {
+                // UIKit adjusts the content offset during inset layout, including at the
+                // old scroll limit. Reapply the visible position against the new limits.
+                let inset = adjustedContentInset
+                let bottom = max(-inset.top, contentSize.height + inset.bottom - bounds.height)
+                let y = min(max(previousOffset.y, -inset.top), bottom)
+                setContentOffset(CGPoint(x: previousOffset.x, y: y), animated: false)
+            }
             guard !bounds.isEmpty else { return }
             let previousSize = viewportSize
             viewportSize = bounds.size
