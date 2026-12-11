@@ -890,13 +890,22 @@ struct CompareView: View {
         let navigationGeneration: UInt64
     }
     #endif
-    @State private var editingColumn: CompareColumn?
-    @State private var addingColumn = false
-    #if os(macOS)
-    @State private var columnPopover: CompareColumn?
-    #else
-    @State private var columnPickerPreview: CompareColumn?
-    #endif
+    private enum ColumnPickerSurface: Equatable {
+        case sheet
+        case popover(Int)
+    }
+
+    private struct ColumnPickerOpening: Identifiable {
+        let id = UUID()
+        let surface: ColumnPickerSurface
+        let adding: Bool
+        let column: CompareColumn
+        var target: CompareColumn
+        var visit: UInt64
+        var columnOrder: [CompareBookmarkColumn?]
+    }
+
+    @State private var columnPickerOpening: ColumnPickerOpening?
     @State private var tagging: VerseTagTarget?
     @State private var independentVisibleVerses: [Int: Int] = [:]
     @State private var independentScrollCommands: [Int: CompareIndependentScrollCommand] = [:]
@@ -1356,27 +1365,22 @@ struct CompareView: View {
             comparisonShare.map { [NSItemProvider(object: $0.formattedText as NSString)] } ?? []
         }
         #endif
-        .sheet(item: $editingColumn, onDismiss: {
-            addingColumn = false
-            #if os(iOS)
-            columnPickerPreview = nil
-            #endif
-        }) { column in
+        .sheet(item: columnPickerBinding(for: .sheet)) { opening in
             NavigationStack {
                 #if os(iOS)
-                columnPicker(column, compact: true) { editingColumn = nil }
+                columnPicker(opening, compact: true)
                     .navigationTitle("Go to")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { editingColumn = nil }
+                            Button("Done") { dismissColumnPicker(opening.id) }
                         }
                     }
                 #else
-                columnPicker(column, compact: false) { editingColumn = nil }
+                columnPicker(opening, compact: false)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { editingColumn = nil }
+                            Button("Done") { dismissColumnPicker(opening.id) }
                         }
                     }
                     .frame(minWidth: 800, minHeight: 540)
@@ -1385,6 +1389,7 @@ struct CompareView: View {
             #if os(iOS)
             .presentationDetents([.large])
             #endif
+            .onDisappear { dismissColumnPicker(opening.id) }
         }
         .sheet(item: $tagging) { target in
             TagPickerView(ranges: [target.range], label: target.label, kind: "verses")
@@ -1482,15 +1487,20 @@ struct CompareView: View {
             }
             .disabled(cols.count >= 4 || additions.isEmpty)
             Button("Add Another Passage…", systemImage: "book.badge.plus") {
-                let unavailable = cols.first { !availableColumnIDs.contains($0.id) }
-                addingColumn = unavailable == nil
-                editingColumn = unavailable
-                    ?? CompareColumn(id: (cols.map(\.id).max() ?? -1) + 1, text: st.translation, anchor: st)
+                guard ownsCurrentCompareToolbar(passage) else { return }
+                let current = columns
+                if let unavailable = current.first(where: { !availableColumnIDs.contains($0.id) }) {
+                    openColumnPicker(for: unavailable, on: .sheet)
+                } else {
+                    let column = CompareColumn(id: (current.map(\.id).max() ?? -1) + 1,
+                                               text: state.translation, anchor: state)
+                    openColumnPicker(for: column, on: .sheet, adding: true)
+                }
             }
             .disabled(cols.count >= 4 && cols.allSatisfy { availableColumnIDs.contains($0.id) })
             Menu("Change Column Passage", systemImage: "book") {
                 ForEach(cols) { column in
-                    Button(column.label) { editingColumn = column }
+                    Button(column.label) { openColumnPicker(for: column, on: .sheet) }
                 }
             }
             Menu("Column Navigation", systemImage: "pin") {
@@ -1729,7 +1739,7 @@ struct CompareView: View {
                             Text("This edition has no chapter here.").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
-                        Button("Choose Passage") { editingColumn = column }
+                        Button("Choose Passage") { openColumnPicker(for: column, on: .sheet) }
                             .buttonStyle(.bordered)
                             .frame(minHeight: 44)
                         Button("Remove Unavailable Column", systemImage: "xmark") {
@@ -2631,32 +2641,75 @@ struct CompareView: View {
         lhs.id == rhs.id && lhs.historyKey == rhs.historyKey && lhs.bookmarkColumn?.id == rhs.bookmarkColumn?.id
     }
 
-    private func columnPicker(_ column: CompareColumn, compact: Bool, dismiss: @escaping () -> Void) -> some View {
+    private func openColumnPicker(for column: CompareColumn, on surface: ColumnPickerSurface, adding: Bool = false) {
+        guard app.activeTab?.id == tabId, state.compareMode else { return }
+        let current = columns
+        if adding {
+            guard current.count < 4, !current.contains(where: { $0.id == column.id }) else { return }
+        } else {
+            guard current.contains(where: { samePickerColumn($0, column) }) else { return }
+        }
+        columnPickerOpening = ColumnPickerOpening(surface: surface, adding: adding, column: column, target: column,
+                                                  visit: app.navigationGestureGeneration,
+                                                  columnOrder: current.map(\.selectionBookmarkColumn))
+    }
+
+    private func columnPickerBinding(for surface: ColumnPickerSurface) -> Binding<ColumnPickerOpening?> {
+        let opening = columnPickerOpening.flatMap { $0.surface == surface ? $0 : nil }
+        return Binding(get: {
+            guard let opening, columnPickerOpening?.id == opening.id else { return nil }
+            return columnPickerOpening
+        }, set: { replacement in
+            if replacement == nil, let opening { dismissColumnPicker(opening.id) }
+        })
+    }
+
+    private func dismissColumnPicker(_ id: UUID) {
+        guard columnPickerOpening?.id == id else { return }
+        columnPickerOpening = nil
+    }
+
+    private func ownedColumnPicker(_ id: UUID) -> ColumnPickerOpening? {
+        guard let opening = columnPickerOpening, opening.id == id,
+              opening.visit == app.navigationGestureGeneration, app.activeTab?.id == tabId, state.compareMode else { return nil }
+        let current = columns
+        guard current.map(\.selectionBookmarkColumn) == opening.columnOrder else { return nil }
+        let target = current.first { $0.id == opening.target.id }
+        if opening.adding {
+            guard target == nil, current.count < 4 else { return nil }
+        } else {
+            guard let target, samePickerColumn(target, opening.target) else { return nil }
+        }
+        return opening
+    }
+
+    private func columnPicker(_ opening: ColumnPickerOpening, compact: Bool) -> some View {
+        let column = opening.column
         #if os(iOS)
         // Like the compact reader picker, preview a chapter before choosing its verse.
         // An add-passage sheet still commits directly on picking a chapter.
-        let preview: ((ResolvedPassage) -> Void)? = addingColumn ? nil : { passage in
-            let target = columnPickerPreview ?? column
-            guard app.activeTab?.id == tabId, state.compareMode,
-                  columns.contains(where: { samePickerColumn($0, target) }) else { return }
+        let preview: ((ResolvedPassage) -> Void)? = opening.adding ? nil : { passage in
+            guard var owned = ownedColumnPicker(opening.id) else { dismissColumnPicker(opening.id); return }
+            let target = owned.target
             changePassage(for: target.id, text: passage.textId, book: passage.bookId, chapter: passage.chapter)
-            columnPickerPreview = columns.first { $0.id == target.id && $0.bookmarkColumn?.id == target.bookmarkColumn?.id }
+            let current = columns
+            guard let previewed = current.first(where: { $0.id == target.id && $0.bookmarkColumn?.id == target.bookmarkColumn?.id }) else {
+                dismissColumnPicker(opening.id)
+                return
+            }
+            // This picker owns the chapter change it just performed synchronously.
+            owned.target = previewed
+            owned.visit = app.navigationGestureGeneration
+            owned.columnOrder = current.map(\.selectionBookmarkColumn)
+            columnPickerOpening = owned
         }
         #else
         let preview: ((ResolvedPassage) -> Void)? = nil
         #endif
         return PassagePicker(textId: column.text, currentBook: column.book, currentChapter: column.chapter, onPick: { passage in
-            #if os(iOS)
-            let target = columnPickerPreview ?? column
-            #else
-            let target = column
-            #endif
-            let current = columns.first { $0.id == target.id }
-            let canAdd = addingColumn && current == nil && columns.count < 4 && editingColumn?.id == target.id
-            let ownsColumn = current.map { samePickerColumn($0, target) } ?? canAdd
-            guard app.activeTab?.id == tabId, state.compareMode, ownsColumn else { dismiss(); return }
-            pickColumnReference(passage, in: target, adding: canAdd)
-            dismiss()
+            defer { dismissColumnPicker(opening.id) }
+            guard let owned = ownedColumnPicker(opening.id) else { return }
+            pickColumnReference(passage, in: owned.target, adding: owned.adding)
         }, compact: compact, onPreview: preview)
     }
 
@@ -2665,9 +2718,9 @@ struct CompareView: View {
         let edition = ChapterMap.isLxx(column.text) ? "LXX" : ""
         return Button {
             #if os(macOS)
-            columnPopover = column
+            openColumnPicker(for: column, on: .popover(column.id))
             #else
-            editingColumn = column
+            openColumnPicker(for: column, on: .sheet)
             #endif
         } label: {
             #if os(iOS)
@@ -2734,12 +2787,9 @@ struct CompareView: View {
         .buttonStyle(.interactivePlain)
         .padding(.horizontal, 4)
         .glassEffectCompat(interactive: true)
-        .popover(isPresented: Binding(get: {
-            columnPopover.map { samePickerColumn($0, column) } == true
-        }, set: { shown in
-            if !shown, columnPopover.map({ samePickerColumn($0, column) }) == true { columnPopover = nil }
-        }), arrowEdge: .bottom) {
-            columnPicker(column, compact: false) { columnPopover = nil }
+        .popover(item: columnPickerBinding(for: .popover(column.id)), arrowEdge: .bottom) { opening in
+            columnPicker(opening, compact: false)
+                .onDisappear { dismissColumnPicker(opening.id) }
         }
         .modifier(columnDragBehavior(column))
     }
@@ -3161,9 +3211,9 @@ struct CompareView: View {
         return Menu {
             Button {
                 #if os(macOS)
-                columnPopover = column
+                openColumnPicker(for: column, on: .popover(column.id))
                 #else
-                editingColumn = column
+                openColumnPicker(for: column, on: .sheet)
                 #endif
             } label: {
                 Label("Change Passage", systemImage: "book")
