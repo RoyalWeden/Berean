@@ -672,6 +672,21 @@ extension FocusedValues {
 }
 #endif
 
+/// Keep alert binding inference outside the large rich-editor view expression.
+private struct NoteSaveFailureAlert: ViewModifier {
+    @Binding var message: String?
+    private var presented: Binding<Bool> {
+        Binding(get: { message != nil }, set: { if !$0 { message = nil } })
+    }
+    func body(content: Content) -> some View {
+        content.alert("Couldn’t Save Note", isPresented: presented) {
+            Button("OK", role: .cancel) { message = nil }
+        } message: {
+            Text(message ?? "Your edits are still in this editor. Try again before leaving.")
+        }
+    }
+}
+
 /// One note with a native rich editor and version history.
 struct NoteDetailView: View {
     @Environment(AppModel.self) private var app
@@ -853,7 +868,84 @@ struct NoteDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(returnFromSheet != nil)
         #endif
-        .toolbar {
+        .toolbar { noteToolbar }
+        .alert("Custom Note Icon", isPresented: $choosingNoteIcon) {
+            TextField("Emoji", text: $noteIconInput)
+            Button("Set Icon") {
+                if let customNoteIcon, let iconNoteId { setNoteIcon(customNoteIcon, for: iconNoteId) }
+            }
+            .disabled(customNoteIcon == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enter one emoji.")
+        }
+        .alert("Move Note to Trash?", isPresented: $confirmingTrash) {
+            Button("Move to Trash", role: .destructive) {
+                if let trashNoteId { moveToTrash(trashNoteId) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You can restore this note from Trash.")
+        }
+        .alert("Insert Link", isPresented: $insertingLink) {
+            TextField("https://example.com", text: $linkInput)
+                #if os(iOS)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                #endif
+            Button("Insert") {
+                if let destination = noteLinkDestination {
+                    formatRequest = NoteFormatRequest(action: .link(destination, selection: linkSelection))
+                }
+            }
+            .disabled(noteLinkDestination == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enter a web address.")
+        }
+        .sheet(isPresented: $insertingReference) {
+            NavigationStack {
+                PassagePicker(textId: app.defaultText, currentBook: "", currentChapter: 0, onPick: { passage in
+                    // The reference is plain text: the editor's reference detection links it, as in the original.
+                    let text = passage.label + (passage.textId == "lxx" ? " LXX" : "")
+                    formatRequest = NoteFormatRequest(action: .inline(text, ""))
+                    insertingReference = false
+                }, compact: true)
+                .navigationTitle("Insert Reference")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { insertingReference = false } } }
+            }
+            #if os(macOS)
+            .frame(minWidth: 800, minHeight: 540)
+            #endif
+        }
+        .sheet(isPresented: $showingHistory) {
+            NoteVersionHistoryView(noteId: noteId, currentTitle: title, currentContent: content) { restored in
+                content = restored; lastSnapshot = restored; reload()
+            }
+        }
+        .onAppear { mountEditor() }
+        .task(id: noteId) { await prepareNote() }
+        .onChange(of: app.noteStrongsBlockSuggest) { invalidateDisabledReferenceSuggestion() }
+        .onChange(of: app.noteVerseBlockSuggest) { invalidateDisabledReferenceSuggestion() }
+        // Reflect changes made elsewhere (import, version restore, another window) unless this view has unsaved edits.
+        .onChange(of: app.notesRevision) {
+            guard loadedId == noteId, let fresh = try? app.notes?.one(noteId), let note, fresh != note,
+                  !hasDirtyDraft else { return }
+            reload(); lastSnapshot = content
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // A suspended scene may never get to finish the editor's debounce task.
+            if phase == .background { saveNow() }
+        }
+        .modifier(NoteSaveFailureAlert(message: $sheetSaveError))
+        .onDisappear { leaveEditor() }
+    }
+
+    @ToolbarContentBuilder private var noteToolbar: some ToolbarContent {
             #if os(iOS)
             if let returnFromSheet {
                 ToolbarItem(placement: .topBarLeading) {
@@ -1105,88 +1197,6 @@ struct NoteDetailView: View {
                     } label: { Label("Move to Trash", systemImage: "trash") }
                 }
             }
-        }
-        .alert("Custom Note Icon", isPresented: $choosingNoteIcon) {
-            TextField("Emoji", text: $noteIconInput)
-            Button("Set Icon") {
-                if let customNoteIcon, let iconNoteId { setNoteIcon(customNoteIcon, for: iconNoteId) }
-            }
-            .disabled(customNoteIcon == nil)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Enter one emoji.")
-        }
-        .alert("Move Note to Trash?", isPresented: $confirmingTrash) {
-            Button("Move to Trash", role: .destructive) {
-                if let trashNoteId { moveToTrash(trashNoteId) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("You can restore this note from Trash.")
-        }
-        .alert("Insert Link", isPresented: $insertingLink) {
-            TextField("https://example.com", text: $linkInput)
-                #if os(iOS)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                #endif
-            Button("Insert") {
-                if let destination = noteLinkDestination {
-                    formatRequest = NoteFormatRequest(action: .link(destination, selection: linkSelection))
-                }
-            }
-            .disabled(noteLinkDestination == nil)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Enter a web address.")
-        }
-        .sheet(isPresented: $insertingReference) {
-            NavigationStack {
-                PassagePicker(textId: app.defaultText, currentBook: "", currentChapter: 0, onPick: { passage in
-                    // The reference is plain text: the editor's reference detection links it, as in the original.
-                    let text = passage.label + (passage.textId == "lxx" ? " LXX" : "")
-                    formatRequest = NoteFormatRequest(action: .inline(text, ""))
-                    insertingReference = false
-                }, compact: true)
-                .navigationTitle("Insert Reference")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { insertingReference = false } } }
-            }
-            #if os(macOS)
-            .frame(minWidth: 800, minHeight: 540)
-            #endif
-        }
-        .sheet(isPresented: $showingHistory) {
-            NoteVersionHistoryView(noteId: noteId, currentTitle: title, currentContent: content) { restored in
-                content = restored; lastSnapshot = restored; reload()
-            }
-        }
-        .onAppear { mountEditor() }
-        .task(id: noteId) { await prepareNote() }
-        .onChange(of: app.noteStrongsBlockSuggest) { invalidateDisabledReferenceSuggestion() }
-        .onChange(of: app.noteVerseBlockSuggest) { invalidateDisabledReferenceSuggestion() }
-        // Reflect changes made elsewhere (import, version restore, another window) unless this view has unsaved edits.
-        .onChange(of: app.notesRevision) {
-            guard loadedId == noteId, let fresh = try? app.notes?.one(noteId), let note, fresh != note,
-                  !hasDirtyDraft else { return }
-            reload(); lastSnapshot = content
-        }
-        .onChange(of: scenePhase) { _, phase in
-            // A suspended scene may never get to finish the editor's debounce task.
-            if phase == .background { saveNow() }
-        }
-        .alert("Couldn’t Save Note", isPresented: Binding(
-            get: { sheetSaveError != nil },
-            set: { if !$0 { sheetSaveError = nil } }
-        )) {
-            Button("OK", role: .cancel) { sheetSaveError = nil }
-        } message: {
-            Text(sheetSaveError ?? "Your edits are still in this editor. Try again before leaving.")
-        }
-        .onDisappear { leaveEditor() }
     }
 
     private func mountEditor() {
