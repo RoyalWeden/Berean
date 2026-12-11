@@ -669,9 +669,13 @@ struct CompareColumn: Identifiable {
 struct ComparePresentationConfiguration: Hashable {
     let passage: String
     let syncScrolling: Bool
+    let columnOrder: [UUID?]
 
     init(state: JSObject, columns: [CompareColumn]) {
         passage = CompareColumn.passageKey(BibleState(state), columns)
+        // Duplicate passages still have distinct pane ownership. Their swap
+        // invalidates old-order geometry without changing stored passage keys.
+        columnOrder = columns.map { $0.bookmarkColumn?.id }
         syncScrolling = state["compareSyncScroll"]?.boolValue ?? true
     }
 }

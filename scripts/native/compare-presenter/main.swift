@@ -11,6 +11,7 @@ struct ChapterEdition: Equatable {
 struct ComparePresentationConfiguration: Equatable {
     let passage: String
     let syncScrolling: Bool
+    var columnOrder: [UUID?] = []
 }
 
 typealias Bracket = ComparePresenterBracket
@@ -139,3 +140,19 @@ motion.activate([], owner: successor)
 precondition(motion.scopes.isEmpty && motion.samples.isEmpty)
 
 print("Compare presenter passed: rendered spans, lazy gaps, invalid measurements, chapter edges and per-column scope ownership")
+
+let firstOrder = ComparePresentationConfiguration(passage: "duplicate", syncScrolling: true, columnOrder: [column, otherColumn])
+let swappedOrder = ComparePresentationConfiguration(passage: "duplicate", syncScrolling: true, columnOrder: [otherColumn, column])
+let oldFirst = scope(config: firstOrder)
+let oldSecond = scope(config: firstOrder, column: otherColumn)
+let swappedFirst = scope(config: swappedOrder)
+let swappedSecond = scope(config: swappedOrder, column: otherColumn)
+motion.activate([oldFirst, oldSecond], owner: owner)
+motion.publish([.init(scope: oldFirst, position: live), .init(scope: oldSecond, position: .end)])
+motion.activate([swappedFirst, swappedSecond], owner: owner)
+precondition(motion.samples.isEmpty, "A duplicate-edition swap must invalidate old-order samples")
+motion.publish([.init(scope: oldFirst, position: .opening), .init(scope: oldSecond, position: .opening)])
+precondition(motion.samples.isEmpty, "Late duplicate-order geometry cannot publish into the new visit")
+motion.publish([.init(scope: swappedFirst, position: live), .init(scope: swappedSecond, position: .end)])
+precondition(motion.samples[column]?.position == live && motion.samples[otherColumn]?.position == .end)
+print("Compare Presenter duplicate-order callback isolation passed")
