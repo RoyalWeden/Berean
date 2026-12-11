@@ -690,6 +690,13 @@ private struct CompareSelectionBounds: PreferenceKey {
     }
 }
 
+/// Evaluate the native selection menus after the overlay builds its view.
+private struct DeferredCompareSelectionBar: View {
+    let content: () -> AnyView
+
+    var body: some View { content() }
+}
+
 #if os(macOS)
 /// Keep the live audience measurement dependency in this small overlay, rather
 /// than rebuilding every Compare row for each audience scroll sample.
@@ -1244,7 +1251,9 @@ struct CompareView: View {
         .overlay(alignment: .bottom) {
             if !comparisonSelectedRows.isEmpty {
                 GeometryReader { geometry in
-                    comparisonSelectionBar
+                    DeferredCompareSelectionBar {
+                        AnyView(comparisonSelectionBar)
+                    }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, geometry.safeAreaInsets.bottom)
                         #if os(iOS)
@@ -2672,19 +2681,14 @@ struct CompareView: View {
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
                 .contentShape(.rect)
             #else
-            HStack(spacing: 5) {
-                Text(chapter)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if !edition.isEmpty {
-                    Text(edition)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
+            // Navigation ControlGroup extracts a single text label. Keeping the
+            // edition in that label prevents its secondary HStack child vanishing.
+            let title = Text(chapter).fontWeight(.semibold)
+            let qualifier = Text(edition.isEmpty ? "" : "  LXX")
+                .font(.caption.weight(.medium)).foregroundColor(.secondary)
+            Text("\(title)\(qualifier)")
+                .lineLimit(1)
+                .truncationMode(.middle)
             #endif
         }
         #if os(macOS)
@@ -3437,7 +3441,8 @@ struct CompareView: View {
             }
             #endif
             Menu {
-                if let share = comparisonShare {
+                let share = comparisonShare
+                if let share {
                     Button("Copy Reference", systemImage: "number") {
                         Clipboard.copy(share.reference)
                     }
@@ -3454,7 +3459,7 @@ struct CompareView: View {
                 Button("Cross References", systemImage: "arrow.triangle.branch") { openComparisonSelection(inspector: "crossrefs") }
                 #endif
                 Button("Open in Reader", systemImage: "book.pages") { openComparisonSelection() }
-                if let share = comparisonShare {
+                if let share {
                     ShareLink(item: share, preview: SharePreview(share.reference)) { Label("Share Selected Verses", systemImage: "square.and.arrow.up") }
                 }
             } label: {
@@ -3473,10 +3478,15 @@ struct CompareView: View {
     }
 
     private var comparisonSelectionBar: some View {
-        ViewThatFits(in: .horizontal) {
+        #if os(macOS)
+        let actions = ViewThatFits(in: .horizontal) {
             comparisonActionRow(compact: false)
             comparisonActionRow(compact: true)
         }
+        #else
+        let actions = comparisonActionRow(compact: false)
+        #endif
+        return actions
         .padding(.horizontal, ReaderFloatingControls.surfaceHorizontalPadding)
         .padding(.vertical, ReaderFloatingControls.surfacePadding)
         #if os(macOS)
