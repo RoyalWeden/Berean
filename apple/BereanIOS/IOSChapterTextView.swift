@@ -222,6 +222,9 @@ struct IOSChapterTextView: UIViewRepresentable {
         view.updateOutlineMotion()
         let rerender = key != coordinator.key || !samePassage
         let previousSelection = coordinator.renderedSelection
+        let clearanceChanged = view.contentInset.bottom != actionClearance
+        let preserveOffset = clearanceChanged && !rerender && !newArrival && historyRestore == nil && scrollTarget == nil
+            ? view.contentOffset : nil
         view.updateActionClearance(actionClearance)
         if rerender {
             let previousOffset = view.contentOffset
@@ -279,6 +282,12 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
         if previousSelection != selectedVerses || !samePassage {
             view.layoutManager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: view.textStorage.length))
+        }
+        if let preserveOffset {
+            // TextKit can still pin the old end to the new inset when it
+            // processes the marker edit after layout has returned.
+            view.restoreActionClearanceOffset(preserveOffset)
+            view.rememberViewportPosition()
         }
         let hasValidTarget = scrollTarget.flatMap { coordinator.verseRanges[$0] } != nil
         if (newArrival || historyRestore != nil || !coordinator.viewportReady), !hasValidTarget,
@@ -413,6 +422,13 @@ struct IOSChapterTextView: UIViewRepresentable {
             layoutIfNeeded()
         }
 
+        func restoreActionClearanceOffset(_ offset: CGPoint) {
+            let inset = adjustedContentInset
+            let bottom = max(-inset.top, contentSize.height + inset.bottom - bounds.height)
+            let y = min(max(offset.y, -inset.top), bottom)
+            setContentOffset(CGPoint(x: offset.x, y: y), animated: false)
+        }
+
         private var pendingViewportActions: [() -> Void] = []
 
         private var viewportSize = CGSize.zero
@@ -467,10 +483,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             if clearance != nil {
                 // UIKit adjusts the content offset during inset layout, including at the
                 // old scroll limit. Reapply the visible position against the new limits.
-                let inset = adjustedContentInset
-                let bottom = max(-inset.top, contentSize.height + inset.bottom - bounds.height)
-                let y = min(max(previousOffset.y, -inset.top), bottom)
-                setContentOffset(CGPoint(x: previousOffset.x, y: y), animated: false)
+                restoreActionClearanceOffset(previousOffset)
             }
             guard !bounds.isEmpty else { return }
             let previousSize = viewportSize
