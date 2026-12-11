@@ -1078,9 +1078,14 @@ struct ScriptureView: View {
         let shareBottomRow = sideBySideReaderControls && dockClearance > 0
         let bottomClearance = shareBottomRow ? max(actionSpace, dockClearance) : actionSpace + dockClearance
         let actionAlignment: Alignment = shareBottomRow ? .bottomLeading : .bottom
+        // Find owns the keyboard-adjacent surface while editing its query.
+        // Keep selection and native clearance intact so hiding its actions does
+        // not introduce another viewport/inset change.
+        let showFloatingActions = showActions && !chapterFindVisible
         #else
         let bottomClearance = actionSpace
         let actionAlignment: Alignment = .bottom
+        let showFloatingActions = showActions
         #endif
         VStack(spacing: 0) {
             Group {
@@ -1127,13 +1132,13 @@ struct ScriptureView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             #if os(iOS)
-            .overlay(alignment: .top) {
+            .overlay(alignment: .bottom) {
                 if chapterFindVisible {
                     GeometryReader { viewport in
                         chapterFindBar(availableWidth: viewport.size.width - 28)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             .padding(.horizontal, 14)
-                            .padding(.top, 8)
+                            .padding(.bottom, 8)
                     }
                 }
             }
@@ -1197,7 +1202,7 @@ struct ScriptureView: View {
         .onDisappear { chapterSwipe = nil }
         #endif
         .overlay(alignment: actionAlignment) {
-            if showActions {
+            if showFloatingActions {
                 DeferredVerseActionContent {
                     AnyView(selectionBar(st, editionNotice: editionNotice))
                 }
