@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December11 appa7baeb58: all3 owner builds/strict signaturesPASS; full522tests/126suites and9draft testsPASS. Private Notes recovery implemented with scoped real Mac/phone departure/relaunch/failure/retry and Mac conflict/copy checks. Wider recovery/Presenter/edition/accessibility acceptance remains open. Ready builds, clean ownedfixtures and restored input recorded in NOTES-DRAFT-RECOVERY-2026-12-11.md.
+
 December11 app8bb39f56: all3 owner builds/signatures PASS. iPhone verse-note direct/nested failed-save Back/retry and nested pan/edge blocking accepted; originals unchanged, fixtures recoverably cleaned, keyboard released. General lifecycle recovery and broader parity remain OPEN. See NOTES-SHEET-SAFETY-2026-12-11.md.
 
 **December10 — app727c7c44:** reachable iPhone toolbar NewTab; mapped KJV/LXX selections with exact untouched return and semantic reading alignment; stale edition callback guards; safe fresh-snapshot Notes folder recovery. All3ownerbuilds/signatures and scoped actual Mac/phone tests pass;27focused shared tests pass. Split selections show only the displayed chapter, wider mapping/phone-edition/VO/rapid-race tests remain open. [Exact evidence](EDITION-FLIP-2026-12-10.md).

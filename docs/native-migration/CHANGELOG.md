@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+a7baeb58 — Private local recovery checkpoints protect failed Notes drafts after tab/window departure. Notes offers review/copy/save; original save baselines prevent overwriting newer content. Mac File menu exposes recovery globally and review has visible footer actions. All3 builds,522tests and scoped Mac/iPhone recovery passed. Last-successful-checkpoint limits remain documented.
+
 8bb39f56 — iPhone verse-note sheet Back now retains dirty drafts when saving fails and explains the failure in the sheet. Retry returns to Scripture or Verse Notes appropriately. Native dismissal cannot bypass the save check. All3 builds/signatures and both scoped Simulator failure/retry paths passed.
 
 **December11 iPhone Find/navigation —0f6e41e0.** Find floats directly above the keyboard; reader dock and verse actions yield while it is open. Ordinary Go/search/verse/Strong's navigation stays in the current tab, including matching open destinations; a direct Go workspace-switch shortcut was removed. Search keeps full-height results/filters and now has a visible native Back button. Only explicit New Tab adds a tab. Compare picker results/dismissals are openingUUID/visit qualified. All3 builds/signatures and scoped Mac/iPhone acceptance passed; full Search sheet, delayed callback/accessibility matrix and physical crash confirmation remain open. [Evidence](IOS-SEARCH-2026-12-11.md).

@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+Notes recoverya7baeb58 IMPLEMENTED: local per-editor checkpoints, explicit review/copy/baseline-qualified Save, Mac Quit/iOS lifecycle flush and no finalization while unresolved. Scoped title-only failed-save/restart/retry Mac+phone and Mac conflict refusal/copy passed;9focused/full522testsPASS. Wider CC41 fault/accessibility/responsiveness matrix OPEN. No shared database/schema/sync change. See NOTES-DRAFT-RECOVERY-2026-12-11.md.
+
 Notes failure safety8bb39f56: iPhone verse-note sheet direct/nested Back, local error and native-dismissal protection accepted in Simulator; title-only draft survives refusal and retry persists. This does not prove general tab/scene/process termination draft recovery; CC40 remains OPEN. See NOTES-SHEET-SAFETY-2026-12-11.md.
 
 **December11 iPhone Find/navigation —0f6e41e0.** Find floats directly above the keyboard; reader dock and verse actions yield while it is open. Ordinary Go/search/verse/Strong's navigation stays in the current tab, including matching open destinations; a direct Go workspace-switch shortcut was removed. Search keeps full-height results/filters and now has a visible native Back button. Only explicit New Tab adds a tab. Compare picker results/dismissals are openingUUID/visit qualified. All3 builds/signatures and scoped Mac/iPhone acceptance passed; full Search sheet, delayed callback/accessibility matrix and physical crash confirmation remain open. [Evidence](IOS-SEARCH-2026-12-11.md).

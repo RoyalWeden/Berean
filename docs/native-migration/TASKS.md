@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December11 CC40 recovery implementation delivereda7baeb58; scoped Mac/phone acceptance and full522testsPASS. Continue CC41 full fault/competing-editor/reversion/rich-body/accessibility/responsiveness matrix from NOTES-DRAFT-RECOVERY-2026-12-11.md. Preserve remaining CC34/37/38/39 and PDF deferral.
+
 December11 CC39 controlled verse-note-sheet portion implemented/Simulator accepted at8bb39f56. Continue regular iPhone Notes failure/conflict/VO tests and CC40 durable teardown recovery design; no broad loss-protection claim. See NOTES-SHEET-SAFETY-2026-12-11.md.
 
 **December10 — app727c7c44:** reachable iPhone toolbar NewTab; mapped KJV/LXX selections with exact untouched return and semantic reading alignment; stale edition callback guards; safe fresh-snapshot Notes folder recovery. All3ownerbuilds/signatures and scoped actual Mac/phone tests pass;27focused shared tests pass. Split selections show only the displayed chapter, wider mapping/phone-edition/VO/rapid-race tests remain open. [Exact evidence](EDITION-FLIP-2026-12-10.md).

@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+Notes failed-draft teardown: a7baeb58 provides private checkpoint+Recover Unsaved Drafts review. Actualphone close/relaunch/retry and Mac Quit/relaunch/conflict/copy/save passed. Mac hidden sheet toolbar found live and corrected with visible footer. CC41 broad integration faults/VO/large-note responsiveness remain OPEN; checkpoint debounce termination window documented.
+
 Notes sheet departure:8bb39f56 controlled direct/nested iPhone Back and swipe dismissal safeguards implemented and Simulator accepted with title-only SQLite failure/retry. Arbitrary tab/system teardown recovery remains OPEN (CC40); broader CC39 regular Notes/conflict/accessibility acceptance remains. See NOTES-SHEET-SAFETY-2026-12-11.md.
 
 **December11 iPhone Find/navigation —0f6e41e0.** Find floats directly above the keyboard; reader dock and verse actions yield while it is open. Ordinary Go/search/verse/Strong's navigation stays in the current tab, including matching open destinations; a direct Go workspace-switch shortcut was removed. Search keeps full-height results/filters and now has a visible native Back button. Only explicit New Tab adds a tab. Compare picker results/dismissals are openingUUID/visit qualified. All3 builds/signatures and scoped Mac/iPhone acceptance passed; full Search sheet, delayed callback/accessibility matrix and physical crash confirmation remain open. [Evidence](IOS-SEARCH-2026-12-11.md).
