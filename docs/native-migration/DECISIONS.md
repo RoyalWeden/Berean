@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December11 Compare menu and picker checkpoint.** bf958cb7 separates selection-menu construction, removes identical iPhone adaptive candidates and reuses one share snapshot. afda83e2 gives Mac Compare the reader's shared interactive glass capsule while preserving the anchored browser, column drag modifier and explicit LXX label. All3 builds/signatures passed. Mac normal/narrower-panel visuals, picker and independent arrow interaction passed; iPhone Copy/menus/Clear/LXX selection/cold relaunch passed on bf958 (afda is Mac-only). Four-pane/drag/accessibility matrix and affected physical-phone crash acceptance stay open. [Evidence](CRASH-2026-12-11.md#compare-follow-up-verification-and-glass-request).
+
 ## December 11 — defer the verse action bar
 
 Build the selection bar and adaptive contents in separate view bodies. A wrapper whose initializer eagerly receives the completed view would still build it under the chapter stack. Keep native menu item builders intact to preserve their platform rendering and accessibility. Judge a physical iPhone stack failure on a signed build launched on the affected device. [Crash evidence](CRASH-2026-12-11.md).

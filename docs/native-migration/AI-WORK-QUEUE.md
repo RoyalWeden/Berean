@@ -2,7 +2,7 @@
 
 **December 11 priority.** The signed `e66eda69` owner build and D50 selection, Copy, relaunch and Back smoke passed. Physical launch on the affected iPhone still needs owner acceptance. [Crash evidence and owner command](CRASH-2026-12-11.md).
 
-**Mac picker and Strong’s visuals — Claude-ready.** On the current owner source, compare the per-column Mac passage control and anchored popover with the normal reader. Check keyboard access, a long book title, the LXX badge, chapter arrows and header dragging in an isolated fixture. Verify the Strong’s Study Panel heading and inline number links at default size and after zoom, with link activation. The iPhone Compare picker passed diagnostic interaction. These Mac visual checks were interrupted by crash triage and await testing.
+**Mac picker and Strong’s visuals — partially verified December 11.** Codex checked e66 normal-width Compare anchored normal passage picker, selected-verse Strong's links, H8467 entry heading/definition/occurrence wrapping and Back to Selected Verses. This exposed a missing visible LXX qualifier in native ControlGroup; bf958cb7 composes it into one label. Codex verified afda83e2 all3 builds/signatures and normal-width/narrower-panel capsule, LXX label, picker and chapter-arrow interactions. Claude-ready remaining packet: long titles, narrow width, keyboard, zoom/VoiceOver, chapter arrows and header dragging. Preserve owned fixtures only; no physical device installs.
 
 ## December 10 active acceptance
 
