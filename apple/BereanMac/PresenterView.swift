@@ -718,6 +718,11 @@ private struct PresenterScriptureViewport<Content: View>: View {
     @State private var motion = PresenterScrollMotion()
     @State private var localOwnership = false
     @State private var observedComparisonFollow: PresenterScriptureFollow?
+    @State private var lastNonNilFollow: PresenterScriptureFollow?
+    @State private var lastCoverageContext: PresenterCoverageContext?
+    @State private var pendingReorderContext: PresenterCoverageContext?
+    @State private var pendingReorderFollow: PresenterScriptureFollow?
+    @State private var awaitingResumeFollow = false
     @State private var localReflow: LocalReflow?
     @State private var localScrollPhase = false
     @State private var deferredFollow = PresenterDeferredFollow<PresenterScriptureFollow>()
@@ -778,7 +783,14 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .scrollPosition($position)
         .onChange(of: follow, initial: true) { old, next in
             deferredFollow.intent = nil
-            let reordered = !isPaused && isReorderRefresh(next, previous: observedComparisonFollow)
+            let changedOrder = lastCoverageContext.map { isReorderContext(coverageContext, previous: $0) } ?? false
+            let pendingOrder = pendingReorderContext == coverageContext && pendingReorderFollow == next
+            pendingReorderContext = nil
+            pendingReorderFollow = nil
+            let sameIntent = next?.tracksMotion == true || next?.position == lastNonNilFollow?.position
+            let reordered = !isPaused && !awaitingResumeFollow && next != nil && sameIntent && (changedOrder || pendingOrder)
+            if changedOrder { lastCoverageContext = coverageContext }
+            if let next { lastNonNilFollow = next; awaitingResumeFollow = false }
             let keepsLocalPosition = reordered || (localOwnership && !isPaused
                 && isScopeRefresh(atSamePosition: next, previous: observedComparisonFollow))
             if let next { observedComparisonFollow = next.comparisonScope == nil ? nil : next }
@@ -851,11 +863,24 @@ private struct PresenterScriptureViewport<Content: View>: View {
         }
         .onAppear { updateSourceScrollRoute() }
         .onChange(of: isPaused) { _, paused in
-            if paused { observedComparisonFollow = nil }
+            if paused {
+                observedComparisonFollow = nil
+                awaitingResumeFollow = true
+                pendingReorderContext = nil
+                pendingReorderFollow = nil
+            }
             updateSourceScrollRoute()
             restartCoverage()
         }
-        .onChange(of: coverageContext) { _, _ in restartCoverage() }
+        .onChange(of: coverageContext, initial: true) { old, next in
+            if !isPaused && !awaitingResumeFollow && isReorderContext(next, previous: old) {
+                claimLocalViewport()
+                pendingReorderContext = next
+                pendingReorderFollow = follow
+            }
+            lastCoverageContext = next
+            restartCoverage()
+        }
         .onChange(of: isVisible) { _, visible in
             updateSourceScrollRoute()
             reportingTask?.cancel()
@@ -983,17 +1008,17 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func isReorderRefresh(_ next: PresenterScriptureFollow?, previous: PresenterScriptureFollow?) -> Bool {
-        guard let next, let previous, next.tracksMotion, previous.tracksMotion,
-              let new = next.comparisonScope, let old = previous.comparisonScope,
-              new.workspaceID == old.workspaceID, new.tabID == old.tabID, new.owner == old.owner,
-              new.columnIdentity == old.columnIdentity, new.columnDestination == old.columnDestination,
-              new.edition == old.edition,
-              new.configuration.syncScrolling == old.configuration.syncScrolling,
-              new.configuration.columnOrder != old.configuration.columnOrder else { return false }
+    private func isReorderContext(_ next: PresenterCoverageContext, previous: PresenterCoverageContext) -> Bool {
+        guard case .comparison(let newVisit, let newColumn, _) = next,
+              case .comparison(let oldVisit, let oldColumn, _) = previous,
+              newVisit.workspaceID == oldVisit.workspaceID, newVisit.tabID == oldVisit.tabID,
+              newVisit.owner == oldVisit.owner, newColumn.id == oldColumn.id,
+              newColumn.destination == oldColumn.destination, newColumn.edition == oldColumn.edition,
+              newVisit.configuration.syncScrolling == oldVisit.configuration.syncScrolling,
+              newVisit.configuration.columnOrder != oldVisit.configuration.columnOrder else { return false }
         // The parent retains this viewport only for identical unordered chapter
         // content. Retarget/add/remove replaces it instead of taking this path.
-        return Set(new.configuration.columnOrder) == Set(old.configuration.columnOrder)
+        return Set(newVisit.configuration.columnOrder) == Set(oldVisit.configuration.columnOrder)
     }
 
     private func isScopeRefresh(atSamePosition next: PresenterScriptureFollow?, previous: PresenterScriptureFollow?) -> Bool {
