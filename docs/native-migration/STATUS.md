@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+FinalDecember11 source7a9f32cf: all3 owner builds/signatures and independent fresh IntelSimulator x86_64 buildPASS, resolving prior5f8 hosted compiler timeout locally. Runtime recovery evidence remainsphone5b/Maca7; latest hosted result pending. Full522/126 tests remain valid for unchanged core.
+
 December11 appa7baeb58: all3 owner builds/strict signaturesPASS; full522tests/126suites and9draft testsPASS. Private Notes recovery implemented with scoped real Mac/phone departure/relaunch/failure/retry and Mac conflict/copy checks. Wider recovery/Presenter/edition/accessibility acceptance remains open. Ready builds, clean ownedfixtures and restored input recorded in NOTES-DRAFT-RECOVERY-2026-12-11.md.
 
 December11 app8bb39f56: all3 owner builds/signatures PASS. iPhone verse-note direct/nested failed-save Back/retry and nested pan/edge blocking accepted; originals unchanged, fixtures recoverably cleaned, keyboard released. General lifecycle recovery and broader parity remain OPEN. See NOTES-SHEET-SAFETY-2026-12-11.md.

@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+7a9f32cf — Split Notes toolbar/save-alert builders so the Intel iOS Simulator compiler can type-check the view. Freshx86_64 build and all3 owner builds/signatures passed. No action/data behavior change; exact hosted status remains separate.
+
 a7baeb58 — Private local recovery checkpoints protect failed Notes drafts after tab/window departure. Notes offers review/copy/save; original save baselines prevent overwriting newer content. Mac File menu exposes recovery globally and review has visible footer actions. All3 builds,522tests and scoped Mac/iPhone recovery passed. Last-successful-checkpoint limits remain documented.
 
 8bb39f56 — iPhone verse-note sheet Back now retains dirty drafts when saving fails and explains the failure in the sheet. Retry returns to Scripture or Verse Notes appropriately. Native dismissal cannot bypass the save check. All3 builds/signatures and both scoped Simulator failure/retry paths passed.
