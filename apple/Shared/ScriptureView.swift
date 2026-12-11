@@ -712,6 +712,7 @@ struct ScriptureView: View {
     var findRequest: Int = 0
     var editionFlipRequest: Int = 0
     var dockClearance: CGFloat = 0
+    var onFindVisibilityChanged: ((Bool) -> Void)? = nil
     var sideBySideReaderControls = false
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var chapterSwipe: NavigationSwipeProgress?
@@ -1199,7 +1200,13 @@ struct ScriptureView: View {
                     leading: (swipe.direction < 0) == (layoutDirection == .leftToRight))
             }
         }
-        .onDisappear { chapterSwipe = nil }
+        .onChange(of: chapterFindVisible, initial: true) { _, visible in
+            onFindVisibilityChanged?(visible)
+        }
+        .onDisappear {
+            chapterSwipe = nil
+            onFindVisibilityChanged?(false)
+        }
         #endif
         .overlay(alignment: actionAlignment) {
             if showFloatingActions {

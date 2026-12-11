@@ -166,6 +166,7 @@ struct IOSRootView: View {
     @State private var showScriptureDisplay = false
     @State private var chapterTagTarget: ChapterTagTarget?
     @State private var findRequest = 0
+    @State private var chapterFindTabID: String?
     @State private var editionFlipRequest = 0
     @State private var pendingNewTab = false
     @State private var alternateEdition: ChapterEdition?
@@ -222,7 +223,7 @@ struct IOSRootView: View {
                     if readerEdition == nil && browserDockDestination == nil && !keyboardUp { bottomControls }
                 }
                 .overlay(alignment: .bottom) {
-                    if readerEdition != nil && !keyboardUp { bottomControls }
+                    if readerEdition != nil && !keyboardUp && chapterFindTabID != app.activeTab?.id { bottomControls }
                 }
                 // The dock steps aside while typing (the note editor's format bar docks above the keyboard).
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
@@ -485,6 +486,13 @@ struct IOSRootView: View {
                 let st = BibleState(tab.state)
                 ScriptureView(tabId: tab.id, findRequest: findRequest, editionFlipRequest: editionFlipRequest,
                               dockClearance: readerDockClearance,
+                              onFindVisibilityChanged: { visible in
+                                  if visible, app.activeTab?.id == tab.id {
+                                      chapterFindTabID = tab.id
+                                  } else if chapterFindTabID == tab.id {
+                                      chapterFindTabID = nil
+                                  }
+                              },
                               sideBySideReaderControls: sideBySideReaderControls)
                     .id(tab.id)
                     .inspector(isPresented: Binding(get: { st.rightPanelOpen }, set: { isPresented in
