@@ -778,10 +778,14 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .scrollPosition($position)
         .onChange(of: follow, initial: true) { old, next in
             deferredFollow.intent = nil
-            let keepsLocalPosition = localOwnership && !isPaused
-                && isScopeRefresh(atSamePosition: next, previous: observedComparisonFollow)
+            let reordered = !isPaused && isReorderRefresh(next, previous: observedComparisonFollow)
+            let keepsLocalPosition = reordered || (localOwnership && !isPaused
+                && isScopeRefresh(atSamePosition: next, previous: observedComparisonFollow))
             if let next { observedComparisonFollow = next.comparisonScope == nil ? nil : next }
             if keepsLocalPosition {
+                // A source reorder is not a request to move the audience. This
+                // also covers mouse-wheel/AX scrolling without a live-scroll phase.
+                if reordered { claimLocalViewport() }
                 motion.cancel()
                 lastCommand = nil
                 return
@@ -977,6 +981,19 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isAtChapterOpening)
         .padding(.horizontal, chapterLabel == nil ? 100 : 12).padding(.top, 4)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private func isReorderRefresh(_ next: PresenterScriptureFollow?, previous: PresenterScriptureFollow?) -> Bool {
+        guard let next, let previous, next.tracksMotion, previous.tracksMotion,
+              let new = next.comparisonScope, let old = previous.comparisonScope,
+              new.workspaceID == old.workspaceID, new.tabID == old.tabID, new.owner == old.owner,
+              new.columnIdentity == old.columnIdentity, new.columnDestination == old.columnDestination,
+              new.edition == old.edition,
+              new.configuration.syncScrolling == old.configuration.syncScrolling,
+              new.configuration.columnOrder != old.configuration.columnOrder else { return false }
+        // The parent retains this viewport only for identical unordered chapter
+        // content. Retarget/add/remove replaces it instead of taking this path.
+        return Set(new.configuration.columnOrder) == Set(old.configuration.columnOrder)
     }
 
     private func isScopeRefresh(atSamePosition next: PresenterScriptureFollow?, previous: PresenterScriptureFollow?) -> Bool {
