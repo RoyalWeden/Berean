@@ -1405,6 +1405,11 @@ struct SessionsPage: View {
         self.closeTabs = closeTabs
     }
 
+    private func beginRenaming(_ workspace: WorkspaceItem) {
+        name = workspace.displayName
+        renaming = workspace
+    }
+
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = app.workspaceItems.filter { $0.matches(search) }
@@ -1459,7 +1464,7 @@ struct SessionsPage: View {
                             if !w.isSaved {
                                 Button("Browse Tabs", systemImage: "rectangle.on.rectangle") { browsingWorkspace = w }
                             }
-                            Button("Rename…", systemImage: "pencil") { name = w.name; renaming = w }
+                            Button("Rename…", systemImage: "pencil") { beginRenaming(w) }
                             Button("Duplicate", systemImage: "plus.square.on.square") { app.duplicate(w) }
                             if app.isCurrent(w) {
                                 Button("Save Snapshot…", systemImage: "square.and.arrow.down.on.square") { name = w.name; saving = true }
@@ -1499,7 +1504,14 @@ struct SessionsPage: View {
             WorkspaceTabsPage(workspace: workspace, onOpen: closeTabs)
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if let current = app.currentWorkspace {
+                    Button { beginRenaming(current) } label: {
+                        Label("Rename Current Workspace", systemImage: "pencil")
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityHint("Rename the workspace you are using.")
+                }
                 Button("New Workspace", systemImage: "plus") {
                     app.newWorkspace()
                     closeTabs()
@@ -1510,6 +1522,7 @@ struct SessionsPage: View {
         .alert("Rename Workspace", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $name)
             Button("Rename") { if let r = renaming { app.rename(r, to: name) }; renaming = nil }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) { renaming = nil }
         }
         .alert("Save a Snapshot", isPresented: $saving) {

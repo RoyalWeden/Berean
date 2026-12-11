@@ -152,8 +152,8 @@ struct WorkspaceItem: Identifiable, Hashable {
 }
 
 extension WorkspaceItem {
-    init(session: Session) {
-        let tabs = session.workspacePreviewTabs
+    init(session: Session, preferredSpace: SpaceId? = nil) {
+        let tabs = session.previewTabs(preferredSpace: preferredSpace)
         self.init(kind: .live(session.id), name: session.name, tabCount: tabs.count,
                   icon: session.icon, tabTitles: tabs.map(\.workspacePreviewLabel))
     }
@@ -162,13 +162,14 @@ extension WorkspaceItem {
 extension AppModel {
     /// Live workspaces in session order, then saved ones that are not open.
     var workspaceItems: [WorkspaceItem] {
-        let live = sessions.map(WorkspaceItem.init(session:))
+        let live = sessions.map { WorkspaceItem(session: $0, preferredSpace: workspaceReadingSpace($0.id)) }
         let saved = savedWorkspaces.filter { !isWorkspaceOpen($0.id) }.map { workspace in
             let snapshot = WorkspaceSnapshot.parse(workspace.stateJSON)
             let tabs = WorkspaceSnapshot.spaces.flatMap { snapshot.tabs(in: $0) }
             let decoded = tabs.compactMap(Tab.init(jsObject:))
-            let activeIDs = Set(snapshot.activeTabId.values.compactMap { $0 })
-            let ordered = decoded.filter { activeIDs.contains($0.id) } + decoded.filter { !activeIDs.contains($0.id) }
+            let preview = Session(id: "", name: workspace.name,
+                                  tabs: Dictionary(grouping: decoded, by: \.spaceId), activeTabId: snapshot.activeTabId)
+            let ordered = preview.previewTabs(preferredSpace: snapshot.preferredSpace)
             let titles = ordered.map(\.workspacePreviewLabel)
             return WorkspaceItem(kind: .saved(workspace.id), name: workspace.name,
                                  tabCount: tabs.count, icon: nil, tabTitles: titles)
@@ -177,7 +178,9 @@ extension AppModel {
     }
 
     var liveWorkspaceItems: [WorkspaceItem] {
-        WorkspaceItem.distinguishingMatchingNames(sessions.map(WorkspaceItem.init(session:)))
+        WorkspaceItem.distinguishingMatchingNames(sessions.map {
+            WorkspaceItem(session: $0, preferredSpace: workspaceReadingSpace($0.id))
+        })
     }
 
     var tabMoveDestinations: [WorkspaceItem] {
@@ -269,7 +272,9 @@ extension AppModel {
     func canDelete(_ item: WorkspaceItem) -> Bool { item.isSaved || sessions.count > 1 }
 
     var currentWorkspace: WorkspaceItem? {
-        sessions.first(where: { $0.id == currentSessionId }).map(WorkspaceItem.init(session:))
+        sessions.first(where: { $0.id == currentSessionId }).map {
+            WorkspaceItem(session: $0, preferredSpace: workspaceReadingSpace($0.id))
+        }
     }
 }
 
@@ -317,4 +322,6 @@ extension Session {
         let tabs = allTabs
         return tabs.filter { activeIDs.contains($0.id) } + tabs.filter { !activeIDs.contains($0.id) }
     }
+
+
 }

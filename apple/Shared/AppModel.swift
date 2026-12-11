@@ -2254,6 +2254,11 @@ final class AppModel {
             generation: navigationGestureGeneration)
     }
 
+    /// Duplicate review cannot safely discard a tab's unique return trail.
+    func tabHasNavigationHistory(_ id: String) -> Bool {
+        navigationHistory.canGoBack(in: id) || navigationHistory.canGoForward(in: id)
+    }
+
     var canGoBack: Bool { activeTab.map { navigationHistory.canGoBack(in: $0.id) } ?? false }
     var canGoForward: Bool { activeTab.map { navigationHistory.canGoForward(in: $0.id) } ?? false }
 

@@ -332,6 +332,7 @@ extension AppModel {
     private func sameCleanupBookmark(_ first: Tab, _ second: Tab) -> Bool {
         let a = first.id
         let b = second.id
+        guard !tabHasNavigationHistory(a), !tabHasNavigationHistory(b) else { return false }
         switch first.tabType {
         case .bible:
             let reader = BibleState(first.state)

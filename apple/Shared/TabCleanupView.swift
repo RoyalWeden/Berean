@@ -187,7 +187,7 @@ struct TabCleanupView: View {
                         Text("\(protectedCount) recently used tab\(protectedCount == 1 ? "" : "s") kept open.")
                     }
                     if duplicatesOnly {
-                        Text("Exact duplicates share the same tab settings and saved browsing position.")
+                        Text("Exact duplicates share the same tab settings and saved browsing position. Tabs with Back or Forward history are kept.")
                     }
                     Text("Pinned and active tabs stay open. You can restore archived tabs together.")
                 }
