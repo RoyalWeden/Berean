@@ -2681,14 +2681,15 @@ struct CompareView: View {
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
                 .contentShape(.rect)
             #else
-            // Navigation ControlGroup extracts a single text label. Keeping the
-            // edition in that label prevents its secondary HStack child vanishing.
             let title = Text(chapter).fontWeight(.semibold)
             let qualifier = Text(edition.isEmpty ? "" : "  LXX")
                 .font(.caption.weight(.medium)).foregroundColor(.secondary)
             Text("\(title)\(qualifier)")
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .padding(.horizontal, 5)
+                .frame(minHeight: 32)
+                .contentShape(.rect)
             #endif
         }
         #if os(macOS)
@@ -2725,12 +2726,14 @@ struct CompareView: View {
     }
     #else
     private func macColumnPassageControls(_ column: CompareColumn) -> some View {
-        ControlGroup {
+        HStack(spacing: 2) {
             columnChapterButton(column, delta: -1)
             columnPassageButton(column)
             columnChapterButton(column, delta: 1)
         }
-        .controlGroupStyle(.navigation)
+        .buttonStyle(.interactivePlain)
+        .padding(.horizontal, 4)
+        .glassEffectCompat(interactive: true)
         .popover(isPresented: Binding(get: {
             columnPopover.map { samePickerColumn($0, column) } == true
         }, set: { shown in
@@ -2751,6 +2754,11 @@ struct CompareView: View {
                 .labelStyle(.iconOnly)
                 .font(.body.weight(.semibold))
                 .frame(width: 44, height: 44)
+                .contentShape(.rect)
+                #else
+                .labelStyle(.iconOnly)
+                .font(.callout.weight(.semibold))
+                .frame(width: 28, height: 32)
                 .contentShape(.rect)
                 #endif
         }
