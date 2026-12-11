@@ -2011,7 +2011,12 @@ struct ScriptureView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if !verseSheetIsEditingNote {
-                        ToolbarItem(placement: .cancellationAction) { Button("Done") { tappedVerse = nil } }
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") {
+                                guard !verseSheetIsEditingNote else { return }
+                                tappedVerse = nil
+                            }
+                        }
                     }
                 }
                 .navigationDestination(for: VerseSheetPage.self) { page in
@@ -2029,7 +2034,7 @@ struct ScriptureView: View {
                     case .noteEditor(let id):
                         NoteDetailView(noteId: id, performDestination: finishVerseSheet,
                                        returnFromSheet: {
-                            // An old editor must not dismiss a subsequently opened page.
+                            // Only the currently displayed note owns this return route.
                             guard verseSheetPath.last == .noteEditor(id) else { return }
                             if directVerseNoteID == id { tappedVerse = nil }
                             else { verseSheetPath.removeLast() }
