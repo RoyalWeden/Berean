@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+f8ce8afa — Compare Presenter retains per-pane reading positions through reorder, including duplicate editions/selection focus; Pause outlines update without scrolling. Actual4pane continuity/hold/Resume/HideShow/sourceclose passed.4a2125cf adds strict signature checks and one normal rebuild for stale generated products to Mac/Simulator build commands; existing phoneinstall guard retained.
+
 7a9f32cf — Split Notes toolbar/save-alert builders so the Intel iOS Simulator compiler can type-check the view. Freshx86_64 build and all3 owner builds/signatures passed. No action/data behavior change; exact hosted status remains separate.
 
 a7baeb58 — Private local recovery checkpoints protect failed Notes drafts after tab/window departure. Notes offers review/copy/save; original save baselines prevent overwriting newer content. Mac File menu exposes recovery globally and review has visible footer actions. All3 builds,522tests and scoped Mac/iPhone recovery passed. Last-successful-checkpoint limits remain documented.

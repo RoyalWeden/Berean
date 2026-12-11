@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+Presenter continuityf8ce8afa IMPLEMENTED/SCOPEDVERIFIED: actual4paneReverseOrder preserves localverse6 innewslot, Pause4outlinesorange→Resumegrey, sourcehold/Resume andHideShow/source-tabclose. StableIDorderlease rejects oldduplicate-layout samples. WiderCC42drag/accessibility/reflow/externaldisplaymatrix OPEN. See PRESENTER-CONTINUITY-2026-12-11.md.
+
 Notes recoverya7baeb58 IMPLEMENTED: local per-editor checkpoints, explicit review/copy/baseline-qualified Save, Mac Quit/iOS lifecycle flush and no finalization while unresolved. Scoped title-only failed-save/restart/retry Mac+phone and Mac conflict refusal/copy passed;9focused/full522testsPASS. Wider CC41 fault/accessibility/responsiveness matrix OPEN. No shared database/schema/sync change. See NOTES-DRAFT-RECOVERY-2026-12-11.md.
 
 Notes failure safety8bb39f56: iPhone verse-note sheet direct/nested Back, local error and native-dismissal protection accepted in Simulator; title-only draft survives refusal and retry persists. This does not prove general tab/scene/process termination draft recovery; CC40 remains OPEN. See NOTES-SHEET-SAFETY-2026-12-11.md.

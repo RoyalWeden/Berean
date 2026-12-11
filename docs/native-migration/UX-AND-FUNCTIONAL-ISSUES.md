@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+Compare Presenter order resets and stationaryPause outline status: f8ce8afa boundedfixes accepted in4paneReverseOrder/localposition, Pause/Resume/Hidesourcechange tests.4a initiallykeptgridbutlostlocaloffset; retainedasfailed evidence. Native drag/duplicate-only/pausedreorder andfullCC42matrixstillOPEN. Buildsealchecks nowcatchandrepairincrementalAppIntentsmetadataissues withoutchanging signing.
+
 Notes failed-draft teardown: a7baeb58 provides private checkpoint+Recover Unsaved Drafts review. Actualphone close/relaunch/retry and Mac Quit/relaunch/conflict/copy/save passed. Mac hidden sheet toolbar found live and corrected with visible footer. CC41 broad integration faults/VO/large-note responsiveness remain OPEN; checkpoint debounce termination window documented.
 
 Notes sheet departure:8bb39f56 controlled direct/nested iPhone Back and swipe dismissal safeguards implemented and Simulator accepted with title-only SQLite failure/retry. Arbitrary tab/system teardown recovery remains OPEN (CC40); broader CC39 regular Notes/conflict/accessibility acceptance remains. See NOTES-SHEET-SAFETY-2026-12-11.md.
