@@ -850,12 +850,15 @@ struct NoteDetailView: View {
             ToolbarItemGroup {
                 if let performDestination {
                     Button("Open in Notes", systemImage: "arrow.up.right.square") {
-                        saveNow()
+                        guard saveDraftBeforeNavigation() else { return }
                         performDestination { app.openNote(noteId) }
                     }
                 } else {
-                    Button { saveNow(); app.returnToNotesList() } label: { Label(app.notesListReturnTitle, systemImage: "chevron.backward") }
-                        .help("Back to \(app.notesListReturnTitle)")
+                    Button {
+                        guard saveDraftBeforeNavigation() else { return }
+                        app.returnToNotesList()
+                    } label: { Label(app.notesListReturnTitle, systemImage: "chevron.backward") }
+                    .help("Back to \(app.notesListReturnTitle)")
                 }
             }
             #if os(macOS)
@@ -1712,7 +1715,7 @@ struct NoteDetailView: View {
 
     /// Wikilinks open the note with that title; verse references and web links open where they belong.
     private func followAttachment(_ passage: ResolvedPassage) {
-        saveNow()
+        guard saveDraftBeforeNavigation() else { return }
         let id = noteId, name = title
         routeFromEditor { app.visitScripture(passage, fromNote: id, title: name) }
     }
@@ -1723,7 +1726,7 @@ struct NoteDetailView: View {
 
     func openLink(_ url: URL) {
         if url.scheme == "berean-note" {
-            saveNow()
+            guard saveDraftBeforeNavigation() else { return }
             let title = String(url.absoluteString.dropFirst("berean-note:".count)).removingPercentEncoding ?? ""
             if let passage = app.resolvePassage(title, preferring: note?.textId) {
                 let id = noteId, name = self.title
@@ -1737,13 +1740,13 @@ struct NoteDetailView: View {
         }
         // Timestamp / video links open in Berean's YouTube tab at that moment (original M03).
         if let video = YouTubeLink.parse(url.absoluteString) {
-            saveNow()
+            guard saveDraftBeforeNavigation() else { return }
             routeFromEditor { app.openYouTubeVideo(video.videoId, startMs: video.startMs) }
             return
         }
         let route = DeepLink.parse(url.absoluteString, hermas: app.hermasEdition)
         if route != nil || AppModel.isBereanLink(url) {
-            saveNow()
+            guard saveDraftBeforeNavigation() else { return }
             routeFromEditor { app.openBereanLink(route) }
             return
         }
@@ -1839,6 +1842,16 @@ struct NoteDetailView: View {
     func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task { try? await Task.sleep(for: .milliseconds(600)); if !Task.isCancelled { saveNow() } }
+    }
+
+    private func saveDraftBeforeNavigation() -> Bool {
+        guard let note, note.id == noteId, loadedId == noteId, mountedNoteId == noteId,
+              title != note.title || content != note.content else { return true }
+        guard app.notes != nil, note.deletedAt == nil else {
+            app.userMessage = "Could not save the note because it is no longer available."
+            return false
+        }
+        return saveNow() != nil
     }
 
     @discardableResult
