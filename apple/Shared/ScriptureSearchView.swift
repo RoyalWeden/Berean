@@ -429,6 +429,9 @@ struct ScriptureSearchView: View {
             Divider()
             searchContent.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        #if os(macOS)
+        .navigationTitle(query.isEmpty ? "Search" : "Search: \(query)")
+        #endif
         #if os(iOS)
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
@@ -506,7 +509,6 @@ struct ScriptureSearchView: View {
         #if os(iOS)
         44
         #else
-        .navigationTitle(query.isEmpty ? "Search" : "Search: \(query)")
         32
         #endif
     }
