@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+CC39 sheet departure delivered8bb39f56: direct/nested guarded Back, local errors and dismissal protection, final Simulator title-only failure/retry accepted. Regular Notes iPhone/conflict/VO coverage remains. **CC40 ready, not externally dispatched:** durable failed-draft recovery for tab/scene/termination; read the explicit proposed design/tests in NOTES-SHEET-SAFETY-2026-12-11.md before edits. No recovery store implemented. Coordinate shared Notes/AppModel ownership.
+
 **December11 iPhone search/CC38 update —0f6e41e0.** Codex delivered opening-specific Compare callback/dismissal guards, native iPhone Search Back, keyboard-adjacent Find with no dock overlap, and removed the Go cross-workspace bypass. All3 builds/signatures and scoped Mac/iPhone live interactions passed. CC38 implementation packet below is historical; continue delayed callback/race/accessibility validation, preserving legitimate iPhone previews. CC39 remains ready and undispatched. Keep full advanced search in the current tab with visible Back for now; full modal Search is not implemented. [Evidence](IOS-SEARCH-2026-12-11.md).
 
 ## December11 reliability follow-through
