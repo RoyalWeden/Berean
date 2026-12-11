@@ -502,18 +502,39 @@ final class AppModel {
     /// The main reader's selected verses, published only while the presenter is open.
     var presenterSelection: PresenterSelection?
     #if os(macOS)
-    struct ComparePresentation: Equatable {
+    struct ComparePresentationVisit: Hashable {
+        let workspaceID: String
         let owner: UUID
         let tabID: String
+        let generation: UInt64
         let configuration: ComparePresentationConfiguration
+    }
+    struct ComparePresentationColumn: Hashable, Identifiable {
+        let id: UUID
         let columnID: Int
-        let columnDestination: String
+        let destination: String
         let edition: ChapterEdition
-        let verses: Set<Int>
-        let focus: Int?
-        var hasExplicitFocus = false
+        let label: String
+    }
+    struct ComparePresentation: Equatable {
+        struct Pane: Equatable {
+            let column: ComparePresentationColumn
+            let verses: Set<Int>
+            let explicitFocus: Int?
+        }
+
+        let visit: ComparePresentationVisit
+        let panes: [Pane]
+    }
+    struct ComparePresenterCoverage: Equatable {
+        let visit: ComparePresentationVisit
+        let column: ComparePresentationColumn
+        let range: PresenterVisibleRange
+        let paused: Bool
+        let reporter: UUID
     }
     var comparePresentation: ComparePresentation?
+    var comparePresenterCoverage: [UUID: ComparePresenterCoverage] = [:]
     let comparePresenterMotion = ComparePresenterMotion()
     #endif
     var eSwordImportShown = false

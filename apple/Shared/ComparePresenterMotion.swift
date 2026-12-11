@@ -17,7 +17,7 @@ enum ComparePresenterBracket {
     }
 
     static func position(at line: CGFloat, viewportHeight: CGFloat, orderedVerses: [Int],
-                         frames: [Int: Frame], atOpening: Bool, atEnd: Bool) -> Position? {
+                         frames: [Int: Frame], atOpening: Bool, atEnd: Bool, stackedSection: Bool = false) -> Position? {
         guard line.isFinite, line >= 0, viewportHeight.isFinite, viewportHeight > line,
               let first = orderedVerses.first, let last = orderedVerses.last else { return nil }
         let installed = Set(orderedVerses)
@@ -33,10 +33,12 @@ enum ComparePresenterBracket {
             if frame.start <= line { containingIndex = index }
         }
 
-        if atOpening, let frame = frames[first], frame.start < viewportHeight, frame.end > 0 {
+        if let frame = frames[first], frame.start < viewportHeight, frame.end > 0,
+           atOpening || (stackedSection && line <= frame.start) {
             return .opening
         }
-        if atEnd, let frame = frames[last], frame.start < viewportHeight, frame.end > 0 {
+        if let frame = frames[last], frame.start < viewportHeight, frame.end > 0,
+           atEnd || (stackedSection && line >= frame.end) {
             return .end
         }
         guard let index = containingIndex, let current = frames[orderedVerses[index]] else { return nil }
@@ -80,19 +82,38 @@ final class ComparePresenterMotion {
         let position: ComparePresenterBracket.Position
     }
 
-    private(set) var scope: ComparePresenterMotionScope?
-    private(set) var sample: Sample?
+    private(set) var scopes: [UUID: ComparePresenterMotionScope] = [:]
+    private(set) var samples: [UUID: Sample] = [:]
+    private var owner: UUID?
 
-    func activate(_ next: ComparePresenterMotionScope?, owner: UUID) {
-        guard (next?.owner ?? scope?.owner) == owner, next != scope else { return }
-        scope = next
-        sample = nil
+    func activate(_ next: [ComparePresenterMotionScope], owner: UUID) {
+        if next.isEmpty {
+            guard self.owner == owner else { return }
+            self.owner = nil
+        } else {
+            guard next.allSatisfy({ $0.owner == owner }),
+                  Set(next.map(\.columnIdentity)).count == next.count else { return }
+            self.owner = owner
+        }
+        let scopes = Dictionary(uniqueKeysWithValues: next.map { ($0.columnIdentity, $0) })
+        guard scopes != self.scopes else { return }
+        self.scopes = scopes
+        samples = samples.filter { scopes[$0.key] == $0.value.scope }
     }
 
     func publish(_ position: ComparePresenterBracket.Position, in scope: ComparePresenterMotionScope) {
-        guard self.scope == scope else { return }
+        let id = scope.columnIdentity
+        guard scopes[id] == scope else { return }
         let next = Sample(scope: scope, position: position)
-        if sample != next { sample = next }
+        if samples[id] != next { samples[id] = next }
+    }
+
+    func publish(_ batch: [Sample]) {
+        var next = samples
+        for sample in batch where scopes[sample.scope.columnIdentity] == sample.scope {
+            next[sample.scope.columnIdentity] = sample
+        }
+        if next != samples { samples = next }
     }
 }
 #endif

@@ -68,6 +68,12 @@ precondition(sample(at: 130, measured: [
     15: .init(start: -25, end: -5),
 ], end: true, height: 140) == nil, "An offscreen terminal cell cannot move the audience to the end")
 
+precondition(Bracket.position(at: 5, viewportHeight: 150, orderedVerses: installed, frames: frames,
+                              atOpening: false, atEnd: false, stackedSection: true) == .opening)
+precondition(Bracket.position(at: 130, viewportHeight: 150, orderedVerses: installed, frames: frames,
+                              atOpening: false, atEnd: false, stackedSection: true) == .end,
+             "A stacked pane can reach its end before the shared viewport reaches its own scroll edge")
+
 let owner = UUID()
 let column = UUID()
 let otherColumn = UUID()
@@ -85,31 +91,51 @@ func scope(workspace: String = "workspace", tab: String = "tab", owner: UUID = o
 
 let motion = ComparePresenterMotion()
 let active = scope()
+let sibling = scope(column: otherColumn)
 let live = Bracket.Position.verse(8, fraction: 0.5)
-motion.activate(active, owner: owner)
-motion.publish(live, in: active)
-precondition(motion.sample?.position == live)
+motion.activate([active, sibling], owner: owner)
+motion.publish([.init(scope: active, position: live), .init(scope: sibling, position: .opening)])
+precondition(motion.samples[column]?.position == live)
+precondition(motion.samples[otherColumn]?.position == .opening,
+             "Duplicate editions must publish independently")
 for stale in [
     scope(workspace: "other"), scope(tab: "other"), scope(owner: UUID()), scope(visit: 2),
     scope(config: .init(passage: "psa119", syncScrolling: false)), scope(layout: "stacked"),
-    scope(rendering: "narrow"), scope(column: otherColumn), scope(destination: "psa120"),
+    scope(rendering: "narrow"), scope(column: UUID()), scope(destination: "psa120"),
     scope(edition: .init(book: "PSA", chapter: 118, text: "lxx")),
 ] {
     motion.publish(.end, in: stale)
-    precondition(motion.sample?.scope == active && motion.sample?.position == live)
+    precondition(motion.samples[column]?.scope == active && motion.samples[column]?.position == live)
+    precondition(motion.samples[otherColumn]?.position == .opening)
 }
-motion.activate(active, owner: owner)
-precondition(motion.sample?.position == live, "A gap keeps the last valid sample in the same scope")
-motion.activate(nil, owner: UUID())
-precondition(motion.scope == active)
-let replacement = scope(column: otherColumn)
-motion.activate(replacement, owner: owner)
-precondition(motion.scope == replacement && motion.sample == nil)
+motion.activate([sibling, active], owner: owner)
+precondition(motion.samples[column]?.position == live && motion.samples[otherColumn]?.position == .opening,
+             "A harmless reorder keeps valid samples by stable ID")
+motion.activate([active, active], owner: owner)
+precondition(motion.scopes.count == 2, "Duplicate IDs cannot replace the active scopes")
+motion.activate([], owner: UUID())
+precondition(motion.scopes.count == 2, "A disappearing unrelated owner cannot clear active panes")
+let replacement = scope(column: otherColumn, destination: "psa120")
+motion.activate([active, replacement], owner: owner)
+precondition(motion.samples[column]?.position == live && motion.samples[otherColumn] == nil,
+             "Retargeting must clear only the changed pane")
+motion.publish([.init(scope: sibling, position: .end), .init(scope: active, position: .end)])
+precondition(motion.samples[otherColumn] == nil && motion.samples[column]?.position == .end,
+             "A batch rejects stale entries while accepting its current sibling")
+motion.activate([replacement], owner: owner)
 motion.publish(.end, in: active)
-precondition(motion.sample == nil)
+precondition(motion.samples.isEmpty && motion.scopes[column] == nil, "A removed pane cannot publish again")
 motion.publish(.opening, in: replacement)
-precondition(motion.sample?.position == .opening)
-motion.activate(nil, owner: owner)
-precondition(motion.scope == nil && motion.sample == nil)
+precondition(motion.samples[otherColumn]?.position == .opening)
+let successor = UUID()
+let successorScope = scope(owner: successor, column: otherColumn, destination: "psa120")
+motion.activate([successorScope], owner: successor)
+motion.activate([], owner: owner)
+motion.publish(.end, in: replacement)
+precondition(motion.scopes[otherColumn] == successorScope && motion.samples.isEmpty)
+motion.publish(.end, in: successorScope)
+precondition(motion.samples[otherColumn]?.position == .end)
+motion.activate([], owner: successor)
+precondition(motion.scopes.isEmpty && motion.samples.isEmpty)
 
-print("Compare presenter passed: rendered spans, lazy gaps, invalid measurements, chapter edges and stale scopes")
+print("Compare presenter passed: rendered spans, lazy gaps, invalid measurements, chapter edges and per-column scope ownership")

@@ -42,16 +42,16 @@ struct PresenterView: View {
 
     private enum Source: Hashable {
         case scripture(tabID: String, edition: ChapterEdition)
-        case comparison(tabID: String, columnID: Int, identity: UUID?, edition: ChapterEdition)
+        case comparison(AppModel.ComparePresentationVisit, [AppModel.ComparePresentationColumn])
         case comparisonUnavailable
         case note(String)
         case lexicon(String)
         case idle
 
-        var edition: ChapterEdition? {
+        var rendersScripture: Bool {
             switch self {
-            case .scripture(_, let edition), .comparison(_, _, _, let edition): return edition
-            default: return nil
+            case .scripture, .comparison: return true
+            default: return false
             }
         }
     }
@@ -61,8 +61,15 @@ struct PresenterView: View {
         let title: String?
         let text: String
     }
+    private struct PresentedColumn: Identifiable {
+        let column: AppModel.ComparePresentationColumn
+        let verses: [PresentedVerse]
+        var id: UUID { column.id }
+    }
+
     private enum Snapshot {
         case scripture(ChapterEdition, [PresentedVerse])
+        case comparison(AppModel.ComparePresentationVisit, [PresentedColumn])
         case note(Note, RichNotePreviewConfiguration, [BereanNotes.NoteReferencePreview.Segment])
         case lexicon(LexiconEntry)
         case missing(String)
@@ -81,10 +88,22 @@ struct PresenterView: View {
 
     private var comparison: AppModel.ComparePresentation? {
         guard let tab = app.activeTab, tab.tabType == .bible, BibleState(tab.state).compareMode,
-              let comparison = app.comparePresentation, comparison.tabID == tab.id else { return nil }
+              let comparison = app.comparePresentation else { return nil }
+        let visit = comparison.visit
         let columns = CompareColumn.resolved(in: tab.state)
-        guard comparison.configuration == ComparePresentationConfiguration(state: tab.state, columns: columns),
-              columns.contains(where: { $0.id == comparison.columnID && $0.historyKey == comparison.columnDestination }) else { return nil }
+        guard visit.tabID == tab.id, visit.workspaceID == app.currentSessionId,
+              visit.generation == app.navigationGestureGeneration,
+              visit.configuration == ComparePresentationConfiguration(state: tab.state, columns: columns) else { return nil }
+        let descriptors = comparison.panes.map(\.column)
+        let byID = Dictionary(grouping: descriptors, by: \.id)
+        let matching = columns.compactMap { column -> AppModel.ComparePresentationColumn? in
+            guard let id = column.bookmarkColumn?.id, let matches = byID[id], matches.count == 1,
+                  let descriptor = matches.first, descriptor.columnID == column.id,
+                  descriptor.destination == column.historyKey, descriptor.edition.book == column.book,
+                  descriptor.edition.text == column.text else { return nil }
+            return descriptor
+        }
+        guard matching == descriptors else { return nil }
         return comparison
     }
 
@@ -95,9 +114,7 @@ struct PresenterView: View {
             let reader = BibleState(tab.state)
             if reader.compareMode {
                 guard let comparison else { return .comparisonUnavailable }
-                return .comparison(tabID: tab.id, columnID: comparison.columnID,
-                    identity: CompareColumn.resolved(in: tab.state).first { $0.id == comparison.columnID }?.bookmarkColumn?.id,
-                    edition: comparison.edition)
+                return .comparison(comparison.visit, comparison.panes.map(\.column))
             }
             return .scripture(tabID: tab.id, edition: ChapterEdition(reader))
         case .note: return tab.state["noteId"]?.stringValue.map { .note($0.string) } ?? .idle
@@ -106,7 +123,6 @@ struct PresenterView: View {
         }
     }
     private var selected: Set<Int> {
-        if let comparison { return comparison.verses }
         guard case .scripture(let tabID, let edition) = source, let tab = app.activeTab else { return [] }
         if let mirror = app.presenterSelection, mirror.tabId == tabID, mirror.edition == edition { return mirror.verses }
         return Set(app.studySelectedVerses(in: tabID, state: BibleState(tab.state)))
@@ -123,12 +139,6 @@ struct PresenterView: View {
 
     private var scriptureFollow: PresenterScriptureFollow? {
         guard !paused, !outputHidden else { return nil }
-        if let comparison {
-            if comparison.hasExplicitFocus, let verse = comparison.focus {
-                return PresenterScriptureFollow(position: .verse(verse, fraction: 0))
-            }
-            return comparisonFollow(comparison)
-        }
         guard case .scripture(let tabID, let edition) = source, let tab = app.activeTab else { return nil }
         if let jump = app.scriptureJumpRequest, jump.tabID == tabID, jump.chapter == edition,
            let verse = BibleState(tab.state).verse {
@@ -152,33 +162,25 @@ struct PresenterView: View {
         return PresenterScriptureFollow(position: verse.map { .verse($0, fraction: 0) } ?? .opening)
     }
 
-    private func comparisonFollow(_ comparison: AppModel.ComparePresentation) -> PresenterScriptureFollow? {
-        guard case .comparison(let tabID, _, let identity?, let edition) = source,
-              let scope = app.comparePresenterMotion.scope,
-              scope.workspaceID == app.currentSessionId, scope.tabID == tabID,
-              scope.owner == comparison.owner, scope.navigationGeneration == app.navigationGestureGeneration,
-              scope.configuration == comparison.configuration, scope.columnIdentity == identity,
-              scope.columnDestination == comparison.columnDestination, scope.edition == edition,
-              let sample = app.comparePresenterMotion.sample, sample.scope == scope else { return nil }
-        let position: AppModel.PresenterAnchor.Position
-        switch sample.position {
-        case .opening: position = .opening
-        case .verse(let verse, let fraction): position = .verse(verse, fraction: fraction)
-        case .end: position = .end
-        }
-        return PresenterScriptureFollow(position: position, tracksMotion: true, comparisonScope: scope)
-    }
     @State private var frozenSelection: Set<Int> = []
+    @State private var frozenCompareSelection: [UUID: Set<Int>] = [:]
+
+    private func freezeSelection() {
+        guard loadedSource == source else { return }
+        frozenSelection = selected
+        frozenCompareSelection = Dictionary(uniqueKeysWithValues:
+            (comparison?.panes ?? []).map { ($0.column.id, $0.verses) })
+    }
 
     private var request: Request {
         Request(source: source, notesRevision: { if case .note = source { return app.notesRevision }; return 0 }(),
                 noteConfiguration: { if case .note = source { return RichNotePreviewConfiguration(app: app) }; return nil }(),
-                replacer: source.edition != nil && app.wordReplacerEnabled,
-                rules: source.edition == nil ? [] : app.wordReplacerRules,
+                replacer: source.rendersScripture && app.wordReplacerEnabled,
+                rules: source.rendersScripture ? app.wordReplacerRules : [],
                 hiddenAnnotations: Set((app.activeTab?.state["hiddenAnnotations"]?.arrayValue ?? []).compactMap { $0.stringValue?.string }),
-                paused: paused,
+                paused: paused || outputHidden,
                 appearance: {
-                    guard source.edition != nil else { return Appearance(scheme: colorScheme) }
+                    guard source.rendersScripture else { return Appearance(scheme: colorScheme) }
                     return Appearance(family: app.scriptureFontFamily, spacing: Double(app.lineSpacing), numbers: showVerseNumbers,
                                       palette: app.activeReaderTheme?.palette(dark: colorScheme == .dark), scheme: colorScheme)
                 }())
@@ -187,7 +189,7 @@ struct PresenterView: View {
     var body: some View {
         ZStack {
             pageBackground.ignoresSafeArea()
-            if !paused && loadedSource != source {
+            if !paused && !outputHidden && loadedSource != source {
                 ProgressView().controlSize(.small)
                     .opacity(outputHidden ? 0 : 1)
                     .accessibilityHidden(outputHidden)
@@ -222,6 +224,7 @@ struct PresenterView: View {
         .onDisappear {
             app.presenterOpen = false
             app.presenterCoverage = nil
+            app.comparePresenterCoverage = [:]
             app.presenterAnchor = nil
             app.presenterNoteViewport = nil
             app.presenterSelection = nil
@@ -282,7 +285,10 @@ struct PresenterView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Presenter text size")
 
-            Button { outputHidden.toggle() } label: {
+            Button {
+                if !outputHidden && !paused { freezeSelection() }
+                outputHidden.toggle()
+            } label: {
                 Image(systemName: outputHidden ? "eye.slash" : "eye")
                     .font(.system(size: 14, weight: .medium))
                     .frame(width: Self.controlSize, height: Self.controlSize)
@@ -294,7 +300,7 @@ struct PresenterView: View {
             .help(outputHidden ? "Show the current document" : "Temporarily hide the audience document")
 
             Button {
-                if !paused { frozenSelection = selected }
+                if !paused && !outputHidden { freezeSelection() }
                 paused.toggle()
             } label: {
                 Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
@@ -340,10 +346,16 @@ struct PresenterView: View {
     @ViewBuilder private var audienceContent: some View {
         switch snapshot {
         case .scripture(let edition, let verses):
-            scripture(edition, verses: verses)
+            let highlights = mirrorsSelection ? (paused || outputHidden ? frozenSelection : selected) : []
+            let renderedSource = loadedSource
+            let tabID: String? = { if case .scripture(let tab, _) = renderedSource { return tab }; return nil }()
+            scripture(edition, verses: verses, highlights: highlights, follow: scriptureFollow,
+                      readerTabID: tabID, label: nil) { publishCoverage($0, source: renderedSource) }
+        case .comparison(let visit, let panes):
+            comparisonAudience(visit, panes: panes)
         case .note(let note, let configuration, let segments):
             let viewport = app.presenterNoteViewport
-            let fraction = !paused && viewport?.noteId == note.id ? viewport?.fraction : nil
+            let fraction = !paused && !outputHidden && viewport?.noteId == note.id ? viewport?.fraction : nil
             PresenterNoteScroll(fraction: fraction) {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(note.title.isEmpty ? "Untitled" : note.title)
@@ -380,14 +392,50 @@ struct PresenterView: View {
         }
     }
 
-    private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse]) -> some View {
-        let highlights: Set<Int> = mirrorsSelection ? (paused ? frozenSelection : selected) : []
-        let renderedSource = loadedSource
+    private func comparisonAudience(_ visit: AppModel.ComparePresentationVisit, panes: [PresentedColumn]) -> some View {
+        let live = comparison
+        let follows = !paused && !outputHidden && live?.visit == visit && loadedSource == source
+        return GeometryReader { geometry in
+            let gap: CGFloat = 8
+            let inset: CGFloat = 8
+            let count = CGFloat(panes.count)
+            let spacing = gap * max(0, count - 1) + 2 * inset
+            let width = max(260, min(360, 190 * scale), (geometry.size.width - spacing) / max(1, count))
+            ScrollView(.horizontal) {
+                HStack(spacing: gap) {
+                    ForEach(panes) { pane in
+                        let active = follows ? live?.panes.first { $0.column == pane.column } : nil
+                        let highlights = mirrorsSelection
+                            ? (paused || outputHidden ? frozenCompareSelection[pane.id] : active?.verses) ?? [] : []
+                        CompareAudienceFollow(visit: visit, column: pane.column, active: follows,
+                                              explicitFocus: active?.explicitFocus) { follow, reporter in
+                            scripture(pane.column.edition, verses: pane.verses, highlights: highlights, follow: follow,
+                                      readerTabID: nil, label: pane.column.label) { range in
+                                publishCompareCoverage(range, visit: visit, column: pane.column, reporter: reporter)
+                            }
+                        }
+                        .frame(width: width, height: max(0, geometry.size.height - 2 * inset))
+                        .clipShape(.rect(cornerRadius: 12))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(.secondary.opacity(0.22), lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                }
+                .padding(inset)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse], highlights: Set<Int>,
+                           follow: PresenterScriptureFollow?, readerTabID: String?, label: String?,
+                           onCoverage: @escaping (PresenterVisibleRange?) -> Void) -> some View {
         let typography = PresenterScriptureTypography(scale: scale, family: renderedAppearance.family,
             spacing: renderedAppearance.spacing, numbers: renderedAppearance.numbers)
-        let readerTabID: String? = { if case .scripture(let tabID, _) = renderedSource { return tabID }; return nil }()
-        return PresenterScriptureViewport(edition: edition, readerTabID: readerTabID, follow: scriptureFollow, typography: typography,
-            isPaused: paused, isVisible: !outputHidden, onCoverage: { publishCoverage($0, source: renderedSource) }) {
+        return PresenterScriptureViewport(edition: edition, readerTabID: readerTabID, follow: follow, typography: typography,
+            isPaused: paused || outputHidden, isVisible: !outputHidden, chapterLabel: label, onCoverage: onCoverage) {
             VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(verses, id: \.id) { verse in
                     HStack(alignment: .firstTextBaseline, spacing: 12 * scale) {
@@ -418,26 +466,43 @@ struct PresenterView: View {
                 }
             }
             .foregroundStyle(pageText)
-            .padding(.horizontal, 36).padding(.top, 64).padding(.bottom, 64)
+            .padding(.horizontal, label == nil ? 36 : 12).padding(.top, 64).padding(.bottom, 64)
             .frame(maxWidth: 1040, alignment: .leading).frame(maxWidth: .infinity)
         }
     }
 
     private func publishCoverage(_ range: PresenterVisibleRange?, source: Source) {
-        let target: (String, ChapterEdition, Int?, UUID?)
-        switch source {
-        case .scripture(let tab, let edition): target = (tab, edition, nil, nil)
-        case .comparison(let tab, let column, let identity, let edition): target = (tab, edition, column, identity)
-        default: return
-        }
-        guard app.presenterOpen else { return }
+        guard app.presenterOpen, case .scripture(let tabID, let edition) = source else { return }
         if let range, !outputHidden, !loading, source == loadedSource {
-            let coverage = AppModel.PresenterCoverage(tabId: target.0, edition: target.1,
-                columnID: target.2, columnIdentity: target.3, range: range, paused: paused)
+            let coverage = AppModel.PresenterCoverage(tabId: tabID, edition: edition,
+                columnID: nil, columnIdentity: nil, range: range, paused: paused)
             if app.presenterCoverage != coverage { app.presenterCoverage = coverage }
-        } else if let old = app.presenterCoverage, old.tabId == target.0,
-                  old.edition == target.1, old.columnID == target.2, old.columnIdentity == target.3 {
+        } else if let old = app.presenterCoverage, old.tabId == tabID, old.edition == edition {
             app.presenterCoverage = nil
+        }
+    }
+
+    private func publishCompareCoverage(_ range: PresenterVisibleRange?, visit: AppModel.ComparePresentationVisit,
+                                        column: AppModel.ComparePresentationColumn, reporter: UUID) {
+        guard app.presenterOpen else { return }
+        if let range, !outputHidden, let comparison, comparison.visit == visit,
+           comparison.panes.contains(where: { $0.column == column }) {
+            let coverage = AppModel.ComparePresenterCoverage(visit: visit, column: column, range: range,
+                paused: paused, reporter: reporter)
+            if app.comparePresenterCoverage[column.id] != coverage { app.comparePresenterCoverage[column.id] = coverage }
+        } else if app.comparePresenterCoverage[column.id]?.reporter == reporter {
+            app.comparePresenterCoverage.removeValue(forKey: column.id)
+        }
+    }
+
+    @MainActor private func presentVerses(_ edition: ChapterEdition, request: Request) async -> [PresentedVerse] {
+        let chapter = await app.readerChapter(edition)
+        return chapter.rows.filter { $0.verseNum > 0 || $0.title == nil }.map { row in
+            let visible = row.hidingTextAnnotations(request.hiddenAnnotations, textId: edition.text)
+            return PresentedVerse(id: row.verseNum, number: row.readerVerseLabel, title: visible.title,
+                           text: VerseDisplay.text(visible.text, tagged: visible.textTagged, textId: edition.text,
+                               replacerEnabled: request.replacer, rules: request.rules,
+                               hideSuppliedWords: request.hiddenAnnotations.contains(AnnotationFilters.kjvaSuppliedWords)))
         }
     }
 
@@ -447,15 +512,19 @@ struct PresenterView: View {
         app.presenterCoverage = nil
         let result: Snapshot
         switch request.source {
-        case .scripture(_, let edition), .comparison(_, _, _, let edition):
-            let chapter = await app.readerChapter(edition)
-            result = .scripture(edition, chapter.rows.filter { $0.verseNum > 0 || $0.title == nil }.map { row in
-                let visible = row.hidingTextAnnotations(request.hiddenAnnotations, textId: edition.text)
-                return PresentedVerse(id: row.verseNum, number: row.readerVerseLabel, title: visible.title,
-                               text: VerseDisplay.text(visible.text, tagged: visible.textTagged, textId: edition.text,
-                                   replacerEnabled: request.replacer, rules: request.rules,
-                                   hideSuppliedWords: request.hiddenAnnotations.contains(AnnotationFilters.kjvaSuppliedWords)))
-            })
+        case .scripture(_, let edition):
+            result = .scripture(edition, await presentVerses(edition, request: request))
+        case .comparison(let visit, let columns):
+            var panes: [PresentedColumn] = []
+            var editions: [ChapterEdition: [PresentedVerse]] = [:]
+            for column in columns {
+                guard !Task.isCancelled else { return }
+                if editions[column.edition] == nil {
+                    editions[column.edition] = await presentVerses(column.edition, request: request)
+                }
+                panes.append(PresentedColumn(column: column, verses: editions[column.edition] ?? []))
+            }
+            result = .comparison(visit, panes)
         case .note(let id):
             if let configuration = request.noteConfiguration, let note = try? app.notes?.one(id), note.deletedAt == nil {
                 guard let segments = await RichNotePreview.prepareSegments(source: note.content, textId: note.textId,
@@ -474,6 +543,40 @@ struct PresenterView: View {
         renderedAppearance = request.appearance
         loadedSource = request.source
         loading = false
+    }
+}
+
+/// Observe transient motion at the audience pane so source geometry does not
+/// invalidate the document loader or the controls.
+private struct CompareAudienceFollow<Content: View>: View {
+    @Environment(AppModel.self) private var app
+    @State private var reporter = UUID()
+    let visit: AppModel.ComparePresentationVisit
+    let column: AppModel.ComparePresentationColumn
+    let active: Bool
+    let explicitFocus: Int?
+    @ViewBuilder let content: (PresenterScriptureFollow?, UUID) -> Content
+
+    var body: some View { content(follow, reporter) }
+
+    private var follow: PresenterScriptureFollow? {
+        guard active else { return nil }
+        if let explicitFocus {
+            return PresenterScriptureFollow(position: .verse(explicitFocus, fraction: 0))
+        }
+        let motion = app.comparePresenterMotion
+        guard let scope = motion.scopes[column.id], scope.workspaceID == visit.workspaceID,
+              scope.tabID == visit.tabID, scope.owner == visit.owner, scope.navigationGeneration == visit.generation,
+              scope.configuration == visit.configuration, scope.columnIdentity == column.id,
+              scope.columnDestination == column.destination, scope.edition == column.edition,
+              let sample = motion.samples[column.id], sample.scope == scope else { return nil }
+        let position: AppModel.PresenterAnchor.Position
+        switch sample.position {
+        case .opening: position = .opening
+        case .verse(let verse, let fraction): position = .verse(verse, fraction: fraction)
+        case .end: position = .end
+        }
+        return PresenterScriptureFollow(position: position, tracksMotion: true, comparisonScope: scope)
     }
 }
 
@@ -535,6 +638,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
     let typography: PresenterScriptureTypography
     let isPaused: Bool
     let isVisible: Bool
+    let chapterLabel: String?
     let onCoverage: (PresenterVisibleRange?) -> Void
     @ViewBuilder let content: Content
     @State private var position = ScrollPosition(edge: .top)
@@ -778,9 +882,9 @@ private struct PresenterScriptureViewport<Content: View>: View {
 
     private var chapterCapsule: some View {
         HStack(spacing: 8) {
-            Text(Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text))
+            Text(chapterLabel ?? Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text))
                 .lineLimit(1).truncationMode(.middle)
-            if edition.text == "lxx" {
+            if chapterLabel == nil && edition.text == "lxx" {
                 Text("LXX").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -790,7 +894,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
         // Scale the overlay only so the viewport and verse measurements stay fixed.
         .scaleEffect(isAtChapterOpening ? 1.12 : 1, anchor: .top)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isAtChapterOpening)
-        .padding(.horizontal, 100).padding(.top, 4)
+        .padding(.horizontal, chapterLabel == nil ? 100 : 12).padding(.top, 4)
         .accessibilityAddTraits(.isHeader)
     }
 
