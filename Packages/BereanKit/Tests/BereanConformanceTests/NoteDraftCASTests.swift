@@ -78,4 +78,46 @@ struct NoteDraftCASTests {
         #expect(try notes.one(original.id) == nil)
         #expect(changes.items.isEmpty)
     }
+
+    enum DraftField: CaseIterable {
+        case savedTitle, savedBody, proposedTitle, proposedBody
+    }
+
+    @Test(arguments: DraftField.allCases)
+    func draftWritesRejectEmbeddedNullsInAnyTitleOrBody(field: DraftField) throws {
+        let original = try notes.create(.init(id: "note", title: "Original", content: "Body")).note
+        let baseline = NoteDraftBaseline(
+            noteID: original.id, updatedAt: original.updatedAt,
+            title: field == .savedTitle ? original.title + "\0suffix" : original.title,
+            content: field == .savedBody ? original.content + "\0suffix" : original.content
+        )
+        let draft = NotesService.Update(
+            title: field == .proposedTitle ? "Draft title\0suffix" : "Draft title",
+            content: field == .proposedBody ? "Draft body\0suffix" : "Draft body"
+        )
+        changes.items.removeAll()
+
+        #expect(try !notes.update(original.id, draft, ifUnchangedDraft: baseline))
+        #expect(try notes.one(original.id) == original)
+        #expect(changes.items.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func draftBaselineUsesExactUnicodeBytes(changingTitle: Bool) throws {
+        let composed = "\u{00E9}"
+        let decomposed = "e\u{0301}"
+        #expect(composed == decomposed)
+        #expect(!composed.utf8.elementsEqual(decomposed.utf8))
+        let original = try notes.create(.init(id: "note", title: composed, content: composed)).note
+        let baseline = NoteDraftBaseline(
+            noteID: original.id, updatedAt: original.updatedAt,
+            title: changingTitle ? decomposed : composed,
+            content: changingTitle ? composed : decomposed
+        )
+        changes.items.removeAll()
+
+        #expect(try !notes.update(original.id, .init(title: "Draft", content: "Draft body"), ifUnchangedDraft: baseline))
+        #expect(try notes.one(original.id) == original)
+        #expect(changes.items.isEmpty)
+    }
 }

@@ -18,6 +18,11 @@ extension AppModel {
                 durableNoteDraftRevisions[record.id] = record.revision
             }
             noteDraftScanIssues = scan.issues.map { "\($0.fileName): \($0.reason)" }
+            // These contain only the acknowledged baseline, not unsaved edits.
+            // A crash after recording an Undo/reversion can leave its unlink pending.
+            for record in scan.records where isRevertedNoteDraft(record) && noteDraftRecords[record.id] == record {
+                clearNoteDraft(record)
+            }
         } catch {
             noteDraftScanIssues = ["Draft recovery is unavailable: \(error)"]
         }
