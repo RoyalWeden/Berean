@@ -1,5 +1,32 @@
 import Foundation
 
+/// Equal cells in source order, with a width target that yields to the window.
+func presenterPaneFrames(in size: CGSize, count: Int, minimumWidth: CGFloat) -> [CGRect] {
+    guard count > 0, size.width.isFinite, size.height.isFinite,
+          size.width > 0, size.height > 0, minimumWidth.isFinite, minimumWidth > 0 else { return [] }
+
+    let gap: CGFloat = 8
+    let insetX = min(8, size.width / 4)
+    let insetY = min(8, size.height / 4)
+    let width = size.width - 2 * insetX
+    let height = size.height - 2 * insetY
+    let fit = ((width + gap) / (minimumWidth + gap)).rounded(.down)
+    let fittingColumns = max(1, min(count, Int(exactly: fit) ?? count))
+    let rows = 1 + (count - 1) / fittingColumns
+    // Use the fewest columns that fit these rows so four panes wrap as 2 × 2.
+    let columns = 1 + (count - 1) / rows
+    let columnGap = min(gap, width / CGFloat(columns) / 2)
+    let rowGap = min(gap, height / CGFloat(rows) / 2)
+    let cellWidth = (width - columnGap * CGFloat(columns - 1)) / CGFloat(columns)
+    let cellHeight = (height - rowGap * CGFloat(rows - 1)) / CGFloat(rows)
+
+    return (0..<count).map { index in
+        CGRect(x: insetX + CGFloat(index % columns) * (cellWidth + columnGap),
+               y: insetY + CGFloat(index / columns) * (cellHeight + rowGap),
+               width: cellWidth, height: cellHeight)
+    }
+}
+
 /// A source request that arrived while the audience was scrolling locally.
 /// A gesture without an intervening request keeps its local position.
 struct PresenterDeferredFollow<Intent: Equatable> {

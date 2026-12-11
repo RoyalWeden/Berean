@@ -5,6 +5,41 @@ func close(_ actual: CGFloat, _ expected: CGFloat, tolerance: CGFloat = 1 / 256)
     precondition(abs(actual - expected) <= tolerance, "Expected \(expected), received \(actual)")
 }
 
+let ordinarySize = CGSize(width: 823, height: 540)
+let four = presenterPaneFrames(in: ordinarySize, count: 4, minimumWidth: 260)
+precondition(four == [CGRect(x: 8, y: 8, width: 399.5, height: 258),
+                      CGRect(x: 415.5, y: 8, width: 399.5, height: 258),
+                      CGRect(x: 8, y: 274, width: 399.5, height: 258),
+                      CGRect(x: 415.5, y: 274, width: 399.5, height: 258)])
+let three = presenterPaneFrames(in: ordinarySize, count: 3, minimumWidth: 260)
+precondition(three.count == 3 && three.allSatisfy { $0.height == 524 && $0.minY == 8 })
+let wrappedThree = presenterPaneFrames(in: CGSize(width: 800, height: 540), count: 3, minimumWidth: 260)
+precondition(wrappedThree[0].minY == wrappedThree[1].minY && wrappedThree[2].minY > wrappedThree[1].maxY)
+let two = presenterPaneFrames(in: ordinarySize, count: 2, minimumWidth: 260)
+precondition(two.count == 2 && two.allSatisfy { $0.height == 524 && $0.minY == 8 })
+
+// Four columns require four target widths, three gaps and two insets.
+let justBelow = presenterPaneFrames(in: CGSize(width: 1079, height: 540), count: 4, minimumWidth: 260)
+let atThreshold = presenterPaneFrames(in: CGSize(width: 1080, height: 540), count: 4, minimumWidth: 260)
+precondition(justBelow[3].minY > justBelow[0].minY)
+precondition(atThreshold.allSatisfy { $0.width == 260 && $0.height == 524 })
+let largerText = presenterPaneFrames(in: CGSize(width: 1080, height: 540), count: 4, minimumWidth: 360)
+precondition(largerText[2].minY > largerText[0].minY)
+
+for size in [CGSize(width: 220, height: 390), CGSize(width: 11, height: 7)] {
+    let bounds = CGRect(origin: .zero, size: size)
+    let frames = presenterPaneFrames(in: size, count: 4, minimumWidth: 260)
+    precondition(frames.count == 4 && frames.allSatisfy { bounds.contains($0) && !$0.isEmpty })
+    for index in 1..<frames.count {
+        precondition(frames[index].minX == frames[0].minX && frames[index].minY > frames[index - 1].maxY)
+    }
+}
+precondition(presenterPaneFrames(in: ordinarySize, count: 0, minimumWidth: 260).isEmpty)
+precondition(presenterPaneFrames(in: .zero, count: 4, minimumWidth: 260).isEmpty)
+precondition(presenterPaneFrames(in: CGSize(width: CGFloat.infinity, height: 540), count: 4, minimumWidth: 260).isEmpty)
+precondition(presenterPaneFrames(in: ordinarySize, count: 4, minimumWidth: .nan).isEmpty)
+print("Presenter pane grid passed: row-major order, two to four panes, wrap thresholds and small or invalid geometry")
+
 let audience = [
     1: CGRect(x: 0, y: 0, width: 300, height: 100),
     4: CGRect(x: 0, y: 120, width: 300, height: 120),

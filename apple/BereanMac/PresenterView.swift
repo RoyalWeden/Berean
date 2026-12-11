@@ -396,36 +396,32 @@ struct PresenterView: View {
         let live = comparison
         let follows = !paused && !outputHidden && live?.visit == visit && loadedSource == source
         return GeometryReader { geometry in
-            let gap: CGFloat = 8
-            let inset: CGFloat = 8
-            let count = CGFloat(panes.count)
-            let spacing = gap * max(0, count - 1) + 2 * inset
-            let width = max(260, min(360, 190 * scale), (geometry.size.width - spacing) / max(1, count))
-            ScrollView(.horizontal) {
-                HStack(spacing: gap) {
-                    ForEach(panes) { pane in
-                        let active = follows ? live?.panes.first { $0.column == pane.column } : nil
-                        let highlights = mirrorsSelection
-                            ? (paused || outputHidden ? frozenCompareSelection[pane.id] : active?.verses) ?? [] : []
-                        CompareAudienceFollow(visit: visit, column: pane.column, active: follows,
-                                              explicitFocus: active?.explicitFocus) { follow, reporter in
-                            scripture(pane.column.edition, verses: pane.verses, highlights: highlights, follow: follow,
-                                      readerTabID: nil, label: pane.column.label) { range in
-                                publishCompareCoverage(range, visit: visit, column: pane.column, reporter: reporter)
-                            }
-                        }
-                        .frame(width: width, height: max(0, geometry.size.height - 2 * inset))
-                        .clipShape(.rect(cornerRadius: 12))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(.secondary.opacity(0.22), lineWidth: 1)
-                                .allowsHitTesting(false)
+            let frames = presenterPaneFrames(in: geometry.size, count: panes.count,
+                                             minimumWidth: max(260, min(360, 190 * scale)))
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(panes.enumerated()), id: \.element.id) { index, pane in
+                    let frame = index < frames.count ? frames[index] : .zero
+                    let active = follows ? live?.panes.first { $0.column == pane.column } : nil
+                    let highlights = mirrorsSelection
+                        ? (paused || outputHidden ? frozenCompareSelection[pane.id] : active?.verses) ?? [] : []
+                    CompareAudienceFollow(visit: visit, column: pane.column, active: follows,
+                                          explicitFocus: active?.explicitFocus) { follow, reporter in
+                        scripture(pane.column.edition, verses: pane.verses, highlights: highlights, follow: follow,
+                                  readerTabID: nil, label: pane.column.label) { range in
+                            publishCompareCoverage(range, visit: visit, column: pane.column, reporter: reporter)
                         }
                     }
+                    .frame(width: frame.width, height: frame.height)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(.secondary.opacity(0.22), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                    .position(x: frame.midX, y: frame.midY)
                 }
-                .padding(inset)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
