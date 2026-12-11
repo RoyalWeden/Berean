@@ -1257,7 +1257,7 @@ struct LexiconEntryView: View {
                     .help(accessibilityLabel)
             }
             Text(warmKey.strongsID)
-                .font(.subheadline.monospaced().weight(.semibold))
+                .font(.title3.monospaced().weight(.semibold))
                 .accessibilityLabel("Strong’s \(warmKey.strongsID)")
         }
     }

@@ -1412,7 +1412,7 @@ struct SelectedVersesStrongsView: View {
                 let num = n.replacingOccurrences(of: "(", with: "").replacingOccurrences(of: ")", with: "")
                 out += AttributedString(index == 0 ? "\u{202F}" : " ")
                 var chip = AttributedString(num)
-                chip.font = .callout.monospaced().weight(.semibold)
+                chip.font = .body.monospaced().weight(.semibold)
                 chip.baselineOffset = 2
                 chip.foregroundColor = n.hasPrefix("(") ? .secondary : .accentColor
                 chip.underlineStyle = .single
