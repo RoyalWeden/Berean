@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December11 iPhone search/CC38 update —0f6e41e0.** Codex delivered opening-specific Compare callback/dismissal guards, native iPhone Search Back, keyboard-adjacent Find with no dock overlap, and removed the Go cross-workspace bypass. All3 builds/signatures and scoped Mac/iPhone live interactions passed. CC38 implementation packet below is historical; continue delayed callback/race/accessibility validation, preserving legitimate iPhone previews. CC39 remains ready and undispatched. Keep full advanced search in the current tab with visible Back for now; full modal Search is not implemented. [Evidence](IOS-SEARCH-2026-12-11.md).
+
 ## December11 reliability follow-through
 
 Codex delivered7ba42e16 dirty Notes explicit-navigation save guard, f836570f verse-specific new Compare columns and45a101aa adaptive all-visible Presenter grid. All3 builds/signatures and scoped actual Mac/iPhone tests passed; read RELIABILITY-2026-12-11. Do not add a Notes revision-only cache: current reads are fresh and revision publication/import/folder/outer-transaction timing is insufficient.
