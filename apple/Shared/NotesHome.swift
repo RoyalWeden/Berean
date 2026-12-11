@@ -312,6 +312,18 @@ struct NotesHomeView: View {
             if loadedNotes, browseLoadFailed {
                 browseRefreshFailure
             }
+            if !app.recoverableNoteDrafts.isEmpty || !app.noteDraftRecoveryIssues.isEmpty {
+                Button {
+                    app.noteDraftRecoveryShown = true
+                } label: {
+                    Label(app.recoverableNoteDrafts.isEmpty ? "Review Draft Recovery" : "Recover Unsaved Drafts (\(app.recoverableNoteDrafts.count))",
+                          systemImage: "arrow.uturn.backward.circle")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                }
+                .buttonStyle(.interactivePlain)
+                .background(.quaternary, in: .rect(cornerRadius: 12))
+                .padding(.horizontal, 16).padding(.vertical, 8)
+            }
             browserContents
         }
         #if os(iOS)
@@ -391,6 +403,11 @@ struct NotesHomeView: View {
         let work = searchWork
         let browseLoad = currentBrowseLoad
         browserScaffold
+        #if os(iOS)
+        .sheet(isPresented: Binding(get: { app.noteDraftRecoveryShown }, set: { app.noteDraftRecoveryShown = $0 })) {
+            NoteDraftRecoveryView().environment(app)
+        }
+        #endif
         .sheet(isPresented: $choosingNewNotePassage) {
             NavigationStack {
                 PassagePicker(textId: app.defaultText, currentBook: "", currentChapter: 0, onPick: { passage in

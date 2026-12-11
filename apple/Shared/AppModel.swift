@@ -297,6 +297,13 @@ final class AppModel {
     var userMessage: String?
     /// Bumped on every note write so note lists and verse dots refresh.
     var notesRevision = 0 { didSet { refreshIdiomsIfNeeded() } }
+    var noteDraftRecoveryShown = false
+    var noteDraftRecords: [UUID: NoteDraftRecord] = [:]
+    var activeNoteDraftIDs: Set<UUID> = []
+    var noteDraftRecoveryIssues: [String] = []
+    @ObservationIgnored var noteDraftStore: NoteDraftRecoveryStore?
+    @ObservationIgnored var durableNoteDraftRevisions: [UUID: UUID] = [:]
+    @ObservationIgnored var noteSaveHandlers: [UUID: () -> Bool] = [:]
     @ObservationIgnored private var mountedNoteEditors: [String: Set<UUID>] = [:]
     @ObservationIgnored private var pendingNoteFinalizations: [String: Note] = [:]
     @ObservationIgnored private var strongsNotesIndex: (revision: Int, task: Task<NoteStrongsIndex, Never>)?
@@ -581,6 +588,7 @@ final class AppModel {
             let svc = SessionsService(db: db.connection, now: { Int64(Date().timeIntervalSince1970 * 1000) })
             database = db
             notes = NotesService(db: db.connection, onChange: { [weak self] _, _, _ in Task { @MainActor in self?.notesRevision += 1 } })
+            prepareNoteDraftRecovery()
             settingsService = SettingsService(db: db.connection)
             workspaces = WorkspacesService(db: db.connection, now: { Int64(Date().timeIntervalSince1970 * 1000) }, uuid: { Self.newId() }, onChange: { _ in })
             savedWorkspaces = (try? workspaces?.list()) ?? []
@@ -2725,6 +2733,8 @@ final class AppModel {
         openNote(nil)
     }
 
+    func hasMountedNoteEditor(_ id: String) -> Bool { mountedNoteEditors[id]?.isEmpty == false }
+
     func mountNoteEditor(_ id: String, editor: UUID) {
         pendingNoteFinalizations.removeValue(forKey: id)
         mountedNoteEditors[id, default: []].insert(editor)
@@ -2745,7 +2755,9 @@ final class AppModel {
         func showsNote(_ tab: BereanWorkspace.Tab) -> Bool {
             tab.tabType == .note && tab.state["noteId"]?.stringValue?.string == id
         }
-        guard mountedNoteEditors[id] == nil, let baseline = pendingNoteFinalizations[id],
+        guard !noteDraftRecords.values.contains(where: { $0.baseline.noteID == id }),
+              noteDraftRecoveryIssues.isEmpty,
+              mountedNoteEditors[id] == nil, let baseline = pendingNoteFinalizations[id],
               !sessions.contains(where: { $0.allTabs.contains(where: showsNote) }) else { return }
         pendingNoteFinalizations.removeValue(forKey: id)
         // Archive restores the original destination. Keep its note available even when every live tab closes.

@@ -433,6 +433,19 @@ public final class NotesService: @unchecked Sendable {
     /// baseline to avoid overwriting a newer saved draft or changing a note already in Trash.
     @discardableResult
     public func update(_ id: String, _ u: Update, ifUnchanged baseline: Note? = nil) throws -> Bool {
+        if let baseline, baseline.id != id || baseline.deletedAt != nil { return false }
+        return try updateDraftFields(id, u, baseline: baseline.map(NoteDraftBaseline.init(note:)))
+    }
+
+    /// Recovery keeps the original compare-and-save baseline across process restarts.
+    /// Never substitute the current row for a draft's original baseline.
+    @discardableResult
+    public func update(_ id: String, _ u: Update, ifUnchangedDraft baseline: NoteDraftBaseline) throws -> Bool {
+        guard baseline.noteID == id else { return false }
+        return try updateDraftFields(id, u, baseline: baseline)
+    }
+
+    private func updateDraftFields(_ id: String, _ u: Update, baseline: NoteDraftBaseline?) throws -> Bool {
         var fields = ["updated_at = ?"], values: [SQLiteValue] = [.integer(now())]
         func nonEmpty(_ s: String?) -> SQLiteValue { (s?.isEmpty ?? true) ? .null : .text(s!) }
         if let v = u.title { fields.append("title = ?"); values.append(.text(v)) }
@@ -449,7 +462,6 @@ public final class NotesService: @unchecked Sendable {
         values.append(.text(id))
         var condition = "id = ?"
         if let baseline {
-            guard baseline.id == id, baseline.deletedAt == nil else { return false }
             condition += " AND deleted_at IS NULL AND updated_at = ? AND COALESCE(title, '') = ? AND COALESCE(content, '') = ?"
             values += [.integer(baseline.updatedAt), .text(baseline.title), .text(baseline.content)]
         }

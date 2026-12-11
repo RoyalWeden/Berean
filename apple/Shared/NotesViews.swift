@@ -695,6 +695,7 @@ struct NoteDetailView: View {
     @State private var lastSnapshot: String?
     @State private var loadedId: String?
     @State private var editorToken = UUID()
+    @State private var draftID = UUID()
     @State private var mountedNoteId: String?
     @State private var showingHistory = false
     #if os(macOS)
@@ -1170,7 +1171,7 @@ struct NoteDetailView: View {
         // Reflect changes made elsewhere (import, version restore, another window) unless this view has unsaved edits.
         .onChange(of: app.notesRevision) {
             guard loadedId == noteId, let fresh = try? app.notes?.one(noteId), let note, fresh != note,
-                  title == note.title, content == note.content else { return }
+                  !hasDirtyDraft else { return }
             reload(); lastSnapshot = content
         }
         .onChange(of: scenePhase) { _, phase in
@@ -1192,7 +1193,10 @@ struct NoteDetailView: View {
         guard mountedNoteId != noteId else { return }
         leaveEditor()
         mountedNoteId = noteId
+        draftID = UUID()
+        app.activeNoteDraftIDs.insert(draftID)
         app.mountNoteEditor(noteId, editor: editorToken)
+        app.noteSaveHandlers[editorToken] = preserveDraftBeforeTermination
     }
 
     private func leaveEditor() {
@@ -1200,7 +1204,9 @@ struct NoteDetailView: View {
         saveTask?.cancel()
         snapshotTask?.cancel()
         let saved = loadedId == id ? saveNow() : nil
-        if loadedId == id, note?.id == id, !JSText.trim(content).isEmpty { snapshot() }
+        if saved != nil, loadedId == id, note?.id == id, !JSText.trim(content).isEmpty { snapshot() }
+        app.activeNoteDraftIDs.remove(draftID)
+        app.noteSaveHandlers.removeValue(forKey: editorToken)
         mountedNoteId = nil
         app.leaveNoteEditor(id, editor: editorToken, saved: saved)
     }
@@ -1841,7 +1847,7 @@ struct NoteDetailView: View {
     /// Editing paused for two minutes → snapshot a version (SNAPSHOT_IDLE_MS in the desktop editor).
     func scheduleSnapshot() {
         snapshotTask?.cancel()
-        snapshotTask = Task { try? await Task.sleep(for: .seconds(120)); if !Task.isCancelled { saveNow(); snapshot() } }
+        snapshotTask = Task { try? await Task.sleep(for: .seconds(120)); if !Task.isCancelled, saveNow() != nil { snapshot() } }
     }
 
     private func openVersionHistory() {
@@ -1867,18 +1873,51 @@ struct NoteDetailView: View {
     }
 
     func scheduleSave() {
+        stageRecoveryDraft()
         saveTask?.cancel()
         saveTask = Task { try? await Task.sleep(for: .milliseconds(600)); if !Task.isCancelled { saveNow() } }
     }
 
     private func saveDraftBeforeNavigation() -> Bool {
         guard let note, note.id == noteId, loadedId == noteId, mountedNoteId == noteId,
-              title != note.title || content != note.content else { return true }
+              hasDirtyDraft else { return true }
         guard app.notes != nil, note.deletedAt == nil else {
             reportSaveFailure("Could not save the note because it is no longer available.")
             return false
         }
         return saveNow() != nil
+    }
+
+    private var hasDirtyDraft: Bool {
+        guard let note, note.id == loadedId, note.id == mountedNoteId else { return false }
+        return !title.utf8.elementsEqual(note.title.utf8) || !content.utf8.elementsEqual(note.content.utf8)
+    }
+
+    /// Edits are retained in memory immediately and checkpointed with the normal
+    /// 600ms save debounce, before any database attempt, and on scene departure.
+    @discardableResult
+    private func stageRecoveryDraft() -> NoteDraftRecord? {
+        guard hasDirtyDraft, let note else {
+            if let previous = app.noteDraftRecords[draftID] { app.clearNoteDraft(previous) }
+            return nil
+        }
+        let baseline = NoteDraftBaseline(note: note)
+        if let previous = app.noteDraftRecords[draftID], previous.baseline.updatedAt == baseline.updatedAt,
+           previous.baseline.title.utf8.elementsEqual(baseline.title.utf8),
+           previous.baseline.content.utf8.elementsEqual(baseline.content.utf8),
+           previous.title.utf8.elementsEqual(title.utf8), previous.content.utf8.elementsEqual(content.utf8) {
+            return previous
+        }
+        let record = NoteDraftRecord(id: draftID, baseline: baseline, title: title, content: content,
+                                    updatedAt: Int64(Date().timeIntervalSince1970 * 1000))
+        app.noteDraftRecords[draftID] = record
+        return record
+    }
+
+    private func preserveDraftBeforeTermination() -> Bool {
+        if saveNow() != nil || !hasDirtyDraft { return true }
+        guard let record = app.noteDraftRecords[draftID] else { return false }
+        return app.durableNoteDraftRevisions[draftID] == record.revision
     }
 
     private func reportSaveFailure(_ message: String) {
@@ -1891,15 +1930,21 @@ struct NoteDetailView: View {
     @discardableResult
     func saveNow() -> Note? {
         guard let note, note.id == loadedId, note.id == mountedNoteId, note.deletedAt == nil else { return nil }
-        guard title != note.title || content != note.content else { return note }
+        guard hasDirtyDraft else {
+            if let old = app.noteDraftRecords[draftID] { app.clearNoteDraft(old) }
+            return note
+        }
+        let recovery = stageRecoveryDraft()
+        if let recovery { app.checkpointNoteDraft(recovery) }
         guard let service = app.notes else { return nil }
         do {
             guard try service.update(note.id, .init(title: title, content: content), ifUnchanged: note),
                   let saved = try service.one(note.id), saved.deletedAt == nil,
-                  saved.title == title, saved.content == content else {
+                  saved.title.utf8.elementsEqual(title.utf8), saved.content.utf8.elementsEqual(content.utf8) else {
                 reportSaveFailure("The note changed elsewhere before these edits could be saved.")
                 return nil
             }
+            if let recovery { app.clearNoteDraft(recovery) }
             self.note = saved
             sheetSaveError = nil
             app.refreshNoteTabTitles(saved)

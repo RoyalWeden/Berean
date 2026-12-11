@@ -32,6 +32,9 @@ struct BereanMacApp: App {
                 .frame(minWidth: MacLayoutLimits.windowMinimum, minHeight: 520)
                 .focusedSceneValue(\.bereanStudyWindow, true)
                 .onOpenURL(perform: app.openNativeDevURL)
+                .sheet(isPresented: Binding(get: { app.noteDraftRecoveryShown }, set: { app.noteDraftRecoveryShown = $0 })) {
+                    NoteDraftRecoveryView().environment(app)
+                }
                 .sheet(isPresented: Binding(get: { app.idiomDraft != nil }, set: { if !$0 { app.idiomDraft = nil } })) {
                     NewIdiomSheet(term: app.idiomDraft?.term ?? "", meaning: app.idiomDraft?.meaning ?? "").environment(app)
                 }
@@ -76,6 +79,8 @@ struct BereanMacApp: App {
                     }.keyboardShortcut("k")
                     Button("Go to Location…") { app.showLocation() }.keyboardShortcut("l")
                     Button("New Note") { app.newNote() }.keyboardShortcut("n", modifiers: [.command, .shift])
+                    Button("Recover Unsaved Drafts…") { app.noteDraftRecoveryShown = true }
+                        .disabled(app.recoverableNoteDrafts.isEmpty && app.noteDraftRecoveryIssues.isEmpty)
                     Button("Today's Note") { app.openTodayDailyNote() }.keyboardShortcut("d", modifiers: [.command, .shift])
                     Button("New Workspace") { app.newWorkspace() }.keyboardShortcut("0", modifiers: [.command, .shift])
                 }.disabled(isStudyWindow != true)
@@ -199,6 +204,7 @@ final class BereanApplicationLifecycle: NSObject, NSApplicationDelegate {
     weak var app: AppModel?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if app?.preserveNoteEditorsBeforeTermination() == false { return .terminateCancel }
         if app?.saveNow() == false { return .terminateCancel }
         return .terminateNow
     }
