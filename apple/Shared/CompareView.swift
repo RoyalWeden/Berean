@@ -884,6 +884,12 @@ struct CompareView: View {
     }
     #endif
     @State private var editingColumn: CompareColumn?
+    @State private var addingColumn = false
+    #if os(macOS)
+    @State private var columnPopover: CompareColumn?
+    #else
+    @State private var columnPickerPreview: CompareColumn?
+    #endif
     @State private var tagging: VerseTagTarget?
     @State private var independentVisibleVerses: [Int: Int] = [:]
     @State private var independentScrollCommands: [Int: CompareIndependentScrollCommand] = [:]
@@ -1341,24 +1347,34 @@ struct CompareView: View {
             comparisonShare.map { [NSItemProvider(object: $0.formattedText as NSString)] } ?? []
         }
         #endif
-        .sheet(item: $editingColumn) { column in
+        .sheet(item: $editingColumn, onDismiss: {
+            addingColumn = false
+            #if os(iOS)
+            columnPickerPreview = nil
+            #endif
+        }) { column in
             NavigationStack {
-                PassagePicker(textId: column.text, currentBook: column.book, currentChapter: column.chapter, onPick: { passage in
-                    pickColumnReference(passage, in: column)
-                    editingColumn = nil
-                }, compact: true)
-                .navigationTitle("Choose Column Chapter")
                 #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { editingColumn = nil }
+                columnPicker(column, compact: true) { editingColumn = nil }
+                    .navigationTitle("Go to")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { editingColumn = nil }
+                        }
                     }
-                }
+                #else
+                columnPicker(column, compact: false) { editingColumn = nil }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { editingColumn = nil }
+                        }
+                    }
+                    .frame(minWidth: 800, minHeight: 540)
+                #endif
             }
-            #if os(macOS)
-            .frame(minWidth: 800, minHeight: 540)
+            #if os(iOS)
+            .presentationDetents([.large])
             #endif
         }
         .sheet(item: $tagging) { target in
@@ -1457,7 +1473,9 @@ struct CompareView: View {
             }
             .disabled(cols.count >= 4 || additions.isEmpty)
             Button("Add Another Passage…", systemImage: "book.badge.plus") {
-                editingColumn = cols.first { !availableColumnIDs.contains($0.id) }
+                let unavailable = cols.first { !availableColumnIDs.contains($0.id) }
+                addingColumn = unavailable == nil
+                editingColumn = unavailable
                     ?? CompareColumn(id: (cols.map(\.id).max() ?? -1) + 1, text: st.translation, anchor: st)
             }
             .disabled(cols.count >= 4 && cols.allSatisfy { availableColumnIDs.contains($0.id) })
@@ -2600,70 +2618,142 @@ struct CompareView: View {
         #endif
     }
 
-    private func columnPassageButton(_ column: CompareColumn) -> some View {
-        Button { editingColumn = column } label: {
-            VStack(alignment: .center, spacing: 1) {
-                Text(Reference.readerChapterLabel(column.book, column.chapter, textId: column.text))
-                    .font(.subheadline.weight(.semibold)).lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    #if os(iOS)
-                    .minimumScaleFactor(0.85)
-                    #endif
-                Text(textInfo(column.text).short).font(.caption2).foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, minHeight: controlSize)
-            #if os(iOS)
-            .padding(.horizontal, 6)
-            #else
-            .padding(.horizontal, 2)
-            #endif
-            .contentShape(.rect)
+    private func samePickerColumn(_ lhs: CompareColumn, _ rhs: CompareColumn) -> Bool {
+        lhs.id == rhs.id && lhs.historyKey == rhs.historyKey && lhs.bookmarkColumn?.id == rhs.bookmarkColumn?.id
+    }
+
+    private func columnPicker(_ column: CompareColumn, compact: Bool, dismiss: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        // Like the compact reader picker, preview a chapter before choosing its verse.
+        // An add-passage sheet still commits directly on picking a chapter.
+        let preview: ((ResolvedPassage) -> Void)? = addingColumn ? nil : { passage in
+            let target = columnPickerPreview ?? column
+            guard app.activeTab?.id == tabId, state.compareMode,
+                  columns.contains(where: { samePickerColumn($0, target) }) else { return }
+            changePassage(for: target.id, text: passage.textId, book: passage.bookId, chapter: passage.chapter)
+            columnPickerPreview = columns.first { $0.id == target.id && $0.bookmarkColumn?.id == target.bookmarkColumn?.id }
         }
-        .accessibilityLabel("Change passage for \(column.label)")
-        .help("Change column passage")
+        #else
+        let preview: ((ResolvedPassage) -> Void)? = nil
+        #endif
+        return PassagePicker(textId: column.text, currentBook: column.book, currentChapter: column.chapter, onPick: { passage in
+            #if os(iOS)
+            let target = columnPickerPreview ?? column
+            #else
+            let target = column
+            #endif
+            let current = columns.first { $0.id == target.id }
+            let canAdd = addingColumn && current == nil && columns.count < 4 && editingColumn?.id == target.id
+            let ownsColumn = current.map { samePickerColumn($0, target) } ?? canAdd
+            guard app.activeTab?.id == tabId, state.compareMode, ownsColumn else { dismiss(); return }
+            pickColumnReference(passage, in: target)
+            dismiss()
+        }, compact: compact, onPreview: preview)
+    }
+
+    private func columnPassageButton(_ column: CompareColumn) -> some View {
+        let chapter = Reference.readerChapterLabel(column.book, column.chapter, textId: column.text)
+        let edition = ChapterMap.isLxx(column.text) ? "LXX" : ""
+        return Button {
+            #if os(macOS)
+            columnPopover = column
+            #else
+            editingColumn = column
+            #endif
+        } label: {
+            #if os(iOS)
+            let title = Text(chapter).font(.subheadline.weight(.semibold))
+            let qualifier = Text(edition.isEmpty ? "" : " LXX")
+                .font(.caption2.weight(.medium)).foregroundColor(.secondary)
+            Text("\(title)\(qualifier)")
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .multilineTextAlignment(.center)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
+                .contentShape(.rect)
+            #else
+            HStack(spacing: 5) {
+                Text(chapter)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if !edition.isEmpty {
+                    Text(edition)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            #endif
+        }
+        #if os(macOS)
+        .clickableCursor()
+        #endif
+        .accessibilityLabel("\(chapter), \(textInfo(column.text).name). Choose passage or text")
+        .help("Choose book, chapter or text — search every text or see history")
     }
 
     #if os(iOS)
     private func phoneColumnHeader(_ column: CompareColumn, columns: [CompareColumn]) -> some View {
-        VStack(spacing: 0) {
-            columnPassageButton(column)
-                .buttonStyle(.interactivePlain)
-                .glassEffectCompat(interactive: true)
-            HStack(spacing: 0) {
-                columnChapterButton(column, delta: -1)
-                    .buttonStyle(.interactivePlain)
-                    .frame(maxWidth: .infinity)
-                columnChapterButton(column, delta: 1)
-                    .buttonStyle(.interactivePlain)
-                    .frame(maxWidth: .infinity)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: ScriptureView.readerBarSpacing) {
+                phoneColumnPassageControls(column)
                 columnActions(column, columns: columns)
-                    .frame(maxWidth: .infinity)
+            }
+            VStack(alignment: .trailing, spacing: 0) {
+                phoneColumnPassageControls(column)
+                columnActions(column, columns: columns)
             }
         }
     }
-    #else
-    private func macColumnPassageControls(_ column: CompareColumn) -> some View {
+
+    private func phoneColumnPassageControls(_ column: CompareColumn) -> some View {
         HStack(spacing: 2) {
             columnChapterButton(column, delta: -1)
             columnPassageButton(column)
             columnChapterButton(column, delta: 1)
         }
+        .frame(minWidth: 140, maxWidth: 240)
         .buttonStyle(.interactivePlain)
-        .padding(.horizontal, 3)
+        .padding(.horizontal, 8)
         .glassEffectCompat(interactive: true)
+    }
+    #else
+    private func macColumnPassageControls(_ column: CompareColumn) -> some View {
+        ControlGroup {
+            columnChapterButton(column, delta: -1)
+            columnPassageButton(column)
+            columnChapterButton(column, delta: 1)
+        }
+        .controlGroupStyle(.navigation)
+        .popover(isPresented: Binding(get: {
+            columnPopover.map { samePickerColumn($0, column) } == true
+        }, set: { shown in
+            if !shown, columnPopover.map({ samePickerColumn($0, column) }) == true { columnPopover = nil }
+        }), arrowEdge: .bottom) {
+            columnPicker(column, compact: false) { columnPopover = nil }
+        }
         .modifier(columnDragBehavior(column))
     }
     #endif
 
     private func columnChapterButton(_ column: CompareColumn, delta: Int) -> some View {
         let title = delta < 0 ? "Previous Chapter" : "Next Chapter"
+        let enabled = adjacentChapter(to: column, by: delta) != nil
         return Button { stepColumn(column, by: delta) } label: {
-            Image(systemName: delta < 0 ? "chevron.backward" : "chevron.forward")
-                .frame(width: controlSize, height: controlSize)
+            Label(title, systemImage: delta < 0 ? "chevron.backward" : "chevron.forward")
+                #if os(iOS)
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
                 .contentShape(.rect)
+                #endif
         }
-        .disabled(adjacentChapter(to: column, by: delta) == nil)
+        #if os(macOS)
+        .clickableCursor(enabled)
+        #endif
+        .disabled(!enabled)
         .accessibilityLabel("\(title), \(column.label)")
         .help("\(title) · \(textInfo(column.text).short)")
     }
@@ -3058,7 +3148,11 @@ struct CompareView: View {
         let passage = passageKey(state, configuredColumns)
         return Menu {
             Button {
+                #if os(macOS)
+                columnPopover = column
+                #else
                 editingColumn = column
+                #endif
             } label: {
                 Label("Change Passage", systemImage: "book")
             }
