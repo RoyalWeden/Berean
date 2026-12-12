@@ -2,6 +2,73 @@ import Testing
 import BereanWorkspace
 
 @Suite("Independent tab navigation") struct TabNavigationTests {
+    @Test func previewsAreReadOnlyAndKeepTabStacksIndependent() {
+        var history = TabNavigationHistory<String>()
+        history.record("A1", in: "A", limit: 100)
+        history.record("A2", in: "A", limit: 100)
+        history.record("B1", in: "B", limit: 100)
+        #expect(history.traverse(in: "A", current: "A3", forward: false) == "A2")
+        let snapshot = history
+        for _ in 0..<3 {
+            #expect(snapshot.peek(in: "A", forward: false) == "A1")
+            #expect(snapshot.peek(in: "A", forward: true) == "A3")
+            #expect(snapshot.peek(in: "B", forward: false) == "B1")
+            #expect(snapshot.peek(in: "B", forward: true) == nil)
+            #expect(snapshot.peek(in: "unknown", forward: false) == nil)
+            #expect(snapshot.peek(in: "unknown", forward: true) == nil)
+            #expect(snapshot.count == 3)
+        }
+        // Consume both directions after repeated previews to check the full order.
+        var traversed = snapshot
+        #expect(traversed.traverse(in: "A", current: "A2", forward: false) == "A1")
+        #expect(traversed.traverse(in: "A", current: "A1", forward: false) == nil)
+        #expect(traversed.traverse(in: "A", current: "A1", forward: true) == "A2")
+        #expect(traversed.traverse(in: "A", current: "A2", forward: true) == "A3")
+        #expect(traversed.traverse(in: "A", current: "A3", forward: true) == nil)
+        #expect(traversed.traverse(in: "B", current: "B2", forward: false) == "B1")
+        #expect(traversed.count == snapshot.count)
+    }
+
+    @Test func previewsFollowTraversalBranchingAndExistingHistoryLimit() {
+        var history = TabNavigationHistory<Int>()
+        for value in 0..<5 { history.record(value, in: "A", limit: 2) }
+        #expect(history.peek(in: "A", forward: false) == 4)
+        #expect(history.count == 2)
+        #expect(history.traverse(in: "A", current: 5, forward: false) == 4)
+        #expect(history.peek(in: "A", forward: false) == 3)
+        #expect(history.peek(in: "A", forward: true) == 5)
+        #expect(history.traverse(in: "A", current: 4, forward: true) == 5)
+        #expect(history.peek(in: "A", forward: false) == 4)
+        #expect(history.peek(in: "A", forward: true) == nil)
+        #expect(history.traverse(in: "A", current: 5, forward: false) == 4)
+        history.record(4, in: "A", limit: 2)
+        #expect(history.peek(in: "A", forward: false) == 4)
+        #expect(history.peek(in: "A", forward: true) == nil)
+        #expect(history.count == 2)
+        #expect(history.traverse(in: "A", current: 6, forward: false) == 4)
+        #expect(history.traverse(in: "A", current: 4, forward: false) == 3)
+        #expect(history.peek(in: "A", forward: false) == nil)
+    }
+
+    @Test func previewsClearOnlyWithTheirTabOrGlobalReset() {
+        var history = TabNavigationHistory<Int>()
+        for tab in ["A", "B"] {
+            history.record(1, in: tab, limit: 10)
+            history.record(2, in: tab, limit: 10)
+            #expect(history.traverse(in: tab, current: 3, forward: false) == 2)
+        }
+        history.remove("A")
+        #expect(history.peek(in: "A", forward: false) == nil)
+        #expect(history.peek(in: "A", forward: true) == nil)
+        #expect(history.peek(in: "B", forward: false) == 1)
+        #expect(history.peek(in: "B", forward: true) == 3)
+        #expect(history.count == 2)
+        history.removeAll()
+        #expect(history.peek(in: "B", forward: false) == nil)
+        #expect(history.peek(in: "B", forward: true) == nil)
+        #expect(history.count == 0)
+    }
+
     @Test func newTabCannotInheritSourceHistory() {
         var history = TabNavigationHistory<String>()
         history.record("search:faith@row-27", in: "search", limit: 100)

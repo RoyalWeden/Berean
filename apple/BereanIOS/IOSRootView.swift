@@ -14,6 +14,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
     let identity: NavigationGestureVisit
     let isCurrent: (NavigationGestureVisit) -> Bool
     let action: (Bool) -> Void
+    let onBegin: () -> Void
     let onProgress: (Bool, CGFloat?) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -97,25 +98,31 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         switch recognizer.state {
         case .began, .changed:
             guard enabled, owner.lease.validate(identity) else { onProgress(forward, nil); return }
-            let progress = abs(translation.x) >= abs(translation.y) * 1.5
-                ? HorizontalNavigationIntent.progress(distance: inward, width: width) : 0
-            if progress >= 1, !owner.didArm {
+            if recognizer.state == .began { onBegin() }
+            if HorizontalNavigationIntent.progress(distance: inward, width: width) >= 1, !owner.didArm {
                 owner.didArm = true
                 if UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
                     UISelectionFeedbackGenerator().selectionChanged()
                 }
             }
-            onProgress(forward, progress)
+            let fraction = width > 0 ? min(1, max(0, inward / width)) : 0
+            onProgress(forward, abs(translation.x) >= abs(translation.y) * 1.5 ? fraction : 0)
         case .ended:
+            if IOSNavigationGestureDiagnostics.holdHistoryPreviewForQA() {
+                owner.lease.cancel()
+                owner.forward = nil
+                owner.didArm = false
+                onProgress(forward, width > 0 ? min(1, max(0, inward / width)) : 0)
+                return
+            }
             let commit = enabled && owner.lease.validate(identity)
                 && HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: translation.y, width: width)
             owner.lease.cancel()
             owner.forward = nil
             owner.didArm = false
-            onProgress(forward, nil)
             IOSNavigationGestureDiagnostics.mark(commit ? "history-commit" : "history-release-cancel")
             IOSNavigationGestureDiagnostics.flush()
-            if commit { action(forward) }
+            if commit { action(forward) } else { onProgress(forward, nil) }
         case .cancelled, .failed:
             owner.lease.cancel()
             owner.forward = nil
@@ -136,10 +143,16 @@ struct IOSRootView: View {
     @State private var contentWidth: CGFloat = 0
     @State private var showArchive = false
     private struct HistorySwipePreview {
+        let id = UUID()
         let forward: Bool
-        let progress: CGFloat
+        var progress: CGFloat
+        let title: String
+        let outgoing: UIImage?
+        let destination: UIImage?
     }
     @State private var historySwipe: HistorySwipePreview?
+    @State private var completingHistorySwipe = false
+    @State private var historySnapshotSource = IOSHistorySnapshotController()
 
     private var historyGestureIdentity: NavigationGestureVisit { app.navigationGestureVisit }
 
@@ -199,26 +212,32 @@ struct IOSRootView: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
                 .gesture(HistoryEdgeSwipe(
-                    backEnabled: app.canGoBack && !keyboardUp,
-                    forwardEnabled: app.canGoForward && !keyboardUp,
+                    backEnabled: app.canGoBack && !keyboardUp && !completingHistorySwipe,
+                    forwardEnabled: app.canGoForward && !keyboardUp && !completingHistorySwipe,
                     backEdge: layoutDirection == .rightToLeft ? .right : .left,
                     identity: historyGestureIdentity,
                     isCurrent: { $0 == app.navigationGestureVisit },
-                    action: { [visit = historyGestureIdentity] in goFromHistoryEdge(forward: $0, expectedVisit: visit) },
+                    action: { [visit = historyGestureIdentity] in finishHistorySwipe(forward: $0, expectedVisit: visit) },
+                    onBegin: {
+                        // A new pan replaces an unfinished cancel animation with a fresh identity.
+                        // Reuse the unmoved source image, never snapshot the retracting overlay.
+                        historySwipe = nil
+                    },
                     onProgress: { forward, progress in
-                        historySwipe = progress.map { HistorySwipePreview(forward: forward, progress: $0) }
-                        if progress != nil { app.exerciseNavigationGestureRaceIfRequested("history") }
+                        if let progress {
+                            if historySwipe == nil, let target = app.historyPagePreview(forward: forward) {
+                                let outgoing = historySnapshotSource.frozenOutgoing ?? historySnapshotSource.capture()
+                                historySnapshotSource.frozenOutgoing = outgoing
+                                historySwipe = HistorySwipePreview(forward: forward, progress: progress,
+                                    title: target.title, outgoing: outgoing, destination: target.image)
+                            } else if !completingHistorySwipe { historySwipe?.progress = progress }
+                            app.exerciseNavigationGestureRaceIfRequested("history")
+                        } else { cancelHistorySwipe() }
                     }
                 ))
-                .overlay {
-                    if let preview = historySwipe {
-                        IOSNavigationSwipeFeedback(progress: preview.progress,
-                            title: preview.forward ? "Forward" : "Back",
-                            symbol: preview.forward ? "chevron.forward" : "chevron.backward",
-                            leading: !preview.forward)
-                    }
+                .onChange(of: historyGestureIdentity) {
+                    if !completingHistorySwipe { clearHistorySwipe() }
                 }
-                .onChange(of: historyGestureIdentity) { historySwipe = nil }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if readerEdition == nil && browserDockDestination == nil && !keyboardUp { bottomControls }
                 }
@@ -241,6 +260,34 @@ struct IOSRootView: View {
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
                     withAnimation(.snappy(duration: 0.2)) { keyboardUp = false }
                 }
+        }
+        .background { IOSHistorySnapshotSource(controller: historySnapshotSource) }
+        .onAppear {
+            app.navigationPageCapture = (historySnapshotSource.id, { [weak historySnapshotSource] in
+                historySnapshotSource?.frozenOutgoing ?? historySnapshotSource?.presentedSource ?? historySnapshotSource?.capture()
+            })
+        }
+        .onChange(of: goRequest == nil) { _, closed in
+            if closed {
+                DispatchQueue.main.async {
+                    if goRequest == nil { historySnapshotSource.presentedSource = nil }
+                }
+            }
+        }
+        .onDisappear {
+            historySnapshotSource.presentedSource = nil
+            if app.navigationPageCapture?.owner == historySnapshotSource.id { app.navigationPageCapture = nil }
+            clearHistorySwipe()
+        }
+        .overlay {
+            if let preview = historySwipe {
+                IOSHistoryPageTransition(outgoing: preview.outgoing, destination: preview.destination,
+                    title: preview.title, progress: preview.progress,
+                    direction: (preview.forward ? -1 : 1) * (layoutDirection == .rightToLeft ? -1 : 1))
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
         .studyTrailSheet(app: app)
         .task(id: readerEdition) {
@@ -335,6 +382,40 @@ struct IOSRootView: View {
             && !app.gettingStartedShown && !app.askBereanShown && app.idiomDraft == nil && !app.showStudyTrail
     }
 
+    private func clearHistorySwipe() {
+        historySwipe = nil
+        completingHistorySwipe = false
+        historySnapshotSource.frozenOutgoing = nil
+    }
+
+    private func cancelHistorySwipe() {
+        guard let id = historySwipe?.id, !completingHistorySwipe else { return }
+        withAnimation(.smooth(duration: 0.2), completionCriteria: .logicallyComplete) {
+            historySwipe?.progress = 0
+        } completion: {
+            if historySwipe?.id == id { clearHistorySwipe() }
+        }
+    }
+
+    private func finishHistorySwipe(forward: Bool, expectedVisit: NavigationGestureVisit) {
+        guard let id = historySwipe?.id, !completingHistorySwipe,
+              expectedVisit == app.navigationGestureVisit else { cancelHistorySwipe(); return }
+        completingHistorySwipe = true
+        withAnimation(.smooth(duration: 0.2), completionCriteria: .logicallyComplete) {
+            historySwipe?.progress = 1
+        } completion: {
+            guard historySwipe?.id == id else { return }
+            guard expectedVisit == app.navigationGestureVisit else { clearHistorySwipe(); return }
+            goFromHistoryEdge(forward: forward, expectedVisit: expectedVisit)
+            // Retain the destination image while SwiftUI installs/restores the actual page.
+            DispatchQueue.main.async {
+                DispatchQueue.main.async {
+                    if historySwipe?.id == id { clearHistorySwipe() }
+                }
+            }
+        }
+    }
+
     private func goFromHistoryEdge(forward: Bool, expectedVisit: NavigationGestureVisit) {
         guard !keyboardUp, expectedVisit == app.navigationGestureVisit else { return }
         if forward {
@@ -347,6 +428,7 @@ struct IOSRootView: View {
     }
 
     private func openGo(newTab: Bool = false) {
+        historySnapshotSource.presentedSource = historySnapshotSource.capture()
         GoTip().invalidate(reason: .actionPerformed)   // the hint has done its job once Go is used
         // Presentation and destination intent travel together. Separate state
         // variables can leave a newly presented sheet with the previous mode.

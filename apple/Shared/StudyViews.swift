@@ -1393,6 +1393,7 @@ struct CrossRefsView: View {
     var selectedVerses: [Int] = []
     let sourceTabID: String
     var performDestination: ((@escaping () -> Void) -> Void)?
+    var ordinaryOpeningIntent: TabOpeningIntent = .automatic
     @AppStorage("crossrefSource") private var source = "tske"
     @State private var loadedReference: String?
     @State private var groups: [ReferenceGroup] = []
@@ -1757,16 +1758,16 @@ struct CrossRefsView: View {
     }
 
     private func openReference(_ passage: ResolvedPassage, fromVerse: Int, newTab: Bool = true,
-                               intent: TabOpeningIntent = .automatic) {
+                               intent: TabOpeningIntent? = nil) {
         openDestination {
             app.recordStudyCrossReference(passage, sourceBook: bookId, chapter: chapter,
                                           edition: textId, verse: fromVerse > 0 ? fromVerse : nil)
-            app.visitScripture(passage, reuseTab: !newTab, returningTo: sourceTabID, intent: intent)
+            app.visitScripture(passage, reuseTab: !newTab, returningTo: sourceTabID, intent: intent ?? ordinaryOpeningIntent)
         }
     }
 
     private func openSourceNote(_ id: String) {
-        openDestination { app.openNote(id, fromList: sourceTabID) }
+        openDestination { app.openNote(id, fromList: sourceTabID, intent: ordinaryOpeningIntent) }
     }
 
     private func openDestination(_ action: @escaping () -> Void) {

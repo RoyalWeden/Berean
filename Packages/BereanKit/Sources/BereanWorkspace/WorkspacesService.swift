@@ -1,4 +1,5 @@
 import Foundation
+import BereanCore
 import BereanSQLite
 
 /// Saved workspaces (named layout + tab snapshot) — port of workspacesService.ts. `layoutJSON` / `stateJSON`
@@ -21,8 +22,9 @@ public final class WorkspacesService: @unchecked Sendable {
     }
 
     public func list() throws -> [SavedWorkspace] {
-        try db.query("SELECT id, name, created_at FROM workspaces ORDER BY created_at DESC").map {
-            SavedWorkspace(id: $0.values[0].string!, name: $0.values[1].string ?? "", createdAt: SessionsService.i64($0.values[2]) ?? 0)
+        try db.query("SELECT id, name, created_at, layout_json, state_json FROM workspaces ORDER BY created_at DESC").map {
+            SavedWorkspace(id: $0.values[0].string!, name: $0.values[1].string ?? "", createdAt: SessionsService.i64($0.values[2]) ?? 0,
+                           layoutJSON: $0.values[3].string, stateJSON: $0.values[4].string)
         }
     }
     public func save(name: String, layoutJSON: String, stateJSON: String) throws -> SavedWorkspace {
@@ -35,6 +37,21 @@ public final class WorkspacesService: @unchecked Sendable {
         try db.query("SELECT * FROM workspaces WHERE id = ?", [.text(id)]).first.map {
             SavedWorkspace(id: $0["id"]!.string!, name: $0["name"]?.string ?? "", createdAt: SessionsService.i64($0["created_at"]) ?? 0, layoutJSON: $0["layout_json"]?.string, stateJSON: $0["state_json"]?.string)
         }
+    }
+    /// Change only the icon in the original JSON object, retaining unknown legacy/client fields.
+    /// A malformed snapshot is left untouched rather than replaced with an empty workspace.
+    public func setIcon(_ id: String, to icon: String?) throws {
+        guard let workspace = try load(id) else { return }
+        var state: JSObject
+        if let json = workspace.stateJSON, !json.isEmpty {
+            guard let object = try JSON.parse(json).objectValue else { return }
+            state = object
+        } else {
+            state = JSObject()
+        }
+        state["icon"] = icon.map { .string(JSString($0)) }
+        try db.run("UPDATE workspaces SET state_json = ? WHERE id = ?", [.text(JSON.stringifyString(.object(state))), .text(id)])
+        onChange(DataChange(entity: "workspace", id: id, op: "upsert"))
     }
     public func delete(_ id: String) throws { try db.run("DELETE FROM workspaces WHERE id = ?", [.text(id)]); onChange(DataChange(entity: "workspace", id: id, op: "delete")) }
     public func rename(_ id: String, to name: String) throws { try db.run("UPDATE workspaces SET name = ? WHERE id = ?", [.text(name), .text(id)]); onChange(DataChange(entity: "workspace", id: id, op: "upsert")) }

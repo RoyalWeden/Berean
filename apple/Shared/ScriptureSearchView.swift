@@ -874,7 +874,7 @@ struct ScriptureSearchView: View {
                 ForEach(rowsToShow, id: \.id) { result in
                     TaggedSearchResultRow(passage: result.passage) {
                         rememberResultReturn(result.id)
-                        app.visitScripture(result.passage, returningTo: tabId)
+                        app.visitScripture(result.passage, returningTo: tabId, intent: .currentTab)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 6)
                     .overlay(alignment: .bottom) { Divider().padding(.leading, 16) }
@@ -901,7 +901,7 @@ struct ScriptureSearchView: View {
         // with an Open button for the passage itself.
         if !q.hasPrefix("\""), StrongsId.normalize(q) == nil, let passage = app.resolvePassage(q, preferring: currentText),
            passage.verse == nil || passage.verseGroups.count > 1 {
-            app.visitScripture(passage, returningTo: tabId)
+            app.visitScripture(passage, returningTo: tabId, intent: .currentTab)
             return
         }
         let qualified = app.editionQualifiedQuery(q)
@@ -1089,12 +1089,13 @@ struct ScriptureSearchView: View {
                 Spacer()
                 Button("Search Words Instead") { wordsInsteadOf = query }
                     .buttonStyle(.borderless).clickableCursor()
-                Button("Open \(target.label)") { app.visitScripture(target, reuseTab: false, returningTo: tabId) }
+                Button("Open \(target.label)") { app.visitScripture(target, reuseTab: false, returningTo: tabId, intent: .currentTab) }
                     .buttonStyle(.borderless).clickableCursor()
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             Divider()
-            CrossRefsView(bookId: target.bookId, chapter: target.chapter, verse: target.verse, textId: target.textId, sourceTabID: tabId)
+            CrossRefsView(bookId: target.bookId, chapter: target.chapter, verse: target.verse, textId: target.textId,
+                          sourceTabID: tabId, ordinaryOpeningIntent: .currentTab)
         }
     }
 
@@ -1327,7 +1328,7 @@ struct ScriptureSearchView: View {
     }
 
     private func openResult(_ hit: ScriptureHit, passage: ResolvedPassage, reuseTab: Bool = false,
-                            intent: TabOpeningIntent = .automatic) {
+                            intent: TabOpeningIntent = .currentTab) {
         rememberResultReturn(resultID(hit))
         app.visitScripture(passage, reuseTab: reuseTab, returningTo: tabId, intent: intent)
     }
@@ -1894,7 +1895,14 @@ private struct ScriptureSearchScopePicker: View {
             scopeSummary
             #endif
         }
+        #if os(iOS)
+        // Keep the list viewport at the sheet's bottom, like PassagePicker.
+        // Only its scroll content needs clearance for the floating Find field.
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        #else
         .padding(16)
+        #endif
         .onChange(of: page) { _, _ in find = ""; finding = false }
         .onChange(of: books.isEmpty) { _, isEmpty in
             guard isEmpty, showingSelectedBooks else { return }

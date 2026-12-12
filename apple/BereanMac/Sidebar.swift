@@ -15,7 +15,13 @@ struct BereanSidebar: View {
     @State private var tabRowsHeight: CGFloat = 0
     @State private var renaming: WorkspaceItem?
     @State private var deleting: WorkspaceItem?
-    @State private var savingSnapshot = false
+    @State private var savingSnapshot: WorkspaceItem?
+    @State private var showsWorkspaceSwitcher = false
+    @State private var pendingWorkspaceAction: WorkspaceAction?
+
+    private enum WorkspaceAction {
+        case rename(WorkspaceItem), snapshot(WorkspaceItem), delete(WorkspaceItem)
+    }
     @State private var showTabCleanup = false
     @State private var name = ""
     @State private var showsWorkspaceSearch = false
@@ -124,7 +130,10 @@ struct BereanSidebar: View {
             Button("Archive All Tabs") { archiveWithUndo(app.orderedTabs.map(\.id)) }
                 .disabled(app.orderedTabs.isEmpty)
         }
-        .sheet(isPresented: $showsWorkspaceSearch, onDismiss: { browsingWorkspace = nil }) {
+        .sheet(isPresented: $showsWorkspaceSearch, onDismiss: {
+            browsingWorkspace = nil
+            presentPendingWorkspaceAction()
+        }) {
             if let workspace = browsingWorkspace {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -150,15 +159,20 @@ struct BereanSidebar: View {
         .alert("Rename Workspace", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $name)
             Button("Rename") { if let r = renaming { app.rename(r, to: name) }; renaming = nil }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) { renaming = nil }
         }
         .confirmationDialog("Delete the workspace “\(deleting?.name ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete Workspace", role: .destructive) { if let d = deleting { app.delete(d) }; deleting = nil }
         } message: { Text("Its tabs are closed. This cannot be undone.") }
-        .alert("Save a Snapshot", isPresented: $savingSnapshot) {
+        .alert("Save a Snapshot", isPresented: Binding(get: { savingSnapshot != nil }, set: { if !$0 { savingSnapshot = nil } })) {
             TextField("Name", text: $name)
-            Button("Save") { app.saveWorkspace(named: name) }
-            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                if let workspace = savingSnapshot { app.saveSnapshot(of: workspace, named: name) }
+                savingSnapshot = nil
+            }
+            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) { savingSnapshot = nil }
         } message: { Text("Keeps a frozen copy of this workspace's tabs that you can reopen later, even after the tabs change.") }
     }
 
@@ -369,7 +383,10 @@ struct BereanSidebar: View {
                                         .help("Browse Tabs in \(workspace.displayName)")
                                     }
                                 }
+                                .contextMenu { workspaceActions(workspace) }
                                 .accessibilityActions {
+                                    Button("Rename Workspace") { beginRename(workspace) }
+                                    Button("Duplicate Workspace") { app.duplicate(workspace, openCopy: false) }
                                     if !workspace.isSaved {
                                         Button("Browse Tabs") { browsingWorkspace = workspace }
                                     }
@@ -422,70 +439,148 @@ struct BereanSidebar: View {
         showsWorkspaceSearch = false
     }
 
-    /// One Workspace control: the current workspace; its menu lists every workspace (live and saved) and the actions.
+    /// Real rows own their context menus; native NSMenu items cannot host reliable right-click actions.
     var workspaceSwitcher: some View {
-        let workspaces = app.workspaceItems
-        let current = workspaces.first { app.isCurrent($0) }
+        let current = app.currentWorkspace
         let currentLabel = current?.displayName ?? app.session.name
-        return Menu {
-            if let previous = app.recentWorkspaceTabs.first {
-                let title = previous.tab.navigationLabel
-                let label = previous.workspaceID == app.currentSessionId ? title : "\(title) · \(previous.workspaceName)"
-                Button("Return to \(label)", systemImage: "arrow.uturn.backward") {
-                    app.openWorkspaceTab(previous)
-                }
+        return Button { showsWorkspaceSwitcher.toggle() } label: {
+            HStack(spacing: 6) {
+                Label(currentLabel, systemImage: WorkspaceIcon.symbol(app.session.icon))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
             }
-            Button("Find Workspace or Tab…", systemImage: "magnifyingglass") {
-                workspaceQuery = ""
-                showsWorkspaceSearch = true
-            }
-            Divider()
-            ForEach(workspaces) { w in
-                Toggle(isOn: Binding(get: { app.isCurrent(w) }, set: { if $0 { app.open(w) } })) {
-                    Text(w.displayName == w.name || w.matchingNameLabel != nil ? w.menuLabel : w.displayName)
-                    Text(w.displayDetail)
-                }
-            }
-            Divider()
-            Button("New Workspace") { app.newWorkspace() }
-            Button("Archive Inactive Tabs…") { showTabCleanup = true }.disabled(app.inactiveTabs.isEmpty)
-            if let cur = current {
-                Button("Rename Workspace…") { name = cur.name; renaming = cur }
-                Button("Duplicate “\(cur.name)”") { app.duplicate(cur) }
-                Menu("Icon") {
-                    ForEach(WorkspaceIcon.all, id: \.name) { icon in
-                        Button(WorkspaceIcon.label(icon.name), systemImage: icon.symbol) { app.setSessionIcon(app.currentSessionId, icon.name) }
+            .fontWeight(.semibold)
+            .frame(maxWidth: 156, alignment: .leading)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.interactivePlain)
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(.quaternary.opacity(0.35), in: .capsule)
+        .help("Workspace: \(current?.menuLabel ?? app.session.name) — right-click a workspace to manage it")
+        .accessibilityLabel("Workspace \(currentLabel), \(current?.displayDetail ?? "")")
+        .popover(isPresented: $showsWorkspaceSwitcher, arrowEdge: .trailing) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let previous = app.recentWorkspaceTabs.first {
+                    let title = previous.tab.navigationLabel
+                    let label = previous.workspaceID == app.currentSessionId ? title : "\(title) · \(previous.workspaceName)"
+                    Button("Return to \(label)", systemImage: "arrow.uturn.backward") {
+                        showsWorkspaceSwitcher = false
+                        app.openWorkspaceTab(previous)
                     }
-                    Divider()
-                    Button("Default") { app.setSessionIcon(app.currentSessionId, nil) }
+                    .lineLimit(1)
                 }
-                Button("Save Snapshot…") { name = cur.name; savingSnapshot = true }
+                Button("Find Workspace or Tab…", systemImage: "magnifyingglass") {
+                    showsWorkspaceSwitcher = false
+                    workspaceQuery = ""
+                    showsWorkspaceSearch = true
+                }
                 Divider()
-                Button("Delete “\(cur.name)”…", role: .destructive) { deleting = cur }.disabled(!app.canDelete(cur))
-            }
-            let savedOnly = app.workspaceItems.filter(\.isSaved)
-            if !savedOnly.isEmpty {
-                Menu("Manage Saved") {
-                    ForEach(savedOnly) { w in
-                        Menu(w.name) {
-                            Button("Open") { app.open(w) }
-                            Button("Rename…") { name = w.name; renaming = w }
-                            Button("Delete…", role: .destructive) { deleting = w }
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(app.workspaceItems) { workspace in
+                            HStack(spacing: 4) {
+                                Button {
+                                    showsWorkspaceSwitcher = false
+                                    app.open(workspace)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: app.isCurrent(workspace) ? "checkmark" : WorkspaceIcon.symbol(workspace.icon))
+                                            .frame(width: 20)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(workspace.displayName).lineLimit(1)
+                                            Text(workspace.displayDetail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            if let preview = workspace.preview {
+                                                Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            }
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.vertical, 6)
+                                    .contentShape(.rect)
+                                }
+                                .buttonStyle(SidebarRowButtonStyle())
+                                .accessibilityLabel("\(workspace.menuLabel)\(app.isCurrent(workspace) ? ", current workspace" : "")")
+                                Menu {
+                                    workspaceActions(workspace)
+                                } label: {
+                                    Image(systemName: "ellipsis").frame(width: 26, height: 30).contentShape(.rect)
+                                }
+                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                                .accessibilityLabel("Manage \(workspace.menuLabel)")
+                                .help("Manage \(workspace.displayName)")
+                            }
+                            .contextMenu { workspaceActions(workspace) }
+                            .accessibilityActions {
+                                Button("Rename Workspace") { beginRename(workspace) }
+                                Button("Duplicate Workspace") { app.duplicate(workspace, openCopy: false) }
+                            }
                         }
                     }
                 }
+                .frame(maxHeight: 330)
+                Divider()
+                Button("New Workspace", systemImage: "plus") {
+                    showsWorkspaceSwitcher = false
+                    app.newWorkspace()
+                }
+                Button("Archive Inactive Tabs…") {
+                    showsWorkspaceSwitcher = false
+                    showTabCleanup = true
+                }.disabled(app.inactiveTabs.isEmpty)
             }
-        } label: {
-            Label(currentLabel, systemImage: WorkspaceIcon.symbol(app.session.icon))
-                .fontWeight(.semibold)
-                .lineLimit(1)
-                .frame(maxWidth: 156, alignment: .leading)
+            .buttonStyle(.interactivePlain)
+            .padding(12)
+            .frame(width: 350)
+            .onDisappear { presentPendingWorkspaceAction() }
         }
-        .menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(.quaternary.opacity(0.35), in: .capsule)
-        .help("Workspace: \(current?.menuLabel ?? app.session.name) — switch, create, rename, duplicate or delete workspaces")
-        .accessibilityLabel("Workspace \(currentLabel), \(current?.displayDetail ?? "")")
+    }
+
+    private func beginRename(_ workspace: WorkspaceItem) {
+        requestWorkspaceAction(.rename(workspace))
+    }
+
+    private func requestWorkspaceAction(_ action: WorkspaceAction) {
+        pendingWorkspaceAction = action
+        if showsWorkspaceSwitcher {
+            showsWorkspaceSwitcher = false
+        } else if showsWorkspaceSearch {
+            showsWorkspaceSearch = false
+        } else {
+            presentPendingWorkspaceAction()
+        }
+    }
+
+    private func presentPendingWorkspaceAction() {
+        guard let action = pendingWorkspaceAction else { return }
+        pendingWorkspaceAction = nil
+        switch action {
+        case .rename(let workspace): name = workspace.name; renaming = workspace
+        case .snapshot(let workspace): name = workspace.name; savingSnapshot = workspace
+        case .delete(let workspace): deleting = workspace
+        }
+    }
+
+    @ViewBuilder private func workspaceActions(_ workspace: WorkspaceItem) -> some View {
+        Button("Rename Workspace…", systemImage: "pencil") { beginRename(workspace) }
+        Button("Duplicate Workspace", systemImage: "plus.square.on.square") {
+            app.duplicate(workspace, openCopy: false)
+        }
+        Menu("Icon") {
+            ForEach(WorkspaceIcon.all, id: \.name) { icon in
+                Button(WorkspaceIcon.label(icon.name), systemImage: icon.symbol) { app.setIcon(icon.name, for: workspace) }
+            }
+            Divider()
+            Button("Default") { app.setIcon(nil, for: workspace) }
+        }
+        if !workspace.isSaved {
+            Button("Save Snapshot…", systemImage: "square.stack.3d.up") {
+                requestWorkspaceAction(.snapshot(workspace))
+            }
+        }
+        Divider()
+        Button("Delete Workspace…", role: .destructive) {
+            requestWorkspaceAction(.delete(workspace))
+        }.disabled(!app.canDelete(workspace))
     }
 
     // MARK: tabs

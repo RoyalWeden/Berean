@@ -172,7 +172,7 @@ extension AppModel {
             let ordered = preview.previewTabs(preferredSpace: snapshot.preferredSpace)
             let titles = ordered.map(\.workspacePreviewLabel)
             return WorkspaceItem(kind: .saved(workspace.id), name: workspace.name,
-                                 tabCount: tabs.count, icon: nil, tabTitles: titles)
+                                 tabCount: tabs.count, icon: snapshot.icon, tabTitles: titles)
         }
         return WorkspaceItem.distinguishingMatchingNames(live + saved)
     }
@@ -223,7 +223,7 @@ extension AppModel {
     }
 
     /// A copy of the workspace's tabs (fresh ids, same states and order) as a new live workspace.
-    func duplicate(_ item: WorkspaceItem) {
+    func duplicate(_ item: WorkspaceItem, openCopy: Bool = true) {
         let source: Session
         let order: [String]
         let preferredSpace: SpaceId?
@@ -253,7 +253,28 @@ extension AppModel {
         let copy = Session(id: Self.newId(), name: "\(item.name) Copy", icon: source.icon, tabs: tabs, activeTabId: active)
         sessions.append(copy)
         displayOrders[copy.id] = order.compactMap { idMap[$0] }
-        switchSession(copy.id, preferredSpace: preferredSpace)
+        if openCopy {
+            switchSession(copy.id, preferredSpace: preferredSpace)
+        } else {
+            if let preferredSpace { rememberWorkspaceSpace(copy.id, space: preferredSpace) }
+            scheduleSave()
+        }
+    }
+
+    /// Management actions resolve the captured identity again; they never navigate through the target.
+    func setIcon(_ icon: String?, for item: WorkspaceItem) {
+        switch item.kind {
+        case .live(let id): setSessionIcon(id, icon)
+        case .saved(let id):
+            attempt("Couldn’t change the workspace icon") { try workspaces?.setIcon(id, to: icon) }
+            refreshWorkspaces()
+        }
+    }
+
+    @discardableResult
+    func saveSnapshot(of item: WorkspaceItem, named name: String) -> Bool {
+        guard case .live(let id) = item.kind else { return false }
+        return saveWorkspace(named: name, sessionID: id)
     }
 
     /// Deletes the workspace: a live one's session (its linked saved copy too), or a saved snapshot.

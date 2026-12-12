@@ -145,6 +145,11 @@ final class AppModel {
         workspaceSpaces[currentSessionId] = activeSpace.rawValue
         UserLibrary.defaults.set(workspaceSpaces, forKey: "nativeWorkspaceSpaces")
     }
+    func rememberWorkspaceSpace(_ id: String, space: SpaceId) {
+        guard sessions.contains(where: { $0.id == id && !$0.tabs(in: space).isEmpty }) else { return }
+        workspaceSpaces[id] = space.rawValue
+        UserLibrary.defaults.set(workspaceSpaces, forKey: "nativeWorkspaceSpaces")
+    }
     private(set) var recentTabIDs = Array((UserLibrary.defaults.stringArray(forKey: "nativeRecentTabIDs") ?? []).prefix(20))
     private var workspaceRecentTabIDs = UserLibrary.defaults.dictionary(forKey: "nativeWorkspaceRecentTabIDs") as? [String: [String]] ?? [:]
 
@@ -872,7 +877,13 @@ final class AppModel {
     var printSettingsRevision = 0
     var customThemesRevision = 0
     /// Original "Clear all tab nav history".
-    func clearAllTabNavigation() { advanceNavigationGestureGeneration(); navigationHistory.removeAll() }
+    func clearAllTabNavigation() {
+        advanceNavigationGestureGeneration()
+        navigationHistory.removeAll()
+        #if os(iOS)
+        navigationPageImages.removeAll()
+        #endif
+    }
     var tabNavEntryCount: Int { navigationHistory.count }
 
     @discardableResult
@@ -1121,10 +1132,11 @@ final class AppModel {
     func refreshWorkspaces() { savedWorkspaces = (try? workspaces?.list()) ?? [] }
 
     @discardableResult
-    func saveWorkspace(named name: String) -> Bool {
+    func saveWorkspace(named name: String, sessionID: String? = nil) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, let workspaces else { return false }
-        let state = WorkspaceSnapshot.stateJSON(for: session, displayOrder: displayOrders[currentSessionId], preferredSpace: activeSpace)
+        let targetID = sessionID ?? currentSessionId
+        guard !name.isEmpty, let workspaces, let target = sessions.first(where: { $0.id == targetID }) else { return false }
+        let state = WorkspaceSnapshot.stateJSON(for: target, displayOrder: displayOrders[targetID], preferredSpace: workspaceReadingSpace(targetID))
         guard (try? workspaces.save(name: name, layoutJSON: Self.legacyDefaultPanelLayout, stateJSON: state)) != nil else { return false }
         refreshWorkspaces(); return true
     }
@@ -1280,6 +1292,9 @@ final class AppModel {
         let returnID = TabCloseDestination.resolve(closing: tabId, ordered: ordered.map(\.id), recent: recent)
         if wasActive { advanceNavigationGestureGeneration() }
         navigationHistory.remove(tabId)
+        #if os(iOS)
+        navigationPageImages.removeAll { $0.location.tab.id == tabId }
+        #endif
         defer {
             if wasActive, let id = returnID, let previous = findTab(id) { select(id, in: previous.spaceId, rememberPrevious: false) }
         }
@@ -1432,7 +1447,7 @@ final class AppModel {
                    Self.selectionLocation(before) != Self.selectionLocation(after) {
                     sessions[sessionIndex].tabs[sp]![idx].state.remove("nativeSelectedVerses")
                 }
-                navigationHistory.record(historyLocation(before), in: tabId, limit: tabNavMaxStack)
+                recordHistoryLocation(historyLocation(before), in: tabId, limit: tabNavMaxStack)
             }
             if Self.pdfDocumentID(in: before) != Self.pdfDocumentID(in: after) {
                 invalidatePdfDocument(for: tabId)
@@ -1465,6 +1480,36 @@ final class AppModel {
     }
 
     // MARK: in-tab history (⌘[ / ⌘]) — the place a tab shows, not presentation details like scroll or panels
+
+    #if os(iOS)
+    /// Read-only page images belong to this process, never the library or sync payload.
+    @ObservationIgnored var navigationPageCapture: (owner: UUID, capture: () -> UIImage?)?
+    @ObservationIgnored private var navigationPageImages: [(location: TabHistoryLocation, data: Data)] = []
+
+    func historyPagePreview(forward: Bool) -> (title: String, image: UIImage?)? {
+        guard let tab = activeTab, let target = navigationHistory.peek(in: tab.id, forward: forward) else { return nil }
+        let image = navigationPageImages.last { $0.location == target }.flatMap { UIImage(data: $0.data) }
+        return (target.tab.navigationLabel, image)
+    }
+
+    private func captureHistoryPage(_ location: TabHistoryLocation) {
+        guard activeTab?.id == location.tab.id, let image = navigationPageCapture?.capture(),
+              let data = image.jpegData(compressionQuality: 0.85), data.count <= 4_000_000 else { return }
+        navigationPageImages.removeAll { $0.location == location }
+        navigationPageImages.append((location, data))
+        // Compressed, bounded snapshots avoid retaining dozens of full decoded screen buffers.
+        while navigationPageImages.count > 120 || navigationPageImages.reduce(0, { $0 + $1.data.count }) > 24_000_000 {
+            navigationPageImages.removeFirst()
+        }
+    }
+    #endif
+
+    private func recordHistoryLocation(_ location: TabHistoryLocation, in tabID: String, limit: Int) {
+        #if os(iOS)
+        captureHistoryPage(location)
+        #endif
+        navigationHistory.record(location, in: tabID, limit: limit)
+    }
 
     private struct TabHistoryLocation: Equatable {
         var tab: BereanWorkspace.Tab
@@ -1566,6 +1611,11 @@ final class AppModel {
             return true
         }
         let previous = historyLocation(current)
+        #if os(iOS)
+        // A cross-Space replacement removes the host from activeSpace before recording history.
+        // Capture while the outgoing host still owns this scene.
+        if current.spaceId != space { captureHistoryPage(previous) }
+        #endif
         let distinctOrigin = origin?.id == current.id ? nil : origin
         let destination = BereanWorkspace.Tab(id: current.id, spaceId: space, type: type.rawValue,
                                               title: title, state: type == .search ? SearchOptionsStore.capturing(state) : state,
@@ -1576,7 +1626,7 @@ final class AppModel {
         if scriptureHistoryRestore?.tabID == current.id { scriptureHistoryRestore = nil }
         if compareHistoryRestore?.tabID == current.id { compareHistoryRestore = nil }
         advanceNavigationGestureGeneration()
-        navigationHistory.record(previous, in: current.id, limit: tabNavMaxStack)
+        recordHistoryLocation(previous, in: current.id, limit: tabNavMaxStack)
         noteListReturnTabs.removeValue(forKey: current.id)
         notesBrowseOptions.removeValue(forKey: current.id)
         lexiconSearches.removeValue(forKey: current.id)
@@ -2266,8 +2316,12 @@ final class AppModel {
     func goForward() { traverseHistory(forward: true) }
 
     private func traverseHistory(forward: Bool) {
-        guard let current = activeTab,
-              let location = navigationHistory.traverse(in: current.id, current: historyLocation(current), forward: forward) else { return }
+        guard let current = activeTab else { return }
+        let outgoing = historyLocation(current)
+        #if os(iOS)
+        captureHistoryPage(outgoing)
+        #endif
+        guard let location = navigationHistory.traverse(in: current.id, current: outgoing, forward: forward) else { return }
         advanceNavigationGestureGeneration()
         restoreLocation(location, for: current.id)
     }
@@ -2690,7 +2744,7 @@ final class AppModel {
     private func recordAuxiliaryLocationChange(from previous: TabHistoryLocation) {
         guard let tab = activeTab, tab.id == previous.tab.id, previous != historyLocation(tab) else { return }
         advanceNavigationGestureGeneration()
-        navigationHistory.record(previous, in: tab.id, limit: tabNavMaxStack)
+        recordHistoryLocation(previous, in: tab.id, limit: tabNavMaxStack)
     }
 
     func openNotesHome(newTab: Bool = false, preferActiveTab: Bool = false, preserveSearch: Bool = false,

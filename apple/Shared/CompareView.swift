@@ -195,6 +195,7 @@ private struct CompareIndependentMeasurementKey: PreferenceKey {
 private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
     let rows: [ChapterVerseRow]
     let compact: Bool
+    let topMargin: CGFloat
     let bottomMargin: CGFloat
     let renderingKey: String
     let scope: Scope
@@ -297,6 +298,7 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
             }
         }
         .coordinateSpace(name: coordinate)
+        .contentMargins(.top, topMargin, for: .scrollContent)
         .contentMargins(.bottom, bottomMargin, for: .scrollContent)
         .scrollPosition($position, anchor: .top)
         .modifier(CompareOutlineViewport(coordinate: selectionCoordinate, scope: .column(selectionColumn)))
@@ -915,9 +917,6 @@ struct CompareView: View {
     @State private var independentScrollCommands: [Int: CompareIndependentScrollCommand] = [:]
     @State private var visibleStackedVerses: [Int: Set<Int>] = [:]
     @State private var scrollingColumn: Int?
-    #if os(macOS)
-    @State private var wheelDriver: (deadline: TimeInterval, column: Int)?
-    #endif
     @State private var lastScrolledColumn: Int?
     @State private var visibleAlignedVerses: Set<Int> = []
     @State private var columnViewportArrival: ColumnViewportArrival?
@@ -927,13 +926,9 @@ struct CompareView: View {
     @State private var sharedScrollPosition = ScrollPosition()
     @State private var restoredSharedScroll: SharedViewportScope?
     @State private var sharedUserScroll: SharedViewportScope?
-    @State private var sharedMeasuredOffset: (scope: SharedViewportScope, offset: CGFloat)?
     @State private var sharedCoordinateSpace = UUID()
     @State private var sharedPrecision = SharedPrecisionReading()
     @State private var sharedPrecisionPlacement: SharedPrecisionPlacement?
-    #if os(macOS)
-    @State private var sharedWheelDriver: (scope: SharedViewportScope, deadline: TimeInterval)?
-    #endif
 
     private struct ViewportScope: Equatable {
         let passage: String
@@ -1032,6 +1027,13 @@ struct CompareView: View {
     }
 
     @MainActor private final class SharedPrecisionReading {
+        // Native scroll samples and wheel leases are imperative bookkeeping.
+        // Updating them must not invalidate the comparison's rendered content.
+        var sharedMeasuredOffset: (scope: SharedViewportScope, offset: CGFloat)?
+        #if os(macOS)
+        var sharedWheelDriver: (scope: SharedViewportScope, deadline: TimeInterval)?
+        var wheelDriver: (deadline: TimeInterval, column: Int)?
+        #endif
         var native: SharedNativeSample?
         var measured: SharedMeasurements?
         var presenterFrames = ComparePresenterFrames()
@@ -1593,6 +1595,33 @@ struct CompareView: View {
         return selected.isEmpty ? state.verse.map { [$0] } ?? [] : selected
     }
 
+    // Clear only the opening content; the scrolling viewport continues beneath
+    // the individual glass controls instead of beginning below a header band.
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .subheadline) private var columnHeaderTitleHeight: CGFloat = 22
+    #endif
+
+    private var columnHeaderClearance: CGFloat {
+        #if os(iOS)
+        max(44, columnHeaderTitleHeight * 2) + 12
+        #else
+        44
+        #endif
+    }
+
+    private func alignedHeaderClearance(_ columns: [CompareColumn]) -> CGFloat {
+        let hasChapterQualifier = columns.contains { column in
+            Set(rows.values.compactMap { $0[column.id]?.chapter }).count > 1
+        }
+        let height = columnHeaderClearance + (hasChapterQualifier ? 20 : 0)
+        #if os(macOS)
+        if prefersStackedComparison || compareWidth < CGFloat(columns.count) * 280 + 60 {
+            return height * CGFloat(columns.count)
+        }
+        #endif
+        return height
+    }
+
     private func sharedColumnHeaders(_ columns: [CompareColumn]) -> some View {
         let available = availableColumnIDs
         #if os(macOS)
@@ -1772,7 +1801,7 @@ struct CompareView: View {
             #if os(iOS)
             phoneColumnHeader(column, columns: columns)
             #else
-            macColumnPassageControls(column)
+            macColumnPassageControls(column, columns: columns)
             #endif
             let chapterNames = Set(rows.values.compactMap { $0[column.id]?.chapter }).sorted().map {
                 Reference.readerChapterLabel(column.book, $0, textId: column.text)
@@ -1788,14 +1817,7 @@ struct CompareView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        #if os(iOS)
         return heading
-        #else
-        return HStack(spacing: 4) {
-            heading
-            columnActions(column, columns: columns)
-        }
-        #endif
     }
 
     private func materializeBookmarkColumns() {
@@ -2025,7 +2047,7 @@ struct CompareView: View {
         case .independent:
             return
         }
-        let measuredOffset = sharedMeasuredOffset.flatMap { $0.scope == scope ? $0.offset : nil }
+        let measuredOffset = sharedPrecision.sharedMeasuredOffset.flatMap { $0.scope == scope ? $0.offset : nil }
         let atStart = measuredOffset == 0
         let precise = atStart ? nil : measuredSharedAnchor(scope)
         let anchor = precise ?? semantic
@@ -2068,7 +2090,7 @@ struct CompareView: View {
             ? SharedPrecisionPlacement(scope: scope, anchor: anchor) : nil
         sharedPrecision.userOffset = nil
         if updateActive {
-            sharedMeasuredOffset = nil
+            sharedPrecision.sharedMeasuredOffset = nil
             app.compareScrollOffsets[tabId]?.removeValue(forKey: scope.key)
         }
         rememberSharedVisit(.position(anchor), scope: scope, coordinate: compatible, updateActive: updateActive)
@@ -2145,11 +2167,9 @@ struct CompareView: View {
 
     private func alignedComparison(_ state: BibleState, _ columns: [CompareColumn], passage: String) -> some View {
         let scope = sharedViewportScope(passage, layout: .aligned)
-        return VStack(spacing: 0) {
-            sharedColumnHeaders(columns)
-            Divider()
+        return ZStack(alignment: .top) {
             ScrollViewReader { proxy in
-            restoredCompareScroll(scope, initialJump: {
+            restoredCompareScroll(scope, topMargin: alignedHeaderClearance(columns), initialJump: {
                 if placePickedColumnJump(scope, proxy: proxy) { return }
                 if placeSelectedSharedVisit(scope, proxy: proxy) {
                     arrivingAlignedAnchor = nil
@@ -2221,6 +2241,7 @@ struct CompareView: View {
                 }
             }
             }
+            sharedColumnHeaders(columns)
         }
     }
 
@@ -2257,6 +2278,7 @@ struct CompareView: View {
     }
 
     private func restoredCompareScroll<Content: View>(_ scope: SharedViewportScope,
+                                                      topMargin: CGFloat = 0,
                                                       initialJump: @escaping () -> Void,
                                                       @ViewBuilder content: () -> Content) -> some View {
         let taskScope = SharedViewportTaskScope(viewport: scope, ready: isCurrentSharedViewport(scope))
@@ -2276,6 +2298,7 @@ struct CompareView: View {
             }
         }
             .coordinateSpace(name: sharedCoordinateSpace)
+            .contentMargins(.top, topMargin, for: .scrollContent)
             .contentMargins(.bottom, comparisonActionClearance, for: .scrollContent)
             .scrollPosition($sharedScrollPosition)
             .modifier(CompareOutlineViewport(coordinate: comparisonOverlayCoordinate))
@@ -2286,7 +2309,7 @@ struct CompareView: View {
                 sharedPrecision.native = sample
                 guard restoredSharedScroll == scope else { return }
                 let offset = sample.viewport.offset
-                sharedMeasuredOffset = (scope, offset)
+                sharedPrecision.sharedMeasuredOffset = (scope, offset)
                 app.compareScrollOffsets[tabId, default: [:]][scope.key] = offset
                 if isSharedUserScroll(scope) {
                     #if os(macOS)
@@ -2317,7 +2340,7 @@ struct CompareView: View {
                 CompareWheelRegion {
                     guard restoredSharedScroll == scope, isCurrentSharedViewport(scope) else { return }
                     sharedPrecisionPlacement = nil
-                    sharedWheelDriver = (scope, ProcessInfo.processInfo.systemUptime + 0.25)
+                    sharedPrecision.sharedWheelDriver = (scope, ProcessInfo.processInfo.systemUptime + 0.25)
                 }
                 .allowsHitTesting(false)
             }
@@ -2361,13 +2384,13 @@ struct CompareView: View {
         sharedPrecision.userOffset = nil
         sharedPrecision.acknowledgedStamp = nil
         #if os(macOS)
-        sharedWheelDriver = nil
+        sharedPrecision.sharedWheelDriver = nil
         #endif
     }
 
     private func isSharedUserScroll(_ scope: SharedViewportScope) -> Bool {
         #if os(macOS)
-        if let sharedWheelDriver, sharedWheelDriver.scope == scope,
+        if let sharedWheelDriver = sharedPrecision.sharedWheelDriver, sharedWheelDriver.scope == scope,
            ProcessInfo.processInfo.systemUptime <= sharedWheelDriver.deadline { return true }
         #endif
         return sharedUserScroll == scope
@@ -2408,12 +2431,10 @@ struct CompareView: View {
         let presenter = presenterSources(for: .independent)
         return HStack(spacing: spacing) {
             ForEach(columns) { column in
-                VStack(spacing: 0) {
-                    independentHeader(column, columns: columns, compact: compact)
-                        .padding(.horizontal, compact ? 4 : 12)
-                    Divider()
+                ZStack(alignment: .top) {
                     CompareIndependentViewport(
-                        rows: independentRows[column.id] ?? [], compact: compact, bottomMargin: comparisonActionClearance,
+                        rows: independentRows[column.id] ?? [], compact: compact,
+                        topMargin: columnHeaderClearance, bottomMargin: comparisonActionClearance,
                         renderingKey: renderingKey, scope: taskScope,
                         jumpRevision: pendingPickedColumnJump.flatMap { $0.target.column == column.id ? $0.id : nil }
                             ?? app.scriptureJumpRequest?.revision,
@@ -2449,7 +2470,7 @@ struct CompareView: View {
                         },
                         beganWheel: {
                             #if os(macOS)
-                            wheelDriver = (ProcessInfo.processInfo.systemUptime + 0.25, column.id)
+                            sharedPrecision.wheelDriver = (ProcessInfo.processInfo.systemUptime + 0.25, column.id)
                             lastScrolledColumn = column.id
                             #endif
                         },
@@ -2459,7 +2480,9 @@ struct CompareView: View {
                                             selected: selectionNumbers(in: column).contains(row.verseNum))
                     }
                     .id(column.bookmarkColumn)
-
+                    independentHeader(column, columns: columns, compact: compact)
+                        .padding(.horizontal, compact ? 4 : 12)
+                        .padding(.top, 6)
                 }
                 #if os(macOS)
                 .frame(width: columnWidth(column, columns: columns, space: space))
@@ -2494,7 +2517,7 @@ struct CompareView: View {
 
     private func drivesScrollSync(_ column: Int) -> Bool {
         #if os(macOS)
-        if let wheelDriver, ProcessInfo.processInfo.systemUptime <= wheelDriver.deadline {
+        if let wheelDriver = sharedPrecision.wheelDriver, ProcessInfo.processInfo.systemUptime <= wheelDriver.deadline {
             return wheelDriver.column == column
         }
         #endif
@@ -2620,8 +2643,9 @@ struct CompareView: View {
                     stackedVerses(column, scope: scope,
                                   presenterSource: presenter[column.id])
                 } header: {
+                    // Native pinned section headers already overlay their scrolling
+                    // section. Blur only the capsule, never the full section width.
                     independentHeader(column, columns: columns)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 10))
                 }
             }
         }
@@ -2634,8 +2658,7 @@ struct CompareView: View {
             .padding(.horizontal, compact ? 2 : 8)
         #else
         HStack {
-            macColumnPassageControls(column)
-            columnActions(column, columns: columns)
+            macColumnPassageControls(column, columns: columns)
         }
         .padding(.horizontal, compact ? 2 : 8)
         #endif
@@ -2759,34 +2782,29 @@ struct CompareView: View {
     #if os(iOS)
     private func phoneColumnHeader(_ column: CompareColumn, columns: [CompareColumn]) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: ScriptureView.readerBarSpacing) {
-                phoneColumnPassageControls(column)
+            HStack(spacing: 2) {
+                columnChapterButton(column, delta: -1)
+                columnPassageButton(column).frame(minWidth: 88)
+                columnChapterButton(column, delta: 1)
                 columnActions(column, columns: columns)
             }
-            VStack(alignment: .trailing, spacing: 0) {
-                phoneColumnPassageControls(column)
+            HStack(spacing: 2) {
+                columnPassageButton(column)
                 columnActions(column, columns: columns)
             }
         }
-    }
-
-    private func phoneColumnPassageControls(_ column: CompareColumn) -> some View {
-        HStack(spacing: 2) {
-            columnChapterButton(column, delta: -1)
-            columnPassageButton(column)
-            columnChapterButton(column, delta: 1)
-        }
-        .frame(minWidth: 140, maxWidth: 240)
+        .frame(maxWidth: 320)
         .buttonStyle(.interactivePlain)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 4)
         .glassEffectCompat(interactive: true)
     }
     #else
-    private func macColumnPassageControls(_ column: CompareColumn) -> some View {
+    private func macColumnPassageControls(_ column: CompareColumn, columns: [CompareColumn]) -> some View {
         HStack(spacing: 2) {
             columnChapterButton(column, delta: -1)
             columnPassageButton(column)
             columnChapterButton(column, delta: 1)
+            columnActions(column, columns: columns)
         }
         .buttonStyle(.interactivePlain)
         .padding(.horizontal, 4)
@@ -4306,13 +4324,13 @@ struct CompareView: View {
         scrollingColumn = nil
         lastScrolledColumn = nil
         #if os(macOS)
-        wheelDriver = nil
-        sharedWheelDriver = nil
+        sharedPrecision.wheelDriver = nil
+        sharedPrecision.sharedWheelDriver = nil
         #endif
         sharedScrollPosition = ScrollPosition()
         restoredSharedScroll = nil
         sharedUserScroll = nil
-        sharedMeasuredOffset = nil
+        sharedPrecision.sharedMeasuredOffset = nil
         sharedPrecisionPlacement = nil
         sharedPrecision.native = nil
         sharedPrecision.measured = nil
@@ -4347,7 +4365,7 @@ struct CompareView: View {
             }
         }
         let alignedScope = sharedViewportScope(oldPassage, layout: .aligned)
-        let alignedOffset = sharedMeasuredOffset.flatMap { $0.scope == alignedScope ? $0.offset : nil }
+        let alignedOffset = sharedPrecision.sharedMeasuredOffset.flatMap { $0.scope == alignedScope ? $0.offset : nil }
         return ColumnViewportArrival(viewport: destination, verses: independentAnchors,
             independent: preciseArrivals, preferredColumns: preferredColumns,
             alignedVerse: layout == .aligned ? visibleAlignedVerses.min() : nil,

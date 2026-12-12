@@ -9,6 +9,11 @@ public struct TabNavigationHistory<Location: Equatable> {
     public func canGoBack(in tabID: String) -> Bool { !(back[tabID] ?? []).isEmpty }
     public func canGoForward(in tabID: String) -> Bool { !(forward[tabID] ?? []).isEmpty }
 
+    /// The next traversal destination without consuming it or changing either stack.
+    public func peek(in tabID: String, forward movingForward: Bool) -> Location? {
+        movingForward ? forward[tabID]?.last : back[tabID]?.last
+    }
+
     public mutating func record(_ location: Location, in tabID: String, limit: Int) {
         if back[tabID]?.last != location { back[tabID, default: []].append(location) }
         back[tabID] = Array((back[tabID] ?? []).suffix(max(1, limit)))
