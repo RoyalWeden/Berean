@@ -5,8 +5,8 @@ import BereanReference
 import BereanText
 import BereanWorkspace
 
-/// Native reference understanding on top of the shared `Reference.parse` (which stays byte-identical to the existing
-/// parser and is golden-pinned):
+/// Native reference understanding on top of the shared `Reference.parse` (golden-compatible with the existing
+/// parser and extended with explicit compound-work shortcuts):
 /// - a bare book name ("Obadiah", "Didache", "Recognitions 3") opens that book's first chapter, in whichever text has it;
 /// - in a single-chapter book, "Jude 5" / "Obadiah 3" means verse 5 / 3 of its only chapter (the usual convention);
 /// - a book not in the current text resolves to the first text that has it.

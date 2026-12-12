@@ -1,12 +1,19 @@
 import BereanCore
 
 extension Reference {
-    // Regex sources are the TypeScript ones verbatim (JSRegex gives them JavaScript meaning).
+    // JSRegex keeps the shared JavaScript semantics; compound-work shortcuts
+    // also accept the native quick-navigation spellings below.
     static let recognitionsRegex = JSRegex(
         #"^(?:rcl|recognitions(?: of clement)?|recog clement|rec clem|roc)\s+(\d{1,2}|i|ii|iii|iv|v|vi|vii|viii|ix|x)\b"#
         + #"(?:[\s:]\s*(?:Chapter\s+)?(\d+)(?:\s*[:.]\s*(\d+))?)?"# + #"(?:\s+(LXX)\b)?$"#, ignoreCase: true)
+    static let quickRecognitionsRegex = JSRegex(
+        #"^(?:rcl|recognitions(?: of clement)?|recog clement|rec clem|roc|recog|rec)\s*(?:book\s+)?(\d{1,2}|i|ii|iii|iv|v|vi|vii|viii|ix|x)\b"#
+        + #"(?:[\s:]\s*(?:Chapter\s+)?(\d+)(?:\s*[:.]\s*(\d+))?)?"# + #"(?:\s+(LXX)\b)?$"#, ignoreCase: true)
     static let hermasRegex = JSRegex(
         #"^(?:hermas|shepherd of hermas|her|shep hermas)\s*,?\s*(vision|visions|mandate|mandates|similitude|similitudes)\s+(\d{1,2})(?:[.\s](\d{1,2}))?(?:\s*:\s*(\d+))?(?:\s+(LXX)\b)?$"#,
+        ignoreCase: true)
+    static let quickHermasRegex = JSRegex(
+        #"^(?:hermas|shepherd of hermas|her|shep hermas)\s*,?\s*(vision|visions|vis|mandate|mandates|mand|man|commands?|similitude|similitudes|sim|parables?)\s*(\d{1,2})[.\s](\d{1,2})(?:\s*:\s*(\d+))?(?:\s+(LXX)\b)?$"#,
         ignoreCase: true)
     static let mainRegex = JSRegex(
         #"^((?:\d\s*)?\w[\w\s,]*?)\.?(?:,?\s*Book\s+(\d{1,3}))?,?\s*(?:Chapter\s+)?(\d+)(?:\s*[:.]\s*(\d+)(?:\s*[-–]\s*(?:(\d+)\s*[:.]\s*(\d+)|(\d+)))?((?:\s*,\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?)+)?|\s*[-–]\s*(\d+))?(?:\s+(LXX)\b)?$"#,
@@ -15,8 +22,11 @@ extension Reference {
     static let verseGroupRegex = JSRegex(#"^(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?$"#)
     static let canonicalInputRegex = JSRegex(#"^((?:\d\s*)?\w[\w\s]*?)\s*(\d+)(?:\s*[:.]\s*(\d+)(?:\s*[-–]\s*(\d+))?|\s*[-–]\s*(\d+))?$"#, ignoreCase: true)
 
-    static let hermasSectionBook = ["vision": "HER_VIS", "visions": "HER_VIS", "mandate": "HER_MAN", "mandates": "HER_MAN",
-                                    "similitude": "HER_SIM", "similitudes": "HER_SIM"]
+    static let hermasSectionBook = ["vision": "HER_VIS", "visions": "HER_VIS", "vis": "HER_VIS",
+                                    "mandate": "HER_MAN", "mandates": "HER_MAN", "mand": "HER_MAN", "man": "HER_MAN",
+                                    "command": "HER_MAN", "commands": "HER_MAN",
+                                    "similitude": "HER_SIM", "similitudes": "HER_SIM", "sim": "HER_SIM",
+                                    "parable": "HER_SIM", "parables": "HER_SIM"]
 
     /// Internal result with JavaScript numbers (doubles) so validation matches TypeScript exactly.
     struct RawRef {
@@ -74,14 +84,14 @@ extension Reference {
         return romanToArabic[JSText.upper(tok)].flatMap { JSText.parseInt($0) }
     }
 
-    static func tryGenericRecognitions(_ norm: String) -> RawRef? {
-        guard let m = recognitionsRegex.match(norm) else { return nil }
+    static func tryGenericRecognitions(_ norm: String, regex: JSRegex = recognitionsRegex) -> RawRef? {
+        guard let m = regex.match(norm) else { return nil }
         guard let bookNum = romanOrArabicToNumber(m[1]!), bookNum != 0, let chapter = m[2] else { return nil }
         return finishResolved("RCL\(JSNumber.toString(bookNum))", JSText.parseInt(chapter)!, m[3].flatMap { JSText.parseInt($0) }, nil, nil, suffix: m[4])
     }
 
-    static func tryHermasSection(_ norm: String, hermas: HermasText) -> RawRef? {
-        guard let m = hermasRegex.match(norm), let bookId = hermasSectionBook[JSText.lower(m[1]!)] else { return nil }
+    static func tryHermasSection(_ norm: String, hermas: HermasText, regex: JSRegex = hermasRegex) -> RawRef? {
+        guard let m = regex.match(norm), let bookId = hermasSectionBook[JSText.lower(m[1]!)] else { return nil }
         let section = JSText.parseInt(m[2]!)!
         let sub = m[3].flatMap { JSText.parseInt($0) }
         guard let chapter = hermasDbChapter(bookId, section: section, sub: sub, hermas: hermas) else { return nil }
@@ -110,6 +120,16 @@ extension Reference {
         if s.isEmpty { return nil }
         let norm = stripAbbreviationPeriods(JSText.collapseWhitespace(s))
         if let r = tryGenericRecognitions(norm) ?? tryHermasSection(norm, hermas: hermas) { return r }
+        // New shortcuts require both coordinates. Invalid shortcuts must not
+        // fall through to a different book/verse. Keep legacy canonical forms
+        // and their existing raw-chapter fallback unchanged.
+        if recognitionsRegex.match(norm) == nil,
+           let match = quickRecognitionsRegex.match(norm), match[2] != nil {
+            return tryGenericRecognitions(norm, regex: quickRecognitionsRegex)
+        }
+        if hermasRegex.match(norm) == nil, quickHermasRegex.match(norm) != nil {
+            return tryHermasSection(norm, hermas: hermas, regex: quickHermasRegex)
+        }
 
         func finish(_ bookRaw: String, _ bookNum: Double?, _ chapter: Double, _ verse: Double?, _ endVerse: Double?, _ endChapter: Double?,
                     _ suffix: String?, _ commaList: String?) -> RawRef? {
