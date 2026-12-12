@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December12: additive compound-work shortcuts, current-tab desktop Search results, actual-page iPhone history preview, inactive-workspace actions and floating Compare controls delivered with scoped acceptance. Imported optional-pipe tables now render/edit without changing source conventions. Overall parity remains partial; see [exact evidence/limits](OWNER-UX-2026-12-12.md) and [table evidence](NOTES-TABLE-COMPATIBILITY-2026-12-12.md).
+
 December 12 — Copied dictionary headings retain cards/navigation through bold, italic, highlight and supported inline formatting at2762f5d7. Mac ordinary-link-OFF and iPhone same-host header/Back accepted; broader automatic-block parity remains open. [Evidence](NOTES-FORMATTED-DICTIONARY-2026-12-12.md).
 
 December 11 — Workspace recognition is refined at `4ac46438` with shared preferred-Space previews and direct iPhone Rename. Exact duplicate suggestions preserve process-local navigation trails. Scoped Mac/iPhone acceptance passed; broad snapshot/accessibility/archive-history parity is not claimed. [Evidence](WORKSPACE-ORGANIZATION-2026-12-11.md).
@@ -553,7 +555,7 @@ Both native builds and the full 370-test package run passed. Existing parity gap
 - **Mac vs iPhone (original):** —
 - **Original files:** `src/components/notes/{NotesHomePanel,NotesFolderView,NotesBoardView,NotesList,NoteContextMenu,NoteIcon*,NoteStatusDropdown,folderTreeGeometry}.tsx`, `src/mobile/notes/{NotesHomePage,VirtualNoteList,TrashPage,FolderPicker,notesHomeModel}.ts(x)`, `notesService` folder functions.
 - **Known original defects:** Folder delete cascades (`folderDeleteDeep`) rely on sync `dependents`.
-- **Native Mac / iPhone:** 🟡 / 🟡 — Notes supports folder navigation, List/Gallery, sort/group, bulk selection/share, pin/trash/restore and scoped search. Gallery opening and return passed on Mac and iPhone simulator. Layout and All Notes location survived relaunch on both platforms. Collapsible sections and hidden-selection counts are implemented and runtime checked on Mac and simulator. Board and broader accessibility QA remain.
+- **Native Mac / iPhone:** 🟡 / 🟡 — Notes supports folder navigation, List/Gallery, sort/group, bulk selection/share, pin/trash/restore and scoped search. Gallery opening and return passed on Mac and iPhone simulator. Layout and All Notes location survived relaunch on both platforms. Collapsible sections and hidden-selection counts are implemented and runtime checked on Mac and simulator. Board was already delivered and scoped iPhone status-lane/drag acceptance recorded on November22 (9e820567); broader Board/accessibility QA remains.
 - **Native files:** NotesViews.swift NotesHomeView
 - **Acceptance:** the original workflow above completes natively on each applicable platform, exercised in the running app; data contracts unchanged (golden where a service exists).
 

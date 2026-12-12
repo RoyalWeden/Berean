@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+December12 latest — [Owner UX and quick-navigation evidence](OWNER-UX-2026-12-12.md): actual-page iPhone history previews, inactive-workspace actions, current-tab desktop Search results, Compare overlays and `rec 7 6`/Hermas shortcuts; [optional-pipe Notes tables](NOTES-TABLE-COMPATIBILITY-2026-12-12.md): source-preserving imported tables and structural-action acceptance. Remaining CC45–48 packets are in AI-WORK-QUEUE; begin with paired HANDOFF/CURRENT.
+
 December 12 — [Formatted dictionary blocks](NOTES-FORMATTED-DICTIONARY-2026-12-12.md): original/native discrepancy, source-preserving fix, Mac/iPhone runtime, hosted compiler correction and CC44 follow-up.
 
 December 11 — [Workspace recognition and safe cleanup](WORKSPACE-ORGANIZATION-2026-12-11.md): preferred-Space previews, direct iPhone Rename, history-preserving duplicate suggestions, exact Mac/iPhone acceptance and CC43 follow-up.

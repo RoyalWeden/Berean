@@ -234,3 +234,17 @@ npm run native:ios:device
 ```
 
 [Previous checkpoint](HANDOFF-CHECKPOINT-2026-11-30-PRE-PRESENTER.md). [Current Presenter evidence](PRESENTER-ACCEPTANCE-2026-11-30.md). Every successor must follow the startup links and keep durable notes during the work, not just at final handoff.
+
+
+## Archived December12 dictionary/table integration prefix
+
+**In progress — newest owner UX requests.** Desktop any-workspace context actions, full-page interactive iPhone history previews, floating Compare pickers/ellipsis and Compare scroll diagnosis, and iPhone Search-scope bottom gap. Helpers supplied focused-tested candidates; root is integrating actual-page snapshots and final runtime/build checks. See [current priorities/ownership](OWNER-UX-2026-12-12.md). New candidates are not accepted yet. Signed20e1b3a2 table builds are the latest ready baseline (all3/534tests/scoped Mac+iPhone UI); exact table checkpoint is being reconciled. Preserve owner input and data.
+
+
+**Current checkpoint — December 12, migration ACTIVE.** App source `2762f5d7` preserves dictionary cards and their own header links after formatting copied Strong’s headings. Raw note source and UTF16 ranges remain intact. `a034c602` fixes the hosted Swift compiler's shadowed workspace lookup. [Implementation, exact acceptance and limits](NOTES-FORMATTED-DICTIONARY-2026-12-12.md). Prior [workspace safety](WORKSPACE-ORGANIZATION-2026-12-11.md), [Presenter continuity](PRESENTER-CONTINUITY-2026-12-11.md) and [iPhone Find/current-tab navigation](IOS-SEARCH-2026-12-11.md) remain intact.
+
+**Verification and safe state.** All three owner builds, strict signatures, development IDs, no cloud/group entitlements and unchanged signing configuration passed. Full shared regression passed: 529 tests across two runners. Mac visually accepted both cards, header navigation with ordinary Strong’s detection OFF, Bold/Undo and exact Unicode source preservation; preference restored ON. iPhone accepted bold/italic cards, same-host header navigation and edge Back at ten tabs. Owned notes/tabs were soft-deleted, restoring ten Mac and nine phone tabs. All original note/session rows are unchanged; Mac John3 recorded only viewport width/bookkeeping, phone one tab only an order key/timestamp. Both SQLite checks passed. QA Mac quit; phone Home/portrait/Capture Keyboard OFF. No OS permission changes or physical install. Hosted 276 Simulator compilation passed; remaining exact-head CI is pending.
+
+**Next work.** CC44 covers mobile Unicode/paste/detection-OFF, preview and accessibility breadth. CC43 workspaces, CC42 Presenter, CC41 Notes recovery, CC37 edition mapping and CC38 picker races remain ready. Current iPhone ordinary search/result routing stays in its current host; retain full-height Search with native Back for now. PDF work remains deferred. Continuously update this checkpoint and CURRENT-STATE together; preserve owner-only merges, production data, signing and ready builds.
+
+Earlier checkpoint prefixes are [archived verbatim](CHECKPOINT-PREFIX-HISTORY-2026-12-11.md). Read historical material only when the current task needs its evidence.
