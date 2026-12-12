@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 11 — Workspace previews now prioritize the current/remembered Space; iPhone exposes Rename with a contextual suggestion. Exact duplicate cleanup retains Back/Forward trails. Source `4ac46438`, all three signed builds and scoped Mac/iPhone acceptance passed. See [workspace evidence](WORKSPACE-ORGANIZATION-2026-12-11.md).
+
 f8ce8afa — Compare Presenter retains per-pane reading positions through reorder, including duplicate editions/selection focus; Pause outlines update without scrolling. Actual4pane continuity/hold/Resume/HideShow/sourceclose passed.4a2125cf adds strict signature checks and one normal rebuild for stale generated products to Mac/Simulator build commands; existing phoneinstall guard retained.
 
 7a9f32cf — Split Notes toolbar/save-alert builders so the Intel iOS Simulator compiler can type-check the view. Freshx86_64 build and all3 owner builds/signatures passed. No action/data behavior change; exact hosted status remains separate.

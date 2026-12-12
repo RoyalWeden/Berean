@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December 11 — Workspace recognition and duplicate-history protection delivered at `4ac46438`; scoped acceptance passed. Continue CC43 saved-snapshot/cold-Space/history-direction/archive-Undo/accessibility matrix from [workspace evidence](WORKSPACE-ORGANIZATION-2026-12-11.md). Keep CC41/42/37/38 and PDF deferral.
+
 December11 Presenter continuityf8ce8afa deliveredwith4paneReverseOrder/localpositionandPause/Resume/HideShow/sourcecloseacceptance. ContinueCC42nativemousedrag/duplicate-only/pausedorder/adjacentunavailable/accessibility/externaldisplaymatrix; preserveCC41NoterecoveryandCC37editionwork. Buildcommandsealguard4a2125cfverified. See PRESENTER-CONTINUITY-2026-12-11.md.
 
 December11 CC40 recovery implementation delivereda7baeb58; scoped Mac/phone acceptance and full522testsPASS. Continue CC41 full fault/competing-editor/reversion/rich-body/accessibility/responsiveness matrix from NOTES-DRAFT-RECOVERY-2026-12-11.md. Preserve remaining CC34/37/38/39 and PDF deferral.

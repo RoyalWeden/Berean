@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December 11 — Workspace recognition is refined at `4ac46438` with shared preferred-Space previews and direct iPhone Rename. Exact duplicate suggestions preserve process-local navigation trails. Scoped Mac/iPhone acceptance passed; broad snapshot/accessibility/archive-history parity is not claimed. [Evidence](WORKSPACE-ORGANIZATION-2026-12-11.md).
+
 Presenter continuityf8ce8afa IMPLEMENTED/SCOPEDVERIFIED: actual4paneReverseOrder preserves localverse6 innewslot, Pause4outlinesorange→Resumegrey, sourcehold/Resume andHideShow/source-tabclose. StableIDorderlease rejects oldduplicate-layout samples. WiderCC42drag/accessibility/reflow/externaldisplaymatrix OPEN. See PRESENTER-CONTINUITY-2026-12-11.md.
 
 Notes recoverya7baeb58 IMPLEMENTED: local per-editor checkpoints, explicit review/copy/baseline-qualified Save, Mac Quit/iOS lifecycle flush and no finalization while unresolved. Scoped title-only failed-save/restart/retry Mac+phone and Mac conflict refusal/copy passed;9focused/full522testsPASS. Wider CC41 fault/accessibility/responsiveness matrix OPEN. No shared database/schema/sync change. See NOTES-DRAFT-RECOVERY-2026-12-11.md.

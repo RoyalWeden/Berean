@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+December 11 — [Workspace recognition and safe cleanup](WORKSPACE-ORGANIZATION-2026-12-11.md): preferred-Space previews, direct iPhone Rename, history-preserving duplicate suggestions, exact Mac/iPhone acceptance and CC43 follow-up.
+
 - [December7 motion and chrome](READING-MOTION-2026-12-07.md): latest owner priorities, PDF deferral, Notes/cards/swipe feedback and Presenter follow diagnosis/tests.
 
 - [iPhone browser search dock](BROWSER-SEARCH-DOCK-2026-12-07.md): Notes/Lexicon/Tabs/Workspaces/Archive overlays, source chain, actual portrait acceptance, safety proof and remaining rollout.
