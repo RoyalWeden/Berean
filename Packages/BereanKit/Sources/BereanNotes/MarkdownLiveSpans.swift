@@ -19,6 +19,7 @@ public enum MarkdownLiveSpans {
         case task(Bool)                  // "[ ]" / "[x]" drawn as a box
         case codeBlock                   // fenced code (whole line, fences included)
         case tableRow, tableRule         // "| a | b |" rows; the "|---|" separator row
+        case tableHeader
         case rule                        // horizontal rule line
         case image(String)               // alt text (the image source is hidden)
         case structure                   // berean:* comment lines (columns/threads/trail) — hidden but kept
@@ -39,12 +40,11 @@ public enum MarkdownLiveSpans {
     nonisolated(unsafe) static let ruleLine = rx("^[ \\t]*(?:-[ \\t]*){3,}$|^[ \\t]*(?:\\*[ \\t]*){3,}$|^[ \\t]*(?:_[ \\t]*){3,}$")
     nonisolated(unsafe) static let tableRule = rx("^[ \\t]*\\|?[ \\t]*:?-{3,}:?[ \\t]*(?:\\|[ \\t]*:?-{3,}:?[ \\t]*)*\\|?[ \\t]*$")
     nonisolated(unsafe) static let structureLine = rx("^[ \\t]*<!--\\s*/?berean:[^>]*-->[ \\t]*$")
-    nonisolated(unsafe) static let fence = rx("^[ \\t]*(```|~~~)")
 
     // Inline patterns, applied in order; earlier matches win (code spans first, so their contents stay literal).
     nonisolated(unsafe) static let inline: [(NSRegularExpression, (NSTextCheckingResult, NSString) -> [Span])] = [
-        (rx("(`+)(.+?)\\1"), { m, _ in [Span(m.range(at: 1), .hidden), Span(m.range(at: 2), .code), Span(NSRange(location: NSMaxRange(m.range(at: 2)), length: m.range(at: 1).length), .hidden)] }),
-        (rx("!\\[([^\\]]*)\\]\\(((?:[^()\\\\]|\\\\.)*)\\)"), { m, s in
+        (rx("(?<!`)(`+)(?!`)(.+?)(?<!`)\\1(?!`)"), { m, _ in [Span(m.range(at: 1), .hidden), Span(m.range(at: 2), .code), Span(NSRange(location: NSMaxRange(m.range(at: 2)), length: m.range(at: 1).length), .hidden)] }),
+        (rx("!\\[([^\\]]*)\\]\\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\\)"), { m, s in
             let rawAlt = s.substring(with: m.range(at: 1)) as NSString
             let w = rawAlt.range(of: "|w", options: .backwards)
             let altLen = w.location == NSNotFound ? rawAlt.length : w.location
@@ -82,30 +82,144 @@ public enum MarkdownLiveSpans {
          Span(NSRange(location: NSMaxRange(m.range) - close, length: close), .hidden)]
     }
 
-    /// All spans of a document.
+    /// All spans of a document. Table recognition uses adjacent source lines;
+    /// pipe-containing prose is not promoted to a table without a separator.
     public static func spans(_ text: String) -> [Span] {
-        let s = text as NSString
-        var out: [Span] = []
-        var inFence = false
-        var lineStart = 0
-        while lineStart <= s.length {
+        let source = text as NSString
+        var lines: [(range: NSRange, spans: [Span])] = []
+        var fence: NoteCodeFence?, start = 0
+        while start < source.length {
             var end = 0, contentsEnd = 0
-            s.getLineStart(nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: lineStart, length: 0))
-            let lineRange = NSRange(location: lineStart, length: contentsEnd - lineStart)
-            out += lineSpans(s, lineRange, inFence: &inFence)
-            if end <= lineStart { break }
-            lineStart = end
-            if lineStart == s.length { break }
+            source.getLineStart(nil, end: &end, contentsEnd: &contentsEnd,
+                                for: NSRange(location: start, length: 0))
+            let range = NSRange(location: start, length: contentsEnd - start)
+            lines.append((range, lineSpans(source, range, inFence: &fence)))
+            guard end > start else { break }
+            start = end
         }
-        return out
+        func candidate(_ index: Int) -> TableRow? {
+            guard lines.indices.contains(index), !lines[index].spans.contains(where: {
+                switch $0.kind {
+                case .codeBlock, .heading, .quote, .bullet, .task, .structure, .rule: true
+                default: false
+                }
+            }) else { return nil }
+            guard let row = tableRow(in: source, range: lines[index].range) else { return nil }
+            let line = source.substring(with: NSRange(location: row.indentation.upperBound,
+                length: row.range.upperBound - row.indentation.upperBound))
+            let full = NSRange(location: 0, length: (line as NSString).length)
+            guard list.firstMatch(in: line, range: full) == nil,
+                  heading.firstMatch(in: line, range: full) == nil,
+                  quote.firstMatch(in: line, range: full) == nil else { return nil }
+            return row
+        }
+        var index = 0
+        while index + 1 < lines.count {
+            guard lines[index].spans.first?.kind != .tableRule,
+                  let header = candidate(index), let separator = candidate(index + 1),
+                  header.cells.count == separator.cells.count else { index += 1; continue }
+            let genuineRule = lines[index + 1].spans.first?.kind == .tableRule
+            let legacyRule = !genuineRule && index + 2 < lines.count
+                && separator.cells.allSatisfy { source.substring(with: $0).trimmingCharacters(in: .whitespaces) == "—" }
+                && candidate(index + 2)?.cells.count == header.cells.count
+            guard genuineRule || legacyRule else { index += 1; continue }
+            func markRow(_ row: Int, header: Bool) {
+                lines[row].spans.removeAll { $0.kind == .tableRow || $0.kind == .tableHeader }
+                lines[row].spans.insert(Span(lines[row].range, .tableRow), at: 0)
+                if header { lines[row].spans.insert(Span(lines[row].range, .tableHeader), at: 1) }
+                lines[row].spans += tableEscapeSpans(in: source, range: lines[row].range)
+            }
+            markRow(index, header: true)
+            lines[index + 1].spans = [Span(lines[index + 1].range, .tableRule)]
+            var body = index + 2
+            while body < lines.count, let row = candidate(body), row.cells.count <= header.cells.count,
+                  lines[body].spans.first?.kind != .tableRule {
+                // An adjacent new header belongs to its own table.
+                if body + 1 < lines.count, let next = candidate(body + 1),
+                   next.cells.count == row.cells.count, lines[body + 1].spans.first?.kind == .tableRule { break }
+                markRow(body, header: false)
+                body += 1
+            }
+            index = body
+        }
+        return lines.flatMap(\.spans)
     }
 
-    static func lineSpans(_ s: NSString, _ r: NSRange, inFence: inout Bool) -> [Span] {
+    /// An escaped pipe is literal in a table cell, including inside inline code.
+    private static func tableEscapeSpans(in text: NSString, range: NSRange) -> [Span] {
+        var spans: [Span] = []
+        var escaped = false
+        for offset in range.location..<range.upperBound {
+            let character = text.character(at: offset)
+            if character == 124, escaped {
+                spans.append(Span(NSRange(location: offset - 1, length: 1), .hidden))
+            }
+            escaped = character == 92 && !escaped
+        }
+        return spans
+    }
+
+    /// Source-position metadata; virtual outside edges never point at content characters.
+    public struct TableRow: Equatable, Sendable {
+        public let range: NSRange
+        public let cells: [NSRange]
+        public let delimiters: [Int]
+        public let hasLeadingPipe: Bool
+        public let hasTrailingPipe: Bool
+        public let indentation: NSRange
+    }
+
+    /// Parse one GFM-style row without deciding whether its surrounding block is a table.
+    /// Up to three leading spaces are indentation; all cell whitespace remains in its range.
+    public static func tableRow(in text: NSString, range: NSRange) -> TableRow? {
+        guard range.location >= 0, range.length > 0, range.location <= text.length,
+              range.length <= text.length - range.location else { return nil }
+        var start = range.location
+        while start < range.upperBound, text.character(at: start) == 32 { start += 1 }
+        guard start - range.location <= 3, start < range.upperBound,
+              text.character(at: start) != 9 else { return nil }
+        var end = range.upperBound
+        while end > start, text.character(at: end - 1) == 32 || text.character(at: end - 1) == 9 { end -= 1 }
+        var pipes: [Int] = [], escaped = false
+        for offset in start..<end {
+            let character = text.character(at: offset)
+            guard character != 10, character != 13 else { return nil }
+            if character == 124, !escaped { pipes.append(offset) }
+            escaped = character == 92 && !escaped
+        }
+        guard let first = pipes.first, let last = pipes.last else { return nil }
+        let leading = first == start, trailing = last == end - 1
+        let cellStart = leading ? start + 1 : start
+        let cellEnd = trailing ? end - 1 : range.upperBound
+        guard cellStart <= cellEnd else { return nil }
+        let inner = pipes.filter { $0 >= cellStart && $0 < cellEnd }
+        let starts = [cellStart] + inner.map { $0 + 1 }
+        let ends = inner + [cellEnd]
+        let cells = zip(starts, ends).map { NSRange(location: $0, length: $1 - $0) }
+        return TableRow(range: range, cells: cells, delimiters: pipes,
+                        hasLeadingPipe: leading, hasTrailingPipe: trailing,
+                        indentation: NSRange(location: range.location, length: start - range.location))
+    }
+
+    public static func tableCells(in text: NSString, range: NSRange) -> [NSRange] {
+        tableRow(in: text, range: range)?.cells ?? []
+    }
+
+    static func lineSpans(_ s: NSString, _ r: NSRange, inFence: inout NoteCodeFence?) -> [Span] {
         let line = s.substring(with: r) as NSString
         let full = NSRange(location: 0, length: line.length)
         func abs(_ x: NSRange) -> NSRange { NSRange(location: r.location + x.location, length: x.length) }
-        if fence.firstMatch(in: line as String, range: full) != nil { inFence.toggle(); return [Span(r, .codeBlock), Span(r, .hidden)] }
-        if inFence { return [Span(r, .codeBlock)] }
+        if let fence = inFence {
+            if fence.closes(line as String) {
+                inFence = nil
+                return [Span(r, .codeBlock), Span(r, .hidden)]
+            }
+            return [Span(r, .codeBlock)]
+        }
+        if let fence = NoteCodeFence(opening: line as String) {
+            inFence = fence
+            return [Span(r, .codeBlock), Span(r, .hidden)]
+        }
         if structureLine.firstMatch(in: line as String, range: full) != nil { return [Span(r, .structure), Span(r, .hidden)] }
         if ruleLine.firstMatch(in: line as String, range: full) != nil, r.length > 0 { return [Span(r, .rule)] }
         if tableRule.firstMatch(in: line as String, range: full) != nil, line.contains("|") { return [Span(r, .tableRule)] }
@@ -141,22 +255,141 @@ public enum MarkdownLiveSpans {
         return spans
     }
 
-    /// Inline spans of one line, earlier patterns taking precedence over overlapping later ones.
+    /// Common emphasis comes from Foundation's Markdown source positions, so
+    /// delimiter runs can combine styles without changing text-storage indices.
+    /// Berean's extended marks remain source-preserving overlays.
     static func inlineSpans(_ line: NSString, _ range: NSRange) -> [Span] {
+        let common = commonEmphasis(line, range)
         var claimed = IndexSet()
+        var accepted: [NSRange] = []
         var out: [Span] = []
         for (re, make) in inline {
             for m in re.matches(in: line as String, range: range) {
                 let mr = m.range
-                guard !claimed.intersects(integersIn: mr.location..<NSMaxRange(mr)) else { continue }
                 let made = make(m, line)
-                // A code span claims its whole range; other patterns claim only their markup so nesting works (**bold *it***).
-                if case .code = made[1].kind { claimed.insert(integersIn: mr.location..<NSMaxRange(mr)) }
-                else { for sp in made where sp.kind == .hidden { claimed.insert(integersIn: sp.range.location..<NSMaxRange(sp.range)) } }
+                if let common, made.contains(where: { $0.kind == .bold || $0.kind == .italic }) {
+                    // Preserve the native editor's existing punctuation-only
+                    // marks (e.g. A**\\|**B), which CommonMark leaves literal.
+                    // Parsed delimiter runs and literal code still take priority.
+                    if made.filter({ $0.kind == .hidden }).contains(where: { marker in
+                        common.hidden.contains { NSIntersectionRange($0.range, marker.range).length > 0 }
+                    }) || common.code.contains(where: { NSIntersectionRange($0, mr).length > 0 }) { continue }
+                }
+                let isCode = made.contains { $0.kind == .code }
+                if isCode {
+                    if let common, let body = made.first(where: { $0.kind == .code })?.range,
+                       !common.code.contains(where: { NSIntersectionRange($0, body).length > 0 }) { continue }
+                    guard !claimed.intersects(integersIn: mr.location..<mr.upperBound) else { continue }
+                } else {
+                    // An outer mark may enclose an already parsed code/link or
+                    // another style; only reusing its delimiters is forbidden.
+                    guard !made.filter({ $0.kind == .hidden }).contains(where: {
+                        claimed.intersects(integersIn: $0.range.location..<$0.range.upperBound)
+                    }) else { continue }
+                    guard accepted.allSatisfy({ old in
+                        NSIntersectionRange(old, mr).length == 0 || NSIntersectionRange(old, mr) == old || NSIntersectionRange(old, mr) == mr
+                    }) else { continue }
+                }
+                if isCode { claimed.insert(integersIn: mr.location..<mr.upperBound) }
+                else {
+                    for sp in made where sp.kind == .hidden { claimed.insert(integersIn: sp.range.location..<sp.range.upperBound) }
+                }
+                accepted.append(mr)
                 out += made
             }
         }
+        if let common { out += common.styles + common.hidden }
         return out
+    }
+
+    private struct CommonEmphasis {
+        let styles: [Span]
+        let hidden: [Span]
+        let code: [NSRange]
+    }
+
+    /// Bounded, process-local memoization keeps unchanged note lines out of
+    /// Foundation's parser during typing. Values use local UTF-16 offsets.
+    private final class CommonEmphasisCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [String: CommonEmphasis] = [:]
+        private var order: [String] = []
+        private var units = 0
+
+        func value(for source: String) -> CommonEmphasis? {
+            lock.lock(); defer { lock.unlock() }
+            return values[source]
+        }
+
+        func insert(_ value: CommonEmphasis, for source: String) {
+            let size = source.utf16.count
+            guard size <= 4_096 else { return }
+            lock.lock(); defer { lock.unlock() }
+            guard values[source] == nil else { return }
+            while order.count >= 512 || units + size > 65_536 {
+                let oldest = order.removeFirst()
+                units -= oldest.utf16.count
+                values.removeValue(forKey: oldest)
+            }
+            values[source] = value
+            order.append(source)
+            units += size
+        }
+    }
+
+    private static let commonEmphasisCache = CommonEmphasisCache()
+
+    private static func commonEmphasis(_ line: NSString, _ range: NSRange) -> CommonEmphasis? {
+        let source = line.substring(with: range)
+        guard source.contains("*") || source.contains("_") || source.contains("`") else { return nil }
+        let local: CommonEmphasis
+        if let cached = commonEmphasisCache.value(for: source) { local = cached }
+        else {
+            guard let parsed = parseCommonEmphasis(source) else { return nil }
+            commonEmphasisCache.insert(parsed, for: source)
+            local = parsed
+        }
+        func shifted(_ value: NSRange) -> NSRange { NSRange(location: range.location + value.location, length: value.length) }
+        return CommonEmphasis(styles: local.styles.map { Span(shifted($0.range), $0.kind) },
+                              hidden: local.hidden.map { Span(shifted($0.range), .hidden) },
+                              code: local.code.map(shifted))
+    }
+
+    private static func parseCommonEmphasis(_ source: String) -> CommonEmphasis? {
+        guard let parsed = try? AttributedString(markdown: source, options: .init(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace, appliesSourcePositionAttributes: true)) else { return nil }
+        let line = source as NSString
+        let range = NSRange(location: 0, length: line.length)
+        var represented = IndexSet(), styles: [Span] = [], code: [NSRange] = []
+        for run in parsed.runs {
+            guard let position = run.markdownSourcePosition,
+                  let indices = Range(position, in: source) else { continue }
+            let local = NSRange(indices, in: source)
+            guard local.location >= 0, local.upperBound <= (source as NSString).length else { continue }
+            represented.insert(integersIn: local.location..<local.upperBound)
+            let absolute = NSRange(location: range.location + local.location, length: local.length)
+            if let intent = run.inlinePresentationIntent {
+                if intent.contains(.code) { code.append(absolute) }
+                if intent.contains(.stronglyEmphasized) { styles.append(Span(absolute, .bold)) }
+                if intent.contains(.emphasized) { styles.append(Span(absolute, .italic)) }
+            }
+        }
+        // Don't treat emphasis-like characters inside URLs/wiki destinations as
+        // visible syntax. Those fields keep the existing Berean link identities.
+        var metadata = IndexSet()
+        for (regex, make) in inline.dropFirst().prefix(4) {
+            for match in regex.matches(in: line as String, range: range) {
+                for span in make(match, line) where span.kind == .hidden {
+                    metadata.insert(integersIn: span.range.location..<span.range.upperBound)
+                }
+            }
+        }
+        var hidden = IndexSet()
+        for (offset, character) in source.utf16.enumerated() where character == 42 || character == 95 {
+            let absolute = range.location + offset
+            if !represented.contains(offset), !metadata.contains(absolute) { hidden.insert(absolute) }
+        }
+        return CommonEmphasis(styles: styles, hidden: hidden.rangeView.map { Span(NSRange($0), .hidden) }, code: code)
     }
 
     /// The text a reader sees: hidden markup removed, bullets as "•", task boxes as ☐/☑, callout markers as their label.
@@ -174,15 +407,27 @@ public enum MarkdownLiveSpans {
             }
         }
         var out = ""
-        var i = r.location
-        while i < NSMaxRange(r) {
-            if let (len, rep) = replace[i] { out += rep; i += len; continue }
-            if hidden.contains(i) {
-                // Keep the newline that ends a hidden structure line out of the result only if the whole line was hidden.
-                i += 1; continue
+        var cursor = r.location
+        var visibleStart = cursor
+        while cursor < r.upperBound {
+            let substitution = replace[cursor]
+            if substitution != nil || hidden.contains(cursor) {
+                if cursor > visibleStart {
+                    out += s.substring(with: NSRange(visibleStart..<cursor))
+                }
+                if let (length, replacement) = substitution {
+                    out += replacement
+                    cursor += length
+                } else {
+                    cursor += 1
+                }
+                visibleStart = cursor
+            } else {
+                cursor += 1
             }
-            out += s.substring(with: NSRange(location: i, length: 1))
-            i += 1
+        }
+        if visibleStart < r.upperBound {
+            out += s.substring(with: NSRange(visibleStart..<r.upperBound))
         }
         // Lines that were entirely hidden leave empty lines; collapse runs of 3+ newlines.
         while out.contains("\n\n\n") { out = out.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
