@@ -2,7 +2,7 @@ public extension Session {
     /// Preview the preferred Space's active tab first, then the other active tabs and remaining tabs.
     func previewTabs(preferredSpace: SpaceId? = nil) -> [Tab] {
         let preferredTab = preferredSpace.flatMap { space in
-            tabs(in: space).first { $0.id == (activeTabId[space] ?? nil) }
+            self.tabs(in: space).first { $0.id == (activeTabId[space] ?? nil) }
         }
         let activeIDs = Set(activeTabId.values.compactMap { $0 })
         let tabs = allTabs
