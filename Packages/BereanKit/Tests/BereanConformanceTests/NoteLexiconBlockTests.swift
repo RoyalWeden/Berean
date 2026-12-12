@@ -3,6 +3,35 @@ import Testing
 import BereanNotes
 
 struct NoteLexiconBlockTests {
+    @Test func recognizesVisibleFormattedHeadingsAndPreservesRawRanges() throws {
+        for heading in ["**h03068** יהוה;", "*h03068 יהוה;*", "==h03068== יהוה;",
+                        "<mark class=\"hl-blue\">h03068</mark> יהוה;", "<u>h03068</u> יהוה;",
+                        "  **h03068\u{00A0}יהוה;**", "h0**3068** יהוה;"] {
+            let definition = "The **divine** name."
+            let source = "😀 Before\r\n\r\n" + heading + "\r\n" + definition + "\r\nAfter"
+            let block = try #require(NoteLexiconBlock.detect(in: source).first)
+            let raw = source as NSString
+            #expect(block.number == "H3068")
+            #expect(raw.substring(with: block.heading) == heading)
+            #expect(raw.substring(with: block.definition) == definition)
+            #expect(raw.substring(with: block.range) == heading + "\r\n" + definition)
+            let token = raw.substring(with: block.numberRange)
+            #expect(token == (heading.hasPrefix("h0**") ? "h0**3068" : "h03068"))
+        }
+    }
+
+    @Test func formattingDoesNotUnprotectLiteralOrStructuredEntries() {
+        for source in ["\\**G5485** grace;\nDefinition", "\\G5485 grace;\nDefinition",
+                       "**G5485** grace;\n\t ", "**G5485** grace;\n# Heading",
+                       "[**G5485** grace;](https://example.test)\nDefinition",
+                       "**G5485** grace;\n[Definition](https://example.test)",
+                       "`**G5485** grace;`\nDefinition", "> **G5485** grace;\n> Definition",
+                       "- **G5485** grace;\nDefinition", "```\n**G5485** grace;\nDefinition\n```",
+                       "| **G5485** grace; |\n| --- |\n| Definition |"] {
+            #expect(NoteLexiconBlock.detect(in: source).isEmpty, "Unexpected block: \(source)")
+        }
+    }
+
     @Test func detectsCopiedEntriesWithoutChangingUTF16Source() throws {
         let text = "😀 Before\r\n\r\nG5485 χάρις cháris;\r\nfrom G5463; grace:—favour\r\n\r\nAfter"
         let block = try #require(NoteLexiconBlock.detect(in: text).first)

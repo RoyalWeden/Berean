@@ -6,6 +6,24 @@ import Testing
 
 @Suite("Read-only note reference cards")
 struct NoteReferencePreviewTests {
+    @Test func formattedDictionaryCardsPreserveHeadingAndDefinitionMarkdown() throws {
+        let source = "😀 Before.\r\n\r\n**h07225** רֵאשִׁית;\r\nBeginning with *emphasis*.\r\n\r\n==G3056 λόγος;==\r\nWord.\r\n\r\nAfter."
+        let segments = NoteReferencePreview.segments(in: source, verifiedScripture: [])
+        let cards = segments.compactMap { segment -> NoteReferencePreview.Card? in
+            if case .reference(let card) = segment { return card }; return nil
+        }
+        #expect(cards.map(\.kind) == [.lexicon("H7225"), .lexicon("G3056")])
+        #expect(cards.map(\.heading) == ["**h07225** רֵאשִׁית;", "==G3056 λόγος;=="])
+        #expect(cards.map(\.body) == ["Beginning with *emphasis*.", "Word."])
+        let reconstructed = segments.map { segment in
+            switch segment {
+            case .markdown(let text): text
+            case .reference(let card): (source as NSString).substring(with: card.range)
+            }
+        }.joined()
+        #expect(reconstructed == source)
+    }
+
     @Test func preservesBodyFormattingNumbersAndNeighboringMarkdown() throws {
         let source = """
         😀 Before **the quotation**.

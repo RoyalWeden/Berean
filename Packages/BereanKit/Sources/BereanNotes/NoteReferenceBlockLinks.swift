@@ -8,12 +8,8 @@ public enum NoteReferenceBlockLinks {
         public let url: URL
     }
 
-    // A prefilter only. The dictionary block detector owns the actual grammar.
-    private static let possibleDictionary = try! NSRegularExpression(pattern: #"(?m)^\h*[HhGg][0-9]"#)
-
     public static func links(in text: String, markdownSpans: [MarkdownLiveSpans.Span],
                              verifiedScripture: [NoteScriptureBlock]) -> [Link] {
-        let source = text as NSString
         var links = verifiedScripture.compactMap { block -> Link? in
             guard block.isCurrent(in: text),
                   let reference = block.reference.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
@@ -21,18 +17,9 @@ public enum NoteReferenceBlockLinks {
             return Link(range: block.referenceRange, url: url)
         }
 
-        if possibleDictionary.firstMatch(in: text, range: NSRange(location: 0, length: source.length)) != nil {
-            for block in NoteLexiconBlock.detect(in: text, spans: markdownSpans) {
-                // Find the source token in the heading, since canonicalizing
-                // a zero-padded or lowercase number changes its spelling/length.
-                let position = source.rangeOfCharacter(from: .whitespaces.inverted, range: block.heading).location
-                guard position != NSNotFound else { continue }
-                let remainder = NSRange(location: position, length: block.heading.upperBound - position)
-                let end = source.rangeOfCharacter(from: .whitespaces, range: remainder).location
-                guard end != NSNotFound,
-                      let url = URL(string: "berean-native-dev://lexicon/" + block.number) else { continue }
-                links.append(Link(range: NSRange(location: position, length: end - position), url: url))
-            }
+        for block in NoteLexiconBlock.detect(in: text, spans: markdownSpans) {
+            guard let url = URL(string: "berean-native-dev://lexicon/" + block.number) else { continue }
+            links.append(Link(range: block.numberRange, url: url))
         }
 
         guard !links.isEmpty else { return [] }
