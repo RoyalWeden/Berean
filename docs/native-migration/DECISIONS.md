@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 12 — Detect copied dictionary headings from rendered inline text while mapping navigation to original UTF16 source extents. Reuse the same detector for presentation and dedicated header links, independent of ordinary auto-link settings. Preserve raw source and structural exclusions; do not replace rendered cards with source rewriting.
+
 December 11 — Workspace preview order is presentation only: prefer the remembered/current Space without changing stored order or names. Suggest a useful name only during explicit Rename; no forced naming prompt. Equal destinations with a Back or Forward trail are not exact disposable duplicates. Do not silently archive those trails; durable archive-history preservation remains a separate design.
 
 December11 — Separate Presenter mountedpane/content identity from current publication/follow leases. Pureorder changes retain audience viewport but old-order sourcegeometry cannotpublish; useorderedstableIDs onlyintransientconfiguration, keep persistedpassagekeyscompatible. Re-arm coverage onstatus/context changes. ExplicitResume/newselection/source-tab changes win overlocalreordercontinuity. Generatedsignaturefailurescause onenormalrebuildofthegeneratedproduct, nevermanualresealingoridentitychanges.

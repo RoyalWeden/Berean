@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December 12 — Copied dictionary headings retain cards/navigation through bold, italic, highlight and supported inline formatting at2762f5d7. Mac ordinary-link-OFF and iPhone same-host header/Back accepted; broader automatic-block parity remains open. [Evidence](NOTES-FORMATTED-DICTIONARY-2026-12-12.md).
+
 December 11 — Workspace recognition is refined at `4ac46438` with shared preferred-Space previews and direct iPhone Rename. Exact duplicate suggestions preserve process-local navigation trails. Scoped Mac/iPhone acceptance passed; broad snapshot/accessibility/archive-history parity is not claimed. [Evidence](WORKSPACE-ORGANIZATION-2026-12-11.md).
 
 Presenter continuityf8ce8afa IMPLEMENTED/SCOPEDVERIFIED: actual4paneReverseOrder preserves localverse6 innewslot, Pause4outlinesorange→Resumegrey, sourcehold/Resume andHideShow/source-tabclose. StableIDorderlease rejects oldduplicate-layout samples. WiderCC42drag/accessibility/reflow/externaldisplaymatrix OPEN. See PRESENTER-CONTINUITY-2026-12-11.md.

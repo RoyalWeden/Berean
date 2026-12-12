@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+December 12 — [Formatted dictionary blocks](NOTES-FORMATTED-DICTIONARY-2026-12-12.md): original/native discrepancy, source-preserving fix, Mac/iPhone runtime, hosted compiler correction and CC44 follow-up.
+
 December 11 — [Workspace recognition and safe cleanup](WORKSPACE-ORGANIZATION-2026-12-11.md): preferred-Space previews, direct iPhone Rename, history-preserving duplicate suggestions, exact Mac/iPhone acceptance and CC43 follow-up.
 
 - [December7 motion and chrome](READING-MOTION-2026-12-07.md): latest owner priorities, PDF deferral, Notes/cards/swipe feedback and Presenter follow diagnosis/tests.

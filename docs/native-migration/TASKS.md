@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December 12 — Formatted dictionary recognition/header navigation delivered at2762f5d7 with scoped Mac/iPhone acceptance. CC44 continues mobile Unicode/paste/detection-OFF, rich previews, long notes and accessibility; see [packet](NOTES-FORMATTED-DICTIONARY-2026-12-12.md). Keep other ready packets and PDF deferral.
+
 December 11 — Workspace recognition and duplicate-history protection delivered at `4ac46438`; scoped acceptance passed. Continue CC43 saved-snapshot/cold-Space/history-direction/archive-Undo/accessibility matrix from [workspace evidence](WORKSPACE-ORGANIZATION-2026-12-11.md). Keep CC41/42/37/38 and PDF deferral.
 
 December11 Presenter continuityf8ce8afa deliveredwith4paneReverseOrder/localpositionandPause/Resume/HideShow/sourcecloseacceptance. ContinueCC42nativemousedrag/duplicate-only/pausedorder/adjacentunavailable/accessibility/externaldisplaymatrix; preserveCC41NoterecoveryandCC37editionwork. Buildcommandsealguard4a2125cfverified. See PRESENTER-CONTINUITY-2026-12-11.md.

@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 12 — `2762f5d7` retains dictionary cards and exact header links after inline formatting, preserving saved source. Mac/iPhone scoped runtime and 529 shared tests passed; all three signed builds ready. `a034c602` fixes hosted workspace compilation. [Evidence](NOTES-FORMATTED-DICTIONARY-2026-12-12.md).
+
 December 11 — Workspace previews now prioritize the current/remembered Space; iPhone exposes Rename with a contextual suggestion. Exact duplicate cleanup retains Back/Forward trails. Source `4ac46438`, all three signed builds and scoped Mac/iPhone acceptance passed. See [workspace evidence](WORKSPACE-ORGANIZATION-2026-12-11.md).
 
 f8ce8afa — Compare Presenter retains per-pane reading positions through reorder, including duplicate editions/selection focus; Pause outlines update without scrolling. Actual4pane continuity/hold/Resume/HideShow/sourceclose passed.4a2125cf adds strict signature checks and one normal rebuild for stale generated products to Mac/Simulator build commands; existing phoneinstall guard retained.

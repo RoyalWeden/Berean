@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December 12 — App `2762f5d7`: all three signed owner builds, 529 shared tests and scoped rich-card Mac/iPhone acceptance passed. Hosted Simulator compilation now passes after a034; complete current-head CI pending. Exact preserved/changed QA fields and cleanup are recorded in [evidence](NOTES-FORMATTED-DICTIONARY-2026-12-12.md).
+
 December 11 — Source `4ac46438`: all three owner builds/signatures passed. Actual iPhone workspace preview/Rename and Mac duplicate-history protection accepted; original QA rows preserved and input restored. Full package regression passed: 525 tests across two runners. See [workspace evidence](WORKSPACE-ORGANIZATION-2026-12-11.md).
 
 December11 appf8ce8afa/buildguard4a2125cf: all3builds/finalstrictsignaturesPASS; actual4panePresenter continuity/Pause/Resume/HideShow/sourcecloseaccepted; standaloneidentity/motion/5coveragegroupsPASS. NormalMac/Simulatorbuildcommands+3signatureguardfixturesPASS. Original6notes/40tabs unchanged,10active,QAquit,keyboardroutingrestored. RemainingCC42/41/37matrixopen; see PRESENTER-CONTINUITY-2026-12-11.md.

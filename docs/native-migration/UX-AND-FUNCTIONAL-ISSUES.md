@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 12 — Fixed disappearing dictionary cards after formatting copied Strong’s headings; raw source and body styling retained. Actual Mac/iPhone acceptance and focused range regressions passed. CC44 owns wider combinations/accessibility, [evidence](NOTES-FORMATTED-DICTIONARY-2026-12-12.md).
+
 December 11 — Workspace recognition: current/remembered Notes Space now leads previews, and iPhone Rename is directly discoverable. Exact duplicate review excludes history-bearing tabs, preventing a misleading disposable-copy suggestion. Scoped runtime accepted at `4ac46438`; broader CC43 matrix remains open. [Evidence](WORKSPACE-ORGANIZATION-2026-12-11.md).
 
 Compare Presenter order resets and stationaryPause outline status: f8ce8afa boundedfixes accepted in4paneReverseOrder/localposition, Pause/Resume/Hidesourcechange tests.4a initiallykeptgridbutlostlocaloffset; retainedasfailed evidence. Native drag/duplicate-only/pausedreorder andfullCC42matrixstillOPEN. Buildsealchecks nowcatchandrepairincrementalAppIntentsmetadataissues withoutchanging signing.
