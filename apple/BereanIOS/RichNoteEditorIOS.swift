@@ -456,9 +456,8 @@ struct RichNoteEditorIOS: UIViewRepresentable {
                     storage.addAttribute(Self.taskAttribute, value: NoteTaskLink.url(for: r), range: NSRange(location: r.location, length: 1))
                 case .codeBlock: storage.addAttributes([.font: UIFont.monospacedSystemFont(ofSize: size * 0.88, weight: .regular), .backgroundColor: UIColor.secondarySystemFill], range: r)
                 case .tableRow:
-                    let cells = MarkdownLiveSpans.tableCells(in: text as NSString, range: r)
-                    if !cells.isEmpty {
-                        for delimiter in [r.location] + cells.map(\.upperBound) {
+                    if let row = MarkdownLiveSpans.tableRow(in: text as NSString, range: r) {
+                        for delimiter in row.delimiters {
                             storage.addAttribute(.foregroundColor, value: UIColor.tertiaryLabel,
                                                  range: NSRange(location: delimiter, length: 1))
                         }

@@ -35,6 +35,7 @@ final class NoteTableLayout: NSLayoutManager {
         let header: Bool
         let hasBody: Bool
         let lastCellInset: CGFloat
+        let leadingOffset: CGFloat
     }
 
     private var rows: [Row] = []
@@ -258,16 +259,23 @@ final class NoteTableLayout: NSLayoutManager {
                   source.lineRange(for: previous).upperBound == lines[index].range.location {
                 let range = lines[index].range
                 let cells = MarkdownLiveSpans.tableCells(in: source, range: range)
-                guard cells.count == headerCells.count,
+                guard !cells.isEmpty, cells.count <= headerCells.count,
                       index + 1 == lines.count || lines[index + 1].kind != .tableHeader else { break }
-                group.append((range, cells))
+                let empty = NSRange(location: cells.last!.upperBound, length: 0)
+                group.append((range, cells + Array(repeating: empty, count: headerCells.count - cells.count)))
                 previous = range
                 index += 1
             }
 
             // Source padding varies across imported notes. Collapse it visually so
             // adjacent rows share a text inset while their editing offsets stay intact.
-            for (_, cells) in group {
+            for (range, cells) in group {
+                if let metadata = MarkdownLiveSpans.tableRow(in: source, range: range) {
+                    hidden.insert(integersIn: metadata.indentation.location..<metadata.indentation.upperBound)
+                    if metadata.hasTrailingPipe, let delimiter = metadata.delimiters.last {
+                        hidden.insert(integersIn: (delimiter + 1)..<range.upperBound)
+                    }
+                }
                 for cell in cells {
                     var start = cell.location
                     var end = cell.upperBound
@@ -299,7 +307,7 @@ final class NoteTableLayout: NSLayoutManager {
             }
             // Fit moderately wide tables. Keep natural-size wrapped rows when fitting the
             // whole table would make the text too small.
-            let pipeEstimate = storage.attributedSubstring(from: NSRange(location: row.range.location, length: 1)).size().width
+            let pipeEstimate = NSAttributedString(string: "|", attributes: storage.attributes(at: row.range.location, effectiveRange: nil)).size().width
             var fontScale: CGFloat = 1
             tablesScaledForWidth = true
             let total = columns.reduce(0) { $0 + $1 + 18 + pipeEstimate }
@@ -328,7 +336,7 @@ final class NoteTableLayout: NSLayoutManager {
             #else
             let clear = UIColor.clear
             #endif
-            let delimiterText = storage.attributedSubstring(from: NSRange(location: row.range.location, length: 1))
+            let delimiterText = NSAttributedString(string: "|", attributes: storage.attributes(at: row.range.location, effectiveRange: nil))
             let pipeSize = delimiterText.size()
             let cellInset: CGFloat = 9 * fontScale
             rowStyle.minimumLineHeight = ceil(pipeSize.height) + 12
@@ -340,30 +348,44 @@ final class NoteTableLayout: NSLayoutManager {
 
             for (offset, entry) in group.enumerated() {
                 let (range, cells) = entry
-                storage.addAttribute(.paragraphStyle, value: rowStyle, range: source.lineRange(for: range))
-                let boundaries = [range.location] + cells.map(\.upperBound)
+                guard let metadata = MarkdownLiveSpans.tableRow(in: source, range: range),
+                      let firstCell = metadata.cells.first, let lastCell = metadata.cells.last else { continue }
                 let slack = columns.indices.map { columns[$0] - cellWidths[offset][$0] }
                 let leading = slack.indices.map { slack[$0] * alignmentFactors[$0] }
-                for (column, boundary) in boundaries.enumerated() {
+                // A missing outer pipe is a geometric edge, never a source character to clear/kern.
+                let leadingOffset = metadata.hasLeadingPipe ? 0 : pipeWidth + cellInset + leading[0]
+                let style = rowStyle.mutableCopy() as! NSMutableParagraphStyle
+                style.firstLineHeadIndent = leadingOffset
+                style.headIndent = 0
+                storage.addAttribute(.paragraphStyle, value: style, range: source.lineRange(for: range))
+                for boundary in metadata.delimiters {
                     let padding: CGFloat
-                    if column == 0 {
+                    if metadata.hasLeadingPipe, boundary == metadata.delimiters.first {
                         padding = cellInset + leading[0]
-                    } else if column == boundaries.count - 1 {
-                        // The final divider is drawn at the measured edge. Padding
-                        // its glyph would create an empty wrapped line on short rows.
+                    } else if metadata.hasTrailingPipe, boundary == metadata.delimiters.last {
                         padding = 0
-                    } else {
-                        padding = 2 * cellInset + slack[column - 1] - leading[column - 1] + leading[column]
-                    }
+                    } else if let column = metadata.cells.dropLast().firstIndex(where: { $0.upperBound == boundary }) {
+                        padding = 2 * cellInset + slack[column] - leading[column] + leading[column + 1]
+                    } else { continue }
                     let pipe = NSRange(location: boundary, length: 1)
                     storage.addAttributes([.kern: padding, .foregroundColor: clear], range: pipe)
                     if let font = delimiterText.attribute(.font, at: 0, effectiveRange: nil) {
                         storage.addAttribute(.font, value: font, range: pipe)
                     }
                 }
+                var first = metadata.hasLeadingPipe ? metadata.delimiters.first! : firstCell.location
+                if !metadata.hasLeadingPipe {
+                    while first < firstCell.upperBound, hidden.contains(first) { first += 1 }
+                }
+                var last = metadata.hasTrailingPipe ? metadata.delimiters.last! : max(lastCell.location, lastCell.upperBound - 1)
+                if !metadata.hasTrailingPipe {
+                    while last > lastCell.location, hidden.contains(last) { last -= 1 }
+                }
+                let boundaries = [first] + metadata.cells.dropLast().map(\.upperBound) + [last]
                 rows.append(Row(range: range, boundaries: boundaries, dividers: dividers,
                                 header: offset == 0, hasBody: group.count > 1,
-                                lastCellInset: dividers[dividers.count - 2] + cellInset))
+                                lastCellInset: dividers[metadata.cells.count - 1] + cellInset,
+                                leadingOffset: leadingOffset))
             }
 
             let ruleStyle = NSMutableParagraphStyle()
@@ -442,7 +464,7 @@ final class NoteTableLayout: NSLayoutManager {
                 guard let first = glyphs.first, let last = glyphs.last else { continue }
                 var fragment = NSRange()
                 let line = lineFragmentRect(forGlyphAt: first, effectiveRange: &fragment)
-                let start = line.minX + location(forGlyphAt: first).x
+                let start = line.minX + location(forGlyphAt: first).x - row.leadingOffset
                 // The one-point hidden separator still occupies a line fragment.
                 let separatorHeight: CGFloat = row.header && row.hasBody ? 1 : 0
                 let x = row.dividers.map { start + $0 }

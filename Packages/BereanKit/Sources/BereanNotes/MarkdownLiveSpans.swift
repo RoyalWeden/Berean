@@ -82,47 +82,67 @@ public enum MarkdownLiveSpans {
          Span(NSRange(location: NSMaxRange(m.range) - close, length: close), .hidden)]
     }
 
-    /// All spans of a document.
+    /// All spans of a document. Table recognition uses adjacent source lines;
+    /// pipe-containing prose is not promoted to a table without a separator.
     public static func spans(_ text: String) -> [Span] {
-        let s = text as NSString
-        var out: [Span] = []
-        var inFence: NoteCodeFence?
-        var lineStart = 0
-        var activeTableColumns = 0
-        var previousTableRow: (range: NSRange, spanIndex: Int)?
-        while lineStart <= s.length {
+        let source = text as NSString
+        var lines: [(range: NSRange, spans: [Span])] = []
+        var fence: NoteCodeFence?, start = 0
+        while start < source.length {
             var end = 0, contentsEnd = 0
-            s.getLineStart(nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: lineStart, length: 0))
-            let lineRange = NSRange(location: lineStart, length: contentsEnd - lineStart)
-            var line = lineSpans(s, lineRange, inFence: &inFence)
-            let isRow = line.first?.kind == .tableRow
-            if let previousTableRow, line.first?.kind == .tableRule || (isRow && activeTableColumns == 0) {
-                let columns = tableCells(in: s, range: previousTableRow.range).count
-                let isRule = line.first?.kind == .tableRule || iPhoneTableRule(in: s, range: lineRange, nextLine: end, columns: columns)
-                if isRule, columns > 0, columns == tableCells(in: s, range: lineRange).count {
-                    var insertion = [Span(previousTableRow.range, .tableHeader)]
-                    if activeTableColumns == 0 {
-                        insertion += tableEscapeSpans(in: s, range: previousTableRow.range)
-                    }
-                    out.insert(contentsOf: insertion, at: previousTableRow.spanIndex + 1)
-                    line = [Span(lineRange, .tableRule)]
-                    activeTableColumns = columns
-                }
-            }
-            if line.first?.kind != .tableRule,
-               !isRow || tableCells(in: s, range: lineRange).count != activeTableColumns {
-                activeTableColumns = 0
-            }
-            previousTableRow = line.first?.kind == .tableRow ? (lineRange, out.count) : nil
-            if isRow, activeTableColumns > 0, line.first?.kind == .tableRow {
-                line += tableEscapeSpans(in: s, range: lineRange)
-            }
-            out += line
-            if end <= lineStart { break }
-            lineStart = end
-            if lineStart == s.length { break }
+            source.getLineStart(nil, end: &end, contentsEnd: &contentsEnd,
+                                for: NSRange(location: start, length: 0))
+            let range = NSRange(location: start, length: contentsEnd - start)
+            lines.append((range, lineSpans(source, range, inFence: &fence)))
+            guard end > start else { break }
+            start = end
         }
-        return out
+        func candidate(_ index: Int) -> TableRow? {
+            guard lines.indices.contains(index), !lines[index].spans.contains(where: {
+                switch $0.kind {
+                case .codeBlock, .heading, .quote, .bullet, .task, .structure, .rule: true
+                default: false
+                }
+            }) else { return nil }
+            guard let row = tableRow(in: source, range: lines[index].range) else { return nil }
+            let line = source.substring(with: NSRange(location: row.indentation.upperBound,
+                length: row.range.upperBound - row.indentation.upperBound))
+            let full = NSRange(location: 0, length: (line as NSString).length)
+            guard list.firstMatch(in: line, range: full) == nil,
+                  heading.firstMatch(in: line, range: full) == nil,
+                  quote.firstMatch(in: line, range: full) == nil else { return nil }
+            return row
+        }
+        var index = 0
+        while index + 1 < lines.count {
+            guard lines[index].spans.first?.kind != .tableRule,
+                  let header = candidate(index), let separator = candidate(index + 1),
+                  header.cells.count == separator.cells.count else { index += 1; continue }
+            let genuineRule = lines[index + 1].spans.first?.kind == .tableRule
+            let legacyRule = !genuineRule && index + 2 < lines.count
+                && separator.cells.allSatisfy { source.substring(with: $0).trimmingCharacters(in: .whitespaces) == "—" }
+                && candidate(index + 2)?.cells.count == header.cells.count
+            guard genuineRule || legacyRule else { index += 1; continue }
+            func markRow(_ row: Int, header: Bool) {
+                lines[row].spans.removeAll { $0.kind == .tableRow || $0.kind == .tableHeader }
+                lines[row].spans.insert(Span(lines[row].range, .tableRow), at: 0)
+                if header { lines[row].spans.insert(Span(lines[row].range, .tableHeader), at: 1) }
+                lines[row].spans += tableEscapeSpans(in: source, range: lines[row].range)
+            }
+            markRow(index, header: true)
+            lines[index + 1].spans = [Span(lines[index + 1].range, .tableRule)]
+            var body = index + 2
+            while body < lines.count, let row = candidate(body), row.cells.count <= header.cells.count,
+                  lines[body].spans.first?.kind != .tableRule {
+                // An adjacent new header belongs to its own table.
+                if body + 1 < lines.count, let next = candidate(body + 1),
+                   next.cells.count == row.cells.count, lines[body + 1].spans.first?.kind == .tableRule { break }
+                markRow(body, header: false)
+                body += 1
+            }
+            index = body
+        }
+        return lines.flatMap(\.spans)
     }
 
     /// An escaped pipe is literal in a table cell, including inside inline code.
@@ -139,34 +159,50 @@ public enum MarkdownLiveSpans {
         return spans
     }
 
-    /// An older iPhone insert command substituted em dashes into the separator.
-    /// Only recover that shape between equally sized rows and outside another table.
-    private static func iPhoneTableRule(in text: NSString, range: NSRange, nextLine: Int, columns: Int) -> Bool {
-        guard columns > 0, nextLine < text.length,
-              text.substring(with: range).contains("—") else { return false }
-        let cells = tableCells(in: text, range: range)
-        guard cells.count == columns, cells.allSatisfy({
-            text.substring(with: $0).trimmingCharacters(in: .whitespaces) == "—"
-        }) else { return false }
-        var bodyEnd = 0
-        text.getLineStart(nil, end: nil, contentsEnd: &bodyEnd, for: NSRange(location: nextLine, length: 0))
-        return tableCells(in: text, range: NSRange(location: nextLine, length: bodyEnd - nextLine)).count == columns
+    /// Source-position metadata; virtual outside edges never point at content characters.
+    public struct TableRow: Equatable, Sendable {
+        public let range: NSRange
+        public let cells: [NSRange]
+        public let delimiters: [Int]
+        public let hasLeadingPipe: Bool
+        public let hasTrailingPipe: Bool
+        public let indentation: NSRange
     }
 
-    /// UTF-16 cell ranges for the outer-pipe format written by both Berean editors.
-    public static func tableCells(in text: NSString, range: NSRange) -> [NSRange] {
-        guard range.location <= text.length, range.length <= text.length - range.location else { return [] }
-        var pipes: [Int] = []
-        var escaped = false
-        for offset in range.location..<range.upperBound {
+    /// Parse one GFM-style row without deciding whether its surrounding block is a table.
+    /// Up to three leading spaces are indentation; all cell whitespace remains in its range.
+    public static func tableRow(in text: NSString, range: NSRange) -> TableRow? {
+        guard range.location >= 0, range.length > 0, range.location <= text.length,
+              range.length <= text.length - range.location else { return nil }
+        var start = range.location
+        while start < range.upperBound, text.character(at: start) == 32 { start += 1 }
+        guard start - range.location <= 3, start < range.upperBound,
+              text.character(at: start) != 9 else { return nil }
+        var end = range.upperBound
+        while end > start, text.character(at: end - 1) == 32 || text.character(at: end - 1) == 9 { end -= 1 }
+        var pipes: [Int] = [], escaped = false
+        for offset in start..<end {
             let character = text.character(at: offset)
+            guard character != 10, character != 13 else { return nil }
             if character == 124, !escaped { pipes.append(offset) }
             escaped = character == 92 && !escaped
         }
-        guard pipes.first == range.location, pipes.last == range.upperBound - 1 else { return [] }
-        return zip(pipes, pipes.dropFirst()).map { start, end in
-            NSRange(location: start + 1, length: end - start - 1)
-        }
+        guard let first = pipes.first, let last = pipes.last else { return nil }
+        let leading = first == start, trailing = last == end - 1
+        let cellStart = leading ? start + 1 : start
+        let cellEnd = trailing ? end - 1 : range.upperBound
+        guard cellStart <= cellEnd else { return nil }
+        let inner = pipes.filter { $0 >= cellStart && $0 < cellEnd }
+        let starts = [cellStart] + inner.map { $0 + 1 }
+        let ends = inner + [cellEnd]
+        let cells = zip(starts, ends).map { NSRange(location: $0, length: $1 - $0) }
+        return TableRow(range: range, cells: cells, delimiters: pipes,
+                        hasLeadingPipe: leading, hasTrailingPipe: trailing,
+                        indentation: NSRange(location: range.location, length: start - range.location))
+    }
+
+    public static func tableCells(in text: NSString, range: NSRange) -> [NSRange] {
+        tableRow(in: text, range: range)?.cells ?? []
     }
 
     static func lineSpans(_ s: NSString, _ r: NSRange, inFence: inout NoteCodeFence?) -> [Span] {

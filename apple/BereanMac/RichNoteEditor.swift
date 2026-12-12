@@ -258,9 +258,8 @@ struct RichNoteEditor: NSViewRepresentable {
                 case .codeBlock:
                     storage.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: size * 0.9, weight: .regular), .backgroundColor: NSColor.quaternaryLabelColor.withAlphaComponent(0.5)], range: r)
                 case .tableRow:
-                    let cells = MarkdownLiveSpans.tableCells(in: text as NSString, range: r)
-                    if !cells.isEmpty {
-                        for delimiter in [r.location] + cells.map(\.upperBound) {
+                    if let row = MarkdownLiveSpans.tableRow(in: text as NSString, range: r) {
+                        for delimiter in row.delimiters {
                             storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor,
                                                  range: NSRange(location: delimiter, length: 1))
                         }

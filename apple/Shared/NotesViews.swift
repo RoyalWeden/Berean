@@ -347,7 +347,7 @@ func noteTableContext(in text: NSString, selection: NSRange)
     -> (block: [MarkdownLiveSpans.Span], row: Int)? {
     guard selection.location <= text.length, selection.length <= text.length - selection.location else { return nil }
     let selectedLine = text.lineRange(for: selection)
-    guard selectedLine.length > 0, text.character(at: selectedLine.location) == 124 else { return nil }
+    guard selectedLine.length > 0 else { return nil }
     let spans = MarkdownLiveSpans.spans(text as String)
     let headers = Set(spans.lazy.filter { $0.kind == .tableHeader }.map(\.range.location))
     var block: [MarkdownLiveSpans.Span] = []
@@ -374,51 +374,68 @@ func noteTableContext(in text: NSString, selection: NSRange)
     return (block, row)
 }
 
+/// Keep imported rows' optional outer pipes and indentation during structural edits.
+private func noteTableRebuiltRow(in text: NSString, row: MarkdownLiveSpans.TableRow,
+                                 cells: [String]) -> String {
+    guard let first = row.cells.first, let last = row.cells.last else { return "" }
+    let prefix = text.substring(with: NSRange(location: row.range.location, length: first.location - row.range.location))
+    let suffix = text.substring(with: NSRange(location: last.upperBound, length: row.range.upperBound - last.upperBound))
+    // A blank first cell otherwise becomes indentation and consumes the first separator.
+    let openingPipe = !row.hasLeadingPipe && cells.first?.trimmingCharacters(in: .whitespaces).isEmpty == true ? "|" : ""
+    // A single-column GFM table needs an outer pipe to remain a table, rather than a setext heading.
+    let closingPipe = cells.count == 1 && !row.hasLeadingPipe && !row.hasTrailingPipe && openingPipe.isEmpty ? "|" : ""
+    return prefix + openingPipe + cells.joined(separator: "|") + closingPipe + suffix
+}
+
 func noteTableRowInsertion(in text: NSString, selection: NSRange)
     -> (range: NSRange, replacement: String, selection: NSRange)? {
-    guard let (block, row) = noteTableContext(in: text, selection: selection) else { return nil }
+    guard let (block, row) = noteTableContext(in: text, selection: selection),
+          let style = MarkdownLiveSpans.tableRow(in: text, range: block[row].range) else { return nil }
     let columns = MarkdownLiveSpans.tableCells(in: text, range: block[0].range).count
     guard columns > 0 else { return nil }
-    // A new body row goes below the alignment rule when the caret is in the header.
     let anchor = block[row == 0 ? 1 : row].range
     let rule = block[1].range
     let ruleEnd = text.lineRange(for: rule).upperBound
     let separator = text.substring(with: NSRange(location: rule.upperBound, length: ruleEnd - rule.upperBound))
     let newline = separator.isEmpty ? "\n" : separator
-    let replacement = newline + "|" + String(repeating: "  |", count: columns)
-    return (NSRange(location: anchor.upperBound, length: 0), replacement,
-            NSRange(location: anchor.upperBound + newline.utf16.count + 2, length: 0))
+    let insertedRow = noteTableRebuiltRow(in: text, row: style, cells: Array(repeating: "  ", count: columns))
+    let rowText = insertedRow as NSString
+    guard let first = MarkdownLiveSpans.tableCells(in: rowText, range: NSRange(location: 0, length: rowText.length)).first else { return nil }
+    return (NSRange(location: anchor.upperBound, length: 0), newline + insertedRow,
+            NSRange(location: anchor.upperBound + newline.utf16.count + noteTableCellCaret(in: rowText, cell: first), length: 0))
 }
 
 func noteTableColumnInsertion(in text: NSString, selection: NSRange)
     -> (range: NSRange, replacement: String, selection: NSRange)? {
     guard let (block, row) = noteTableContext(in: text, selection: selection),
           let first = block.first, let last = block.last else { return nil }
-    let rows = block.map { MarkdownLiveSpans.tableCells(in: text, range: $0.range) }
-    let width = rows[0].count
-    guard rows[1].count == width,
-          rows.allSatisfy({ !$0.isEmpty && $0.count <= width }),
-          let column = rows[row].firstIndex(where: {
+    let rows = block.compactMap { MarkdownLiveSpans.tableRow(in: text, range: $0.range) }
+    guard rows.count == block.count else { return nil }
+    let width = rows[0].cells.count
+    guard rows[1].cells.count == width,
+          rows.allSatisfy({ !$0.cells.isEmpty && $0.cells.count <= width }),
+          let column = rows[row].cells.firstIndex(where: {
               $0.location <= selection.location && selection.upperBound <= $0.upperBound
           }) else { return nil }
-
-    let range = NSRange(location: first.range.location, length: last.range.upperBound - first.range.location)
-    let replacement = NSMutableString(string: text.substring(with: range))
-    var caret = 0
-    for index in rows.indices.reversed() {
-        let cells = rows[index]
-        let delimiter = cells[min(column, cells.count - 1)].upperBound
-        let gap = max(0, column + 1 - cells.count)
-        let inserted = String(repeating: "  |", count: gap) + (index == 1 ? " --- |" : "  |")
-        let offset = delimiter + 1 - range.location
-        replacement.insert(inserted, at: offset)
+    var replacement = "", caret = 0
+    for index in rows.indices {
+        var cells = rows[index].cells.map { text.substring(with: $0) }
+        while cells.count <= column { cells.append("  ") }
+        cells.insert(index == 1 ? " --- " : "  ", at: column + 1)
+        let rebuilt = noteTableRebuiltRow(in: text, row: rows[index], cells: cells)
         if index == row {
-            caret = range.location + offset + gap * 3 + 1
-        } else if index < row {
-            caret += inserted.utf16.count
+            let local = rebuilt as NSString
+            let inserted = MarkdownLiveSpans.tableCells(in: local, range: NSRange(location: 0, length: local.length))[column + 1]
+            caret = first.range.location + replacement.utf16.count + noteTableCellCaret(in: local, cell: inserted)
+        }
+        replacement += rebuilt
+        if index + 1 < rows.count {
+            replacement += text.substring(with: NSRange(location: block[index].range.upperBound,
+                length: block[index + 1].range.location - block[index].range.upperBound))
         }
     }
-    return (range, replacement as String, NSRange(location: caret, length: 0))
+    return (NSRange(location: first.range.location, length: last.range.upperBound - first.range.location),
+            replacement, NSRange(location: caret, length: 0))
 }
 
 func noteWholeTableDeletion(in text: NSString, selection: NSRange)
@@ -455,33 +472,30 @@ func noteTableDeletion(in text: NSString, selection: NSRange, columnOnly: Bool)
     let width = rows[0].count
     guard width > 1, rows[1].count == width,
           rows.allSatisfy({ !$0.isEmpty && $0.count <= width }) else { return nil }
-    let range = NSRange(location: first.range.location, length: last.range.upperBound - first.range.location)
-    let replacement = NSMutableString(string: text.substring(with: range))
-    var caret = 0
-    for index in rows.indices.reversed() {
-        let cells = rows[index]
-        guard cells.indices.contains(column) else { continue }
-        let cell = cells[column]
-        let offset = cell.location - range.location
-        if cells.count == 1 {
-            // A short body row still needs one empty cell after its only explicit cell is removed.
-            replacement.replaceCharacters(in: NSRange(location: offset, length: cell.length), with: "  ")
-        } else {
-            replacement.deleteCharacters(in: NSRange(location: offset, length: cell.length + 1))
+    var replacement = "", caret = 0
+    for index in rows.indices {
+        guard let sourceRow = MarkdownLiveSpans.tableRow(in: text, range: block[index].range) else { return nil }
+        var cells = rows[index].map { text.substring(with: $0) }
+        if cells.indices.contains(column) {
+            if cells.count == 1 { cells[0] = "  " }
+            else { cells.remove(at: column) }
         }
+        let rebuilt = noteTableRebuiltRow(in: text, row: sourceRow, cells: cells)
         if index == row {
-            if cells.count == 1 {
-                caret = cell.location + 1
-            } else if column + 1 < cells.count {
-                caret = noteTableCellCaret(in: text, cell: cells[column + 1]) - cell.length - 1
-            } else {
-                caret = noteTableCellCaret(in: text, cell: cells[column - 1])
-            }
-        } else if index < row {
-            caret += cells.count == 1 ? 2 - cell.length : -cell.length - 1
+            let local = rebuilt as NSString
+            let targets = MarkdownLiveSpans.tableCells(in: local, range: NSRange(location: 0, length: local.length))
+            guard !targets.isEmpty else { return nil }
+            caret = first.range.location + replacement.utf16.count
+                + noteTableCellCaret(in: local, cell: targets[min(column, targets.count - 1)])
+        }
+        replacement += rebuilt
+        if index + 1 < rows.count {
+            replacement += text.substring(with: NSRange(location: block[index].range.upperBound,
+                length: block[index + 1].range.location - block[index].range.upperBound))
         }
     }
-    return (range, replacement as String, NSRange(location: caret, length: 0))
+    return (NSRange(location: first.range.location, length: last.range.upperBound - first.range.location),
+            replacement, NSRange(location: caret, length: 0))
 }
 
 /// Navigate the cells of the pipe tables written by the Electron and native editors.
@@ -2517,7 +2531,7 @@ private struct NotePreviewTable {
 
     /// Share delimiter handling with the editor, including escaped pipes.
     static func cells(_ line: String) -> [String]? {
-        let text = line.trimmingCharacters(in: .whitespaces) as NSString
+        let text = line as NSString
         let cells = MarkdownLiveSpans.tableCells(in: text, range: NSRange(location: 0, length: text.length))
         guard !cells.isEmpty else { return nil }
         return cells.map { text.substring(with: $0).trimmingCharacters(in: .whitespaces) }
@@ -2572,15 +2586,20 @@ private enum NotePreviewBlock {
     static func parse(_ source: String, limit: Int? = nil) -> [Self] {
         let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
         let lines = normalized.components(separatedBy: "\n")
-        var recoveredRules = Set<Int>()
-        if normalized.contains("—") {
+        var recoveredRules = Set<Int>(), tableHeaders = Set<Int>(), tableRows = Set<Int>()
+        if normalized.contains("|") {
             let sourceText = normalized as NSString
-            let ruleOffsets = Set(MarkdownLiveSpans.spans(normalized).compactMap { span in
+            let spans = MarkdownLiveSpans.spans(normalized)
+            let headerOffsets = Set(spans.filter { $0.kind == .tableHeader }.map(\.range.location))
+            let rowOffsets = Set(spans.filter { $0.kind == .tableRow }.map(\.range.location))
+            let ruleOffsets = Set(spans.compactMap { span in
                 span.kind == .tableRule && sourceText.substring(with: span.range).contains("—")
                     ? span.range.location : nil
             })
             var offset = 0
             for (lineIndex, line) in lines.enumerated() {
+                if headerOffsets.contains(offset) { tableHeaders.insert(lineIndex) }
+                if rowOffsets.contains(offset) { tableRows.insert(lineIndex) }
                 if ruleOffsets.contains(offset) { recoveredRules.insert(lineIndex) }
                 offset += line.utf16.count + 1
             }
@@ -2629,7 +2648,7 @@ private enum NotePreviewBlock {
                 blocks.append(.callout(kind, title: title, body: body.joined(separator: "\n")))
                 continue
             }
-            if index + 1 < lines.count,
+            if tableHeaders.contains(index), index + 1 < lines.count,
                let header = NotePreviewTable.cells(line),
                let separator = NotePreviewTable.cells(lines[index + 1]),
                header.count == separator.count {
@@ -2639,13 +2658,15 @@ private enum NotePreviewBlock {
                 if alignments.count == header.count {
                     var table = NotePreviewTable(rows: [header], alignments: alignments)
                     index += 2
-                    while index < lines.count, let row = NotePreviewTable.cells(lines[index]), row.count == header.count {
+                    while index < lines.count, tableRows.contains(index), let row = NotePreviewTable.cells(lines[index]), !row.isEmpty, row.count <= header.count {
                         if index + 1 < lines.count, let rule = NotePreviewTable.cells(lines[index + 1]),
                            rule.count == row.count,
                            recoveredRules.contains(index + 1) || rule.allSatisfy({ NotePreviewTable.alignment($0) != nil }) {
                             break
                         }
-                        if limit.map({ table.rows.count < $0 }) ?? true { table.rows.append(row) }
+                        if limit.map({ table.rows.count < $0 }) ?? true {
+                            table.rows.append(row + Array(repeating: "", count: header.count - row.count))
+                        }
                         index += 1
                     }
                     blocks.append(.table(table))
