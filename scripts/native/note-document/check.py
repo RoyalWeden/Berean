@@ -15,10 +15,10 @@ package = str(root / 'Packages/BereanKit')
 binary = pathlib.Path(subprocess.check_output(['swift', 'build', '--package-path', package, '--show-bin-path'], text=True).strip())
 modules = binary / 'Modules' if (binary / 'Modules').is_dir() else binary
 # Ordinary SwiftPM and Xcode's SwiftPM driver expose different aggregate-object layouts.
-objects = list(binary.glob('Berean*.o'))
-if not objects:
-    for module in ['BereanCore', 'BereanNotes', 'BereanReference', 'BereanBible', 'BereanText', 'BereanSQLite']:
-        objects.extend((binary / (module + '.build')).glob('*.swift.o'))
+objects = []
+for module in ['BereanCore', 'BereanNotes', 'BereanReference', 'BereanBible', 'BereanText', 'BereanSQLite']:
+    aggregate = binary / (module + '.o')
+    objects.extend([aggregate] if aggregate.exists() else (binary / (module + '.build')).glob('*.swift.o'))
 assert objects, 'Run the BereanKit build/tests before the Notes renderer check'
 with tempfile.TemporaryDirectory(prefix='berean-note-document-') as folder:
     temporary = pathlib.Path(folder)

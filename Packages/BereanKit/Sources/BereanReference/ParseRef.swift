@@ -8,7 +8,7 @@ extension Reference {
         + #"(?:[\s:]\s*(?:Chapter\s+)?(\d+)(?:\s*[:.]\s*(\d+))?)?"# + #"(?:\s+(LXX)\b)?$"#, ignoreCase: true)
     static let quickRecognitionsRegex = JSRegex(
         #"^(?:rcl|recognitions(?: of clement)?|recog clement|rec clem|roc|recog|rec)\s*(?:book\s+)?(\d{1,2}|i|ii|iii|iv|v|vi|vii|viii|ix|x)\b"#
-        + #"(?:[\s:]\s*(?:Chapter\s+)?(\d+)(?:\s*[:.]\s*(\d+))?)?"# + #"(?:\s+(LXX)\b)?$"#, ignoreCase: true)
+        + #"(?:[\s:]\s*(?:Chapter\s+)?(\d+)(?:\s*[:.]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?)?"# + #"(?:\s+(LXX)\b)?$"#, ignoreCase: true)
     static let hermasRegex = JSRegex(
         #"^(?:hermas|shepherd of hermas|her|shep hermas)\s*,?\s*(vision|visions|mandate|mandates|similitude|similitudes)\s+(\d{1,2})(?:[.\s](\d{1,2}))?(?:\s*:\s*(\d+))?(?:\s+(LXX)\b)?$"#,
         ignoreCase: true)
@@ -90,6 +90,13 @@ extension Reference {
         return finishResolved("RCL\(JSNumber.toString(bookNum))", JSText.parseInt(chapter)!, m[3].flatMap { JSText.parseInt($0) }, nil, nil, suffix: m[4])
     }
 
+    static func tryQuickRecognitions(_ norm: String) -> RawRef? {
+        guard let m = quickRecognitionsRegex.match(norm),
+              let book = m[1].flatMap(romanOrArabicToNumber), let chapter = m[2].flatMap(JSText.parseInt) else { return nil }
+        return finishResolved("RCL\(JSNumber.toString(book))", chapter,
+                              m[3].flatMap(JSText.parseInt), m[4].flatMap(JSText.parseInt), nil, suffix: m[5])
+    }
+
     static func tryHermasSection(_ norm: String, hermas: HermasText, regex: JSRegex = hermasRegex) -> RawRef? {
         guard let m = regex.match(norm), let bookId = hermasSectionBook[JSText.lower(m[1]!)] else { return nil }
         let section = JSText.parseInt(m[2]!)!
@@ -125,7 +132,7 @@ extension Reference {
         // and their existing raw-chapter fallback unchanged.
         if recognitionsRegex.match(norm) == nil,
            let match = quickRecognitionsRegex.match(norm), match[2] != nil {
-            return tryGenericRecognitions(norm, regex: quickRecognitionsRegex)
+            return tryQuickRecognitions(norm)
         }
         if hermasRegex.match(norm) == nil, quickHermasRegex.match(norm) != nil {
             return tryHermasSection(norm, hermas: hermas, regex: quickHermasRegex)

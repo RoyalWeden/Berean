@@ -40,6 +40,23 @@ import BereanBible
         }
     }
 
+    @Test func recognitionsQuickVerseRangesKeepBookChapterAndEdition() {
+        for input in ["rec 7 6:2-4", "rec7:6:2–4", "rec Book VII Chapter 6.2 - 4", "Recognitions of Clement Book 7 Chapter 6:2-4"] {
+            let result = Reference.parse(input)
+            #expect(result?.bookId == "RCL7", Comment(rawValue: input))
+            #expect(result?.chapter == 6, Comment(rawValue: input))
+            #expect(result?.verse == 2, Comment(rawValue: input))
+            #expect(result?.endVerse == 4, Comment(rawValue: input))
+        }
+        let qualified = Reference.parse("rec7 6:2-4 LXX")
+        #expect(qualified?.forcedTranslation == "LXX")
+        #expect(qualified?.endVerse == 4)
+        #expect(Reference.parse("rec3 12:1-3")?.chapter == 2)
+        for input in ["rec7 6:2-201", "rec7 6:0-4", "rec7 6:2-0", "rec11 6:2-4", "rec7 6:2-4 extra"] {
+            #expect(Reference.parse(input) == nil, Comment(rawValue: input))
+        }
+    }
+
     @Test func invalidCompoundAddressesNeverFallThroughToAnotherBookOrVerse() {
         for input in ["rec 0 6", "rec 11 6", "rec7 0", "rec7 999", "rec7 6:0", "rec7 6:201",
                       "her vis6 1", "her vis2 99", "her man13 1", "her sim11 1",
