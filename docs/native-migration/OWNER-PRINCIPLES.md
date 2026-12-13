@@ -1,5 +1,7 @@
 # Current owner principles
 
+December13 owner steering — Desktop Notes search field and related controls stay at the top while typing, loading, showing matches or no results; never center the complete search UI. Keep native Mac organization and appropriate empty-state placement within the remaining results area. Applies to Notes browsing, distinct from the existing floating command-search panel.
+
 ## December 12 — latest navigation and workspace direction
 
 Ordinary **desktop Advanced Search** result activation replaces the current tab, just as on iPhone, even when the destination is already open elsewhere. This supersedes the earlier desktop fresh-reader policy for Advanced Search only. Preserve Search's return anchor and Back/Forward history. Explicit Open in New Tab remains separate; do not extend this supersession to unrelated desktop document links.

@@ -1,8 +1,20 @@
 # Shared Codex and Claude Code work queue
 
+## December13 — CC51 native Notes query breadth and measured latency (ready, not dispatched)
+
+Read IDIOM-SEARCH-2026-12-13.md and final source1043a842. Native meaning/term/alternate-form search, query-relevant excerpts and rich floating previews are delivered and scoped Mac/iPhone accepted; do not reimplement or migrate the legacy index. Default service methods remain legacy title/body-only unless includeIdiomFields:true. All native call sites explicitly opt in.
+
+Next: native-only Unicode query grammar (existing cleanWords is intentionally legacy ASCII), diacritics/Greek/Hebrew, phrases within aliases vs across alternate forms, number-token equivalence, ordering/limits, folder/status/type combinations and error visibility. Preserve default golden contracts. Profile actual large libraries in a disposable QA store:1000-idiom synthetic service wall time was variable20–82ms warm under different machine load; final44ms median is not UI FPS proof. Any optimization must correctly invalidate for external edits, same-connection transactions/rollback, deletion/restore/type changes and source updates; do not cache only updated_at or onChange. No main schema/source/sync/index changes without compatibility proof. Test actual Mac/iPhone UI, retain metadata/source/identities, update paired HANDOFF/CURRENT and ready artifacts/input.
+
+## December13 — CC50 rich idiom metadata editor and save failures (ready, not dispatched)
+
+Codex is implementing native meaning/term/alias search in NotesService and read-only search previews; coordinate those files before edits. Claude can take `apple/Shared/IdiomViews.swift` and necessary editor lifecycle helpers after checking the current source. Current IdiomHeader shows meaning in a plain multiline TextField, uses a compact purple metadata form and saves via `try? notes.update` on submit/disappear. A failed write is swallowed and the fields are not part of body draft recovery. The source comment promises every change saves, but typing is actually saved only on explicit submit/disappear or another field action. Do not assume the recent rich browse/Print work fixes this editor.
+
+Implement a clean native rich meaning editor on both platforms, preserving raw Markdown, term/alias identity and normal text selection/IME/Undo. Make save errors visible and retryable; preserve the latest draft through failed-save navigation/lifecycle without silently overwriting a competing saved edit. Keep metadata changes coordinated with NotesService and refresh the idiom matcher only after success. Do not reuse a stale note snapshot to overwrite newer metadata or bump revisions on failure. Avoid rewriting body/source just to hide syntax. Test meaning-only and long/mixed Hebrew/Greek meanings, alias add/remove, empty meaning, term change, toggles, failed write/retry, competing edit and active-note switch. Check actual Mac/iPhone UI and restore keyboard capture and owned fixtures. Add focused meaningful regression/evidence, update paired HANDOFF/CURRENT and ready builds. No external dispatch implied.
+
 ## December13 — CC49 Notes document output update
 
-Root delivered b472923a coherent idiom Share/Print on both platforms,552 shared tests/actual renderer/all3 builds and scoped native Print previews PASS. Keep raw body/vault compatibility; do not reimplement. Remaining: meaning-only FTS semantics/index migration, general vault export vs dedicated idiom export compatibility, rich idiom-header editing, accessibility/pagination. Follow NOTES-DOCUMENT-OUTPUT-2026-12-12.md. No external dispatch.
+Root delivered b472923a coherent idiom Share/Print on both platforms,552 shared tests/actual renderer/all3 builds and scoped native Print previews PASS. Keep raw body/vault compatibility; do not reimplement. Meaning/term/alias native search and rich command previews now delivered1043a842; remaining query/performance breadth inCC51, general vault export vs dedicated idiom export compatibility, rich idiom-header editing inCC50 and accessibility/pagination. Follow NOTES-DOCUMENT-OUTPUT-2026-12-12.md. No external dispatch.
 
 ## December12 — CC49 Notes copy/browse breadth
 

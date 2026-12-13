@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December13 — Native browse search opts into separately stored idiom metadata using an in-memory FTS supplement, preserving the shared default title/body search API and original schema/triggers/golden fixtures. Revalidate exact current documents, including external changes; rebuild offside before replacing a cached index. Do not persist this presentation index or prepend metadata to body. Rich previews render independent bounded sections; snippets use the matched section/alternate form. Mac Notes search controls stay top-anchored by reserving remaining height for results/empty/error content, not by centering a short intrinsic root. [Evidence](IDIOM-SEARCH-2026-12-13.md).
+
 December13 — Recognitions quick verse ranges are additive after original compound parsing. Preserve canonical/custom chapter numbering and installed-edition validation; reject malformed/out-of-range coordinates without guessing another book. Direct UI acceptance covers Mac/iPhone selected2–4 and current-host Roman-book Go; broader alias discoverability remains open.
 
 December13 — Readable Share and existing Print compose independent idiom meaning/body sections through NotePresentationDocument. Never prepend meaning to stored Markdown: original body offsets and verified reference blocks must remain exact. Render sections separately so unfinished syntax cannot consume later content. Vault/export dialect remains unchanged pending compatibility work. See NOTES-DOCUMENT-OUTPUT-2026-12-12.md.
