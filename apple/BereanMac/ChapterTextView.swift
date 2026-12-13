@@ -1266,6 +1266,13 @@ struct ChapterTextView: NSViewRepresentable {
 final class ReaderTextView: NSTextView {
     weak var coordinator: ChapterTextView.Coordinator?
     private let outlineMotion = ReaderOutlineMotion()
+    private var paintedOutlineRects: [CGRect] = []
+    #if DEBUG
+    private var outlineDamageSamples = 0
+    private var outlineDamageTotal: CGFloat = 0
+    private var outlineViewportTotal: CGFloat = 0
+    private var outlineDamagePassage: String?
+    #endif
 
     /// VoiceOver / assistive path to verse selection (clicking a verse is pointer-only). Acts on
     /// the verse at the text cursor exactly like a click (toggle) or Shift-click (range).
@@ -1283,9 +1290,45 @@ final class ReaderTextView: NSTextView {
     func updateOutlineMotion() {
         let parent = coordinator?.parent
         outlineMotion.update(active: window != nil && parent?.animateOutline == true && parent?.selectedVerses.isEmpty == false) { [weak self] in
-            self?.needsDisplay = true
+            guard let self else { return }
+            let damage = paintedOutlineRects.flatMap {
+                readerOutlineDamage($0, radius: ReaderFloatingControls.outlineRadius, visible: visibleRect)
+            }
+            #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            let observe = Bundle.main.bundleIdentifier == "com.berean.native.mac.dev"
+                && arguments.contains("--qa-library") && arguments.contains("--qa-outline-damage")
+            let legacy = observe && arguments.contains("--qa-outline-full-invalidation")
+            if legacy { needsDisplay = true } else { damage.forEach { setNeedsDisplay($0) } }
+            if observe { recordOutlineDamage(legacy ? [visibleRect] : damage, legacy: legacy) }
+            #else
+            damage.forEach { setNeedsDisplay($0) }
+            #endif
         }
     }
+
+    #if DEBUG
+    /// Requested dirty area only, not frame rate or proof of drawing time. Uses the
+    /// sandbox's temporary directory, never the shared library or a hardcoded /tmp path.
+    private func recordOutlineDamage(_ rects: [CGRect], legacy: Bool) {
+        guard window?.isKeyWindow == true, let passage = coordinator?.parent.passageId else { return }
+        if outlineDamagePassage != passage {
+            outlineDamagePassage = passage
+            outlineDamageSamples = 0; outlineDamageTotal = 0; outlineViewportTotal = 0
+        }
+        outlineDamageSamples += 1
+        outlineDamageTotal += rects.reduce(0) { $0 + $1.width * $1.height }
+        outlineViewportTotal += visibleRect.width * visibleRect.height
+        guard outlineDamageSamples % 20 == 0, outlineViewportTotal > 0 else { return }
+        let report: [String: Any] = ["passage": passage, "mode": legacy ? "full" : "border",
+            "ticks": outlineDamageSamples, "requestedAreaFraction": outlineDamageTotal / outlineViewportTotal,
+            "selected": coordinator?.parent.selectedVerses.sorted() ?? [], "time": Date().timeIntervalSince1970]
+        if let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]) {
+            let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("berean-outline-damage-\(ProcessInfo.processInfo.processIdentifier).json")
+            try? data.write(to: file, options: .atomic)
+        }
+    }
+    #endif
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -1411,6 +1454,7 @@ final class ReaderTextView: NSTextView {
         defer { super.draw(dirtyRect) }
         drawStudyMarkerHover(in: dirtyRect)
         drawPresenterCoverage(in: dirtyRect)
+        paintedOutlineRects = []
         guard let c = coordinator, !c.parent.selectedVerses.isEmpty,
               let layout = layoutManager, let container = textContainer else { return }
         NSGraphicsContext.saveGraphicsState()
@@ -1427,6 +1471,7 @@ final class ReaderTextView: NSTextView {
             let rect = NSRect(x: origin.x, y: first.minY + origin.y,
                               width: container.containerSize.width,
                               height: last.maxY - first.minY).insetBy(dx: 0, dy: -padding)
+            paintedOutlineRects.append(rect)
             guard dirtyRect.intersects(rect) else { continue }
             let radius = ReaderFloatingControls.outlineRadius
             let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)

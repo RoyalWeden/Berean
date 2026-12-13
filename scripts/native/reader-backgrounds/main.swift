@@ -3,6 +3,55 @@
 // /tmp/berean-reader-backgrounds
 import AppKit
 
+// Compare incremental dash-only repainting with a complete repaint at every phase.
+// This catches stale dash pixels/corners without requiring a live app or library.
+func outlineBitmap() -> NSBitmapImageRep {
+    NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 420, pixelsHigh: 300,
+                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                     isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 420 * 4, bitsPerPixel: 32)!
+}
+func renderOutline(_ bitmap: NSBitmapImageRep, rect: CGRect, phase: CGFloat, damage: [CGRect]? = nil) {
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    if let damage {
+        let clip = NSBezierPath()
+        for area in damage { clip.appendRect(area) }
+        clip.addClip()
+    }
+    NSColor.white.setFill(); NSRect(x: 0, y: 0, width: 420, height: 300).fill()
+    let outline = NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9)
+    NSColor.systemBlue.withAlphaComponent(0.06).setFill(); outline.fill()
+    NSColor.systemBlue.withAlphaComponent(0.75).setStroke()
+    outline.lineWidth = 1; outline.setLineDash([4, 3], count: 2, phase: phase); outline.stroke()
+    ("A verse with readable text\nand a second wrapped line." as NSString).draw(
+        at: CGPoint(x: rect.minX + 12, y: rect.minY + 14),
+        withAttributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: NSColor.black])
+    NSGraphicsContext.restoreGraphicsState()
+}
+let outlineViewport = CGRect(x: 0, y: 0, width: 420, height: 300)
+for rect in [CGRect(x: 20, y: 70, width: 350, height: 120),
+             CGRect(x: 20.25, y: 70.75, width: 350.5, height: 25.5),
+             CGRect(x: 20, y: 70, width: 12, height: 10)] {
+    let incremental = outlineBitmap()
+    renderOutline(incremental, rect: rect, phase: 0)
+    let damage = readerOutlineDamage(rect, radius: 9, visible: outlineViewport)
+    precondition(!damage.isEmpty && damage.allSatisfy { outlineViewport.contains($0) })
+    for step in 1...28 {
+        let phase = -CGFloat(step) / 4
+        renderOutline(incremental, rect: rect, phase: phase, damage: damage)
+        let full = outlineBitmap()
+        renderOutline(full, rect: rect, phase: phase)
+        let bytes = 420 * 300 * 4
+        precondition(memcmp(incremental.bitmapData!, full.bitmapData!, bytes) == 0,
+                     "Partial repaint left stale outline pixels at phase \(phase), rect \(rect)")
+    }
+}
+precondition(readerOutlineDamage(.zero, radius: 9, visible: outlineViewport).isEmpty)
+precondition(readerOutlineDamage(CGRect(x: 0, y: 400, width: 300, height: 100), radius: 9, visible: outlineViewport).isEmpty)
+let largeDamage = readerOutlineDamage(CGRect(x: 20, y: 70, width: 350, height: 120), radius: 9, visible: outlineViewport)
+precondition(largeDamage.reduce(0) { $0 + $1.width * $1.height } < 350 * 120 / 3)
+print("Reader outline damage passed: 84 exact full/partial raster comparisons, rounded/fractional/tiny geometry and offscreen clipping")
+
 let width = 360
 let height = 360
 let origin = CGPoint(x: 18, y: 30)

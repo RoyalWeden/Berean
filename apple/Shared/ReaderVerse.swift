@@ -1,5 +1,31 @@
 import Foundation
 
+/// Only the dash pixels change between animation frames. Keep the rounded corners
+/// and an antialias margin, without repainting the verse text or its static fill.
+func readerOutlineDamage(_ rect: CGRect, radius: CGFloat, visible: CGRect) -> [CGRect] {
+    guard [rect.minX, rect.minY, rect.width, rect.height, radius,
+           visible.minX, visible.minY, visible.width, visible.height].allSatisfy(\.isFinite),
+          rect.width > 0, rect.height > 0, visible.width > 0, visible.height > 0 else { return [] }
+    let margin: CGFloat = 2
+    let outer = rect.insetBy(dx: -margin, dy: -margin)
+    let corner = max(0, min(radius, rect.width / 2, rect.height / 2))
+    let horizontal = min(outer.height / 2, corner + 2 * margin)
+    let vertical = min(outer.width / 2, 2 * margin)
+    let regions: [CGRect]
+    if horizontal * 2 >= outer.height || vertical * 2 >= outer.width {
+        regions = [outer]
+    } else {
+        regions = [
+            CGRect(x: outer.minX, y: outer.minY, width: outer.width, height: horizontal),
+            CGRect(x: outer.minX, y: outer.maxY - horizontal, width: outer.width, height: horizontal),
+            CGRect(x: outer.minX, y: outer.minY + horizontal, width: vertical, height: outer.height - 2 * horizontal),
+            CGRect(x: outer.maxX - vertical, y: outer.minY + horizontal, width: vertical, height: outer.height - 2 * horizontal)
+        ]
+    }
+    // Outward pixel-aligned clips avoid repeatedly blending a fractional dirty edge.
+    return regions.map { $0.integral.intersection(visible) }.filter { !$0.isEmpty && !$0.isNull }
+}
+
 /// Equal cells in source order, with a width target that yields to the window.
 func presenterPaneFrames(in size: CGSize, count: Int, minimumWidth: CGFloat) -> [CGRect] {
     guard count > 0, size.width.isFinite, size.height.isFinite,
