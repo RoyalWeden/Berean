@@ -175,6 +175,7 @@ struct IOSHistorySnapshotSource: UIViewRepresentable {
 /// Interactive cards use the actual page image at the stored reading/search position.
 /// Only the foreground image moves during a drag; the model remains on its source visit.
 struct IOSHistoryPageTransition: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let outgoing: UIImage?
     let destination: UIImage?
     let title: String
@@ -187,11 +188,11 @@ struct IOSHistoryPageTransition: View {
             ZStack {
                 Color(uiColor: .systemBackground)
                 page(destination, size: geometry.size)
-                    .offset(x: -direction * width * 0.22 * (1 - progress))
-                    .overlay { Color.black.opacity(0.12 * (1 - progress)) }
+                    .offset(x: reduceMotion ? 0 : -direction * width * 0.22 * (1 - progress))
+                    .overlay { Color.black.opacity(reduceMotion ? 0 : 0.12 * (1 - progress)) }
                 page(outgoing, size: geometry.size)
-                    .clipShape(.rect(cornerRadius: progress > 0 ? 18 : 0))
-                    .shadow(color: .black.opacity(0.22), radius: 14, x: -direction * 4)
+                    .clipShape(.rect(cornerRadius: !reduceMotion && progress > 0 ? 18 : 0))
+                    .shadow(color: .black.opacity(reduceMotion ? 0 : 0.22), radius: reduceMotion ? 0 : 14, x: -direction * 4)
                     .offset(x: direction * width * progress)
             }
             .clipped()

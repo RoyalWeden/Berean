@@ -139,6 +139,8 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
 struct IOSRootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var contentWidth: CGFloat = 0
     @State private var showArchive = false
@@ -274,6 +276,11 @@ struct IOSRootView: View {
                 }
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            // A suspended/cancelled gesture must never commit on return from background.
+            // Clearing its identity also invalidates any in-flight completion callback.
+            if phase != .active { clearHistorySwipe() }
+        }
         .onDisappear {
             historySnapshotSource.presentedSource = nil
             if app.navigationPageCapture?.owner == historySnapshotSource.id { app.navigationPageCapture = nil }
@@ -390,7 +397,7 @@ struct IOSRootView: View {
 
     private func cancelHistorySwipe() {
         guard let id = historySwipe?.id, !completingHistorySwipe else { return }
-        withAnimation(.smooth(duration: 0.2), completionCriteria: .logicallyComplete) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2), completionCriteria: .logicallyComplete) {
             historySwipe?.progress = 0
         } completion: {
             if historySwipe?.id == id { clearHistorySwipe() }
@@ -401,7 +408,7 @@ struct IOSRootView: View {
         guard let id = historySwipe?.id, !completingHistorySwipe,
               expectedVisit == app.navigationGestureVisit else { cancelHistorySwipe(); return }
         completingHistorySwipe = true
-        withAnimation(.smooth(duration: 0.2), completionCriteria: .logicallyComplete) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2), completionCriteria: .logicallyComplete) {
             historySwipe?.progress = 1
         } completion: {
             guard historySwipe?.id == id else { return }
