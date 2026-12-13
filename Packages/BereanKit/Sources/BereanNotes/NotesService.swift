@@ -72,6 +72,7 @@ public final class NotesService: @unchecked Sendable {
     let now: @Sendable () -> Int64
     let uuid: @Sendable () -> String
     let onChange: @Sendable (_ entity: String, _ id: String, _ op: String) -> Void
+    private let idiomSearch = IdiomSearchIndex()
 
     public init(db: SQLiteConnection, now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 uuid: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
@@ -150,7 +151,19 @@ public final class NotesService: @unchecked Sendable {
 
         """
 
+    private func idiomMatches(_ query: String, mode: NotesWordMode) throws -> [Note] {
+        let expressions = mode == .any
+            ? Self.cleanWords(query).map { Self.ftsQuery($0, phrase: false) }
+            : [Self.ftsQuery(query, phrase: mode == .phrase)]
+        let valid = expressions.filter { !$0.isEmpty }
+        guard !valid.isEmpty else { return [] }
+        let notes = try db.query("SELECT * FROM notes WHERE type = 'idiom' AND deleted_at IS NULL ORDER BY id").map(Self.note)
+        let ids = try idiomSearch.matchingIDs(notes: notes, expressions: valid)
+        return notes.filter { ids.contains($0.id) }
+    }
+
     public func search(_ query: String, limit: Int = 20, mode: NotesWordMode = .all) throws -> [Note] {
+        guard limit > 0 else { return [] }
         let includeUntitled = Self.cleanWords(query).contains { $0.lowercased() == "untitled" }
         var rows: [Note] = []
         var seen = Set<String>()
@@ -167,6 +180,11 @@ public final class NotesService: @unchecked Sendable {
             seen = Set(rows.map(\.id))
         }
         if includeUntitled { for n in try untitled(limit) where seen.insert(n.id).inserted { rows.append(n) } }
+        let additions = try idiomMatches(query, mode: mode).filter { seen.insert($0.id).inserted }
+        if !additions.isEmpty {
+            rows += additions
+            rows.sort { $0.updatedAt == $1.updatedAt ? $0.id < $1.id : $0.updatedAt > $1.updatedAt }
+        }
         return Array(rows.prefix(limit))
     }
 
@@ -188,6 +206,7 @@ public final class NotesService: @unchecked Sendable {
             let rows = try db.query(sql, [.text(expression)])
             ids.formUnion(rows.compactMap { $0["id"]?.string })
         }
+        ids.formUnion(try idiomMatches(query, mode: mode).map(\.id))
         if words.contains(where: { $0.lowercased() == "untitled" }) {
             let untitled = try db.query("SELECT id FROM notes WHERE (title = '' OR title IS NULL) AND deleted_at IS NULL")
             ids.formUnion(untitled.compactMap { $0["id"]?.string })
