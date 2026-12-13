@@ -14,7 +14,14 @@ helpers = '\n'.join([
 home = (root / 'apple/Shared/NotesHome.swift').read_text()
 helpers += '\n' + home[home.index('func noteSearchPreview('):home.index('/// Notes home')]
 package = str(root / 'Packages/BereanKit')
-binary = pathlib.Path(subprocess.check_output(['swift', 'build', '--package-path', package, '--show-bin-path'], text=True).strip())
+# CI's native:test does not populate the default debug .build directory. Build
+# this target explicitly in a dedicated release directory, using SwiftPM's native
+# backend for consistent module/object paths on both hosted and local toolchains.
+# Standalone use cannot accidentally link stale objects from an earlier revision.
+build = ['swift', 'build', '--build-system', 'native', '-c', 'release', '--package-path', package,
+         '--scratch-path', str(root / 'build/apple/note-document-check')]
+subprocess.run([*build, '--target', 'BereanNotes'], check=True)
+binary = pathlib.Path(subprocess.check_output([*build, '--show-bin-path'], text=True).strip())
 modules = binary / 'Modules' if (binary / 'Modules').is_dir() else binary
 # Ordinary SwiftPM and Xcode's SwiftPM driver expose different aggregate-object layouts.
 objects = []
