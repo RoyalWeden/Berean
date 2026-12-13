@@ -337,7 +337,15 @@ struct NotesHomeView: View {
                 .padding(.horizontal, 16).padding(.vertical, 8)
             }
             browserContents
+                #if os(macOS)
+                // Empty/error content has an intrinsic height. Give the results the
+                // remaining pane so it cannot pull the search controls into the center.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #endif
         }
+        #if os(macOS)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        #endif
         #if os(iOS)
         .overlay(alignment: .bottom) { floatingNotesDock }
         .onChange(of: location) { _, _ in
