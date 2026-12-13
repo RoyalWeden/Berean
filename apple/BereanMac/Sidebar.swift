@@ -499,6 +499,7 @@ struct BereanSidebar: View {
                                     .contentShape(.rect)
                                 }
                                 .buttonStyle(SidebarRowButtonStyle())
+                                .contextMenu { workspaceActions(workspace) }
                                 .accessibilityLabel("\(workspace.menuLabel)\(app.isCurrent(workspace) ? ", current workspace" : "")")
                                 Menu {
                                     workspaceActions(workspace)

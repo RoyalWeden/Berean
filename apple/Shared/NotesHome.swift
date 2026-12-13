@@ -1307,7 +1307,7 @@ struct NotesHomeView: View {
     private func preview(_ note: Note) -> AttributedString {
         let query = searchRequest.text
         if !query.isEmpty {
-            let text = notePreviewExcerpt(note.content, singleLine: true)
+            let text = notePreviewExcerpt(NoteBrowsePreview.source(for: note), singleLine: true)
             let plain = String(text.characters)
             let words = NotesService.cleanWords(query)
             let terms = searchRequest.mode == .phrase ? [words.joined(separator: " ")] : words
@@ -1323,7 +1323,7 @@ struct NotesHomeView: View {
                 }
             }
         }
-        return notePreviewExcerpt(note.content, limit: 240, skippingFirstLineMatching: note.title)
+        return notePreviewExcerpt(NoteBrowsePreview.source(for: note), limit: 240, skippingFirstLineMatching: note.title)
     }
 
     static func dateLabel(_ ms: Int64) -> String {

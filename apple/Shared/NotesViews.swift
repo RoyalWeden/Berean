@@ -19,7 +19,7 @@ struct NoteRowView: View {
                 Text(Date(timeIntervalSince1970: Double(note.updatedAt) / 1000), format: .dateTime.month(.abbreviated).day()).font(.caption).foregroundStyle(.secondary)
             }
             if let ref = note.verseRef { Text(verseLabel(ref, note.textId)).font(.caption).foregroundStyle(.tint) }
-            if !note.content.isEmpty { Text(notePreviewExcerpt(note.content, limit: 200)).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+            if !NoteBrowsePreview.source(for: note).isEmpty { Text(notePreviewExcerpt(NoteBrowsePreview.source(for: note), limit: 200)).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
         }
         .padding(.vertical, 2)
     }
