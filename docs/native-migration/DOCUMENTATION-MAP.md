@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+December12 continuation —55a85b72: faithful saved-note duplication and rich idiom browse/peek/list previews,549shared tests/all3owner builds/signatures and scoped Mac/iPhone UI PASS.733 clears held history preview on background/return and respects Reduce Motion in source; enabled-preference runtime open. Direct workspace right-click remains unresolved in automation; ellipsisworks. Original documents preserved,10/9tabs and input restored. [Exact source/failures/limits](NOTES-CARD-PARITY-2026-12-12.md). Migration ACTIVE.
+
 December12 latest — [Owner UX and quick-navigation evidence](OWNER-UX-2026-12-12.md): actual-page iPhone history previews, inactive-workspace actions, current-tab desktop Search results, Compare overlays and `rec 7 6`/Hermas shortcuts; [optional-pipe Notes tables](NOTES-TABLE-COMPATIBILITY-2026-12-12.md): source-preserving imported tables and structural-action acceptance. Remaining CC45–48 packets are in AI-WORK-QUEUE; begin with paired HANDOFF/CURRENT.
 
 December 12 — [Formatted dictionary blocks](NOTES-FORMATTED-DICTIONARY-2026-12-12.md): original/native discrepancy, source-preserving fix, Mac/iPhone runtime, hosted compiler correction and CC44 follow-up.

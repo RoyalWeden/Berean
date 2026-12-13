@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December12 — Browse presentation reads nonblank idiomMeaning for idioms while preserving raw body/source; ordinary list and gallery/peek must share this rule. Duplicate reads the live saved row in one INSERT…SELECT, retaining document metadata/rawJSON and privacy flags but assigning new identity/timestamps without inherited versions. Refuse missing/trashed stale sources and surface failures. Reduced Motion removes secondary parallax/lift and automatic settle, while direct finger movement remains. Scene inactivity invalidates transient gesture completion identity. [Evidence/limits](NOTES-CARD-PARITY-2026-12-12.md).
+
 ## December 12 — scoped current-tab results, page previews and compound navigation
 
 Source `d8364f23`: ordinary Advanced Search destinations explicitly use `.currentTab` on desktop as well as iPhone. Search result/tag/submission/cross-reference target paths retain their existing anchor/history writes. Search passes an ordinary-opening override into CrossRefsView for passage/source-note actions; the default remains `.automatic` for other callers. Explicit new-tab menu actions remain `.newTab`. This is a scoped owner supersession of desktop fresh-reader behavior, not a global change to document links.

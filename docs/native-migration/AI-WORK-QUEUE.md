@@ -1,5 +1,9 @@
 # Shared Codex and Claude Code work queue
 
+## December12 — CC49 Notes copy/browse breadth
+
+**Ready, not externally dispatched.** Root delivered405/733/55 (latest55a85b72), all3builds/signatures/549tests and scoped Macgallery/phonepeek+list/duplicate acceptance. Follow [CC49 exact packet](NOTES-CARD-PARITY-2026-12-12.md#remaining-executable-packet-cc49). Root source ownership NotesHome/NotesViews/BereanNotes; coordinate before edits, preserve original data/Markdown/schema/sync/signing, test actual UI, keep paired HANDOFF/CURRENT and ready builds/input restored. Existing CC45 now includes Reduce Motion runtime and richer inactive/in-flight race tests after held-preview Home/return acceptance. CC46 direct secondary-click remains unresolved even after Button attachment; native ellipsis works. Helpers stopped at usage limits with no pending edits; do not reset/reassign to bypass limits. Earlier uncompleted packets remain open.
+
 ## December 12 — CC45 and later acceptance packets
 
 **Source baseline `d8364f23`; all packets below are ready, not externally dispatched or claimed.** Read HANDOFF, CURRENT-STATE, OWNER-PRINCIPLES, AI-CONTINUITY and [December12 evidence](OWNER-UX-2026-12-12.md), then verify live Git/artifacts and coordinate ownership before edits. Root reports all three owner builds/signatures and 541 conformance tests/129 suites plus4 JSObject tests passed. These are scoped follow-ups, not instructions to reimplement accepted behavior. CC44/43/42/41 and earlier unresolved work remain open.

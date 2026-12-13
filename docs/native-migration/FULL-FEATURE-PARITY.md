@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December12 continuation —55a85b72: faithful saved-note duplication and rich idiom browse/peek/list previews,549shared tests/all3owner builds/signatures and scoped Mac/iPhone UI PASS.733 clears held history preview on background/return and respects Reduce Motion in source; enabled-preference runtime open. Direct workspace right-click remains unresolved in automation; ellipsisworks. Original documents preserved,10/9tabs and input restored. [Exact source/failures/limits](NOTES-CARD-PARITY-2026-12-12.md). Migration ACTIVE.
+
 December12: additive compound-work shortcuts, current-tab desktop Search results, actual-page iPhone history preview, inactive-workspace actions and floating Compare controls delivered with scoped acceptance. Imported optional-pipe tables now render/edit without changing source conventions. Overall parity remains partial; see [exact evidence/limits](OWNER-UX-2026-12-12.md) and [table evidence](NOTES-TABLE-COMPATIBILITY-2026-12-12.md).
 
 December 12 — Copied dictionary headings retain cards/navigation through bold, italic, highlight and supported inline formatting at2762f5d7. Mac ordinary-link-OFF and iPhone same-host header/Back accepted; broader automatic-block parity remains open. [Evidence](NOTES-FORMATTED-DICTIONARY-2026-12-12.md).

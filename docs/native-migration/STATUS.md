@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December12 continuation —55a85b72: faithful saved-note duplication and rich idiom browse/peek/list previews,549shared tests/all3owner builds/signatures and scoped Mac/iPhone UI PASS.733 clears held history preview on background/return and respects Reduce Motion in source; enabled-preference runtime open. Direct workspace right-click remains unresolved in automation; ellipsisworks. Original documents preserved,10/9tabs and input restored. [Exact source/failures/limits](NOTES-CARD-PARITY-2026-12-12.md). Migration ACTIVE.
+
 December12 — Source `d8364f23`: all3 signed owner builds and545 shared tests PASS; scoped Mac/iPhone shortcuts, current-tab Search/history and real-page gesture previews accepted. Floating Compare capsules accepted in aligned Mac/narrow iPhone view; reduced observed-state wheel bookkeeping, but measured smoothness open. Inactive-workspace Rename/Duplicate accepted; direct right-click/icon/snapshot breadth open. Ready CC45–48, PDF deferred, goal ACTIVE. [Exact evidence and preservation](OWNER-UX-2026-12-12.md). Prior20e optional-pipe tables passed534tests/all3/scoped UI, [table evidence](NOTES-TABLE-COMPATIBILITY-2026-12-12.md).
 
 December 12 — App `2762f5d7`: all three signed owner builds, 529 shared tests and scoped rich-card Mac/iPhone acceptance passed. Hosted Simulator compilation now passes after a034; complete current-head CI pending. Exact preserved/changed QA fields and cleanup are recorded in [evidence](NOTES-FORMATTED-DICTIONARY-2026-12-12.md).
