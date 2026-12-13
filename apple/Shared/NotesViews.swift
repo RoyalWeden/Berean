@@ -26,9 +26,11 @@ struct NoteRowView: View {
 }
 
 /// Sharing is a reader-facing action; source-preserving Markdown has explicit export/copy actions.
-func noteReadableShareText(title: String, content: String) -> String {
-    let body = noteExcerptText(content).trimmingCharacters(in: .whitespacesAndNewlines)
-    return body.isEmpty ? title : title + "\n\n" + body
+func noteReadableShareText(note: Note, title: String? = nil, body: String? = nil) -> String {
+    let document = NotePresentationDocument(note: note, body: body)
+    let sections = document.sections.map { noteExcerptText($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+    return ([title ?? note.displayTitle] + sections).joined(separator: "\n\n")
 }
 
 func verseLabel(_ ref: String, _ textId: String) -> String { NoteAttachmentLabel.display(ref, textId: textId) }
@@ -596,9 +598,9 @@ func noteBlockReturnEdit(in text: NSString, selection: NSRange)
 }
 
 /// Presents the system print preview for the same Markdown structure used by Notes previews.
-@MainActor func printNote(title: String, body: String, scriptureBlocks: [NoteScriptureBlock] = []) {
-    let markup = NotePrintMarkup.document(title: title, body: body, scriptureBlocks: scriptureBlocks)
-    printMarkup(title: title, markup: markup, fallback: body)
+@MainActor func printNote(title: String, body: String, scriptureBlocks: [NoteScriptureBlock] = [], preface: String? = nil) {
+    let markup = NotePrintMarkup.document(title: title, body: body, scriptureBlocks: scriptureBlocks, preface: preface)
+    printMarkup(title: title, markup: markup, fallback: ([preface, body].compactMap { $0 }).joined(separator: "\n\n"))
 }
 
 /// Prints a prepared HTML document (notes, idiom reference book) through the platform print panel.
@@ -668,11 +670,12 @@ struct FocusedNotePrintCommand: Equatable {
     let title: String
     let body: String
     let scriptureBlocks: [NoteScriptureBlock]
+    let preface: String?
     let run: @MainActor () -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.editorToken == rhs.editorToken && lhs.noteID == rhs.noteID
-            && lhs.title == rhs.title && lhs.body == rhs.body && lhs.scriptureBlocks == rhs.scriptureBlocks
+            && lhs.title == rhs.title && lhs.body == rhs.body && lhs.scriptureBlocks == rhs.scriptureBlocks && lhs.preface == rhs.preface
     }
 }
 
@@ -1184,10 +1187,10 @@ struct NoteDetailView: View {
                         #if os(macOS)
                         Button("Share…") {
                             saveNow()
-                            shareRequest = NativeShareRequest(text: noteReadableShareText(title: dailyHeader(note) ?? (title.isEmpty ? "Untitled" : title), content: content))
+                            shareRequest = NativeShareRequest(text: noteReadableShareText(note: note, title: dailyHeader(note) ?? (title.isEmpty ? "Untitled" : title), body: content))
                         }
                         #else
-                        ShareLink(item: noteReadableShareText(title: dailyHeader(note) ?? (title.isEmpty ? "Untitled" : title), content: content)) { Text("Share…") }
+                        ShareLink(item: noteReadableShareText(note: note, title: dailyHeader(note) ?? (title.isEmpty ? "Untitled" : title), body: content)) { Text("Share…") }
                         #endif
                     } label: { Label("Share", systemImage: "square.and.arrow.up") }
                     #if os(macOS)
@@ -1857,15 +1860,17 @@ struct NoteDetailView: View {
         guard canPrintCurrentNote else { return nil }
         return FocusedNotePrintCommand(editorToken: editorToken, noteID: noteId,
                                        title: note.flatMap(dailyHeader) ?? title, body: content,
-                                       scriptureBlocks: printableScriptureBlocks, run: printCurrentNote)
+                                       scriptureBlocks: printableScriptureBlocks,
+                                       preface: note.flatMap { NotePresentationDocument(note: $0, body: content).preface }, run: printCurrentNote)
     }
     #endif
 
     private func printCurrentNote() {
         guard canPrintCurrentNote, let saved = saveNow() else { return }
         saveTask?.cancel()
-        printNote(title: dailyHeader(saved) ?? saved.displayTitle, body: saved.content,
-                  scriptureBlocks: printableScriptureBlocks)
+        let document = NotePresentationDocument(note: saved)
+        printNote(title: dailyHeader(saved) ?? saved.displayTitle, body: document.body,
+                  scriptureBlocks: printableScriptureBlocks, preface: document.preface)
     }
 
     /// Editing paused for two minutes → snapshot a version (SNAPSHOT_IDLE_MS in the desktop editor).
@@ -2917,9 +2922,12 @@ private enum NotePrintMarkup {
         "sky": "#c5edfc", "cyan": "#bdf1f6", "teal": "#c1f1e9", "lime": "#e0f6b7"
     ]
 
-    static func document(title: String, body: String, scriptureBlocks: [NoteScriptureBlock]) -> String {
+    static func document(title: String, body: String, scriptureBlocks: [NoteScriptureBlock], preface: String? = nil) -> String {
         let heading = title.isEmpty ? "" : "<h1>\(escape(title))</h1>"
-        let renderedBody = contents(body, scriptureBlocks: scriptureBlocks)
+        // Render the saved meaning independently; prepending it to the editor source
+        // would invalidate verified Scripture block offsets and code-fence boundaries.
+        let renderedPreface = preface.map { contents($0, scriptureBlocks: []) } ?? ""
+        let renderedBody = renderedPreface + contents(body, scriptureBlocks: scriptureBlocks)
         return """
             <!doctype html><html><head><meta charset="utf-8"><style>
             body { font: 12pt -apple-system, Helvetica, sans-serif; color: #111; }

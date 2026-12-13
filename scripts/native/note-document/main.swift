@@ -1,0 +1,38 @@
+func fixture(body: String, meaning: String?) -> Note {
+    Note(id: "owned-renderer-fixture", type: "idiom", title: "Mercy", content: body,
+         verseRef: nil, color: "blue", icon: nil, status: nil, createdAt: 1, updatedAt: 1,
+         tags: [], importedAt: nil, folderId: nil, textId: "kjva", idiomTerm: "mercy",
+         idiomMeaning: meaning, idiomAliases: nil, idiomAutoVariants: false, idiomData: nil,
+         deletedAt: nil, pinned: false, aiExcluded: false)
+}
+let note = fixture(body: "# Context\n\nA **body** with ==emphasis==.",
+                   meaning: "**Kindness** with *care* and ==patience==.")
+let document = NotePresentationDocument(note: note)
+let shared = noteReadableShareText(note: note)
+precondition(shared == "Mercy\n\nKindness with care and patience.\n\nContext\n\nA body with emphasis.", shared)
+let html = NotePrintMarkup.document(title: note.title, body: document.body, scriptureBlocks: [], preface: document.preface)
+precondition(html.contains("<strong>Kindness</strong>") && html.contains("<em>care</em>") && html.contains("patience</mark>"))
+precondition(html.contains("<h1>Context</h1>") && html.contains("<strong>body</strong>"))
+precondition(!html.contains("**Kindness**") && !html.contains("==patience=="))
+let attributed = try NSAttributedString(data: Data(html.utf8), options: [.documentType: NSAttributedString.DocumentType.html], documentAttributes: nil)
+precondition(attributed.string.contains("Kindness with care and patience.") && attributed.string.contains("Context"))
+
+let scripture = "John 3:16 For God so loved the world, that he gave his only begotten Son."
+let candidates = NoteScriptureBlock.candidates(in: scripture)
+precondition(!candidates.isEmpty)
+let offsetDocument = NotePresentationDocument(note: fixture(body: scripture, meaning: "בראשית — **Kindness**"))
+let references = NotePrintMarkup.document(title: "Reference", body: offsetDocument.body,
+    scriptureBlocks: candidates, preface: offsetDocument.preface)
+precondition(references.components(separatedBy: "<p class=\"reference-block\">").count == 2)
+precondition(references.contains("John 3:16") && references.contains("בראשית"))
+
+let separated = NotePresentationDocument(note: fixture(body: "# Context\n\nIndependent body", meaning: "```\nLiteral meaning"))
+let fenced = NotePrintMarkup.document(title: "Separated", body: separated.body, scriptureBlocks: [], preface: separated.preface)
+precondition(fenced.contains("<pre>Literal meaning</pre>") && fenced.contains("<h1>Context</h1>"))
+let escaped = NotePrintMarkup.document(title: "<script>bad</script>", body: "<img src=\"https://invalid.example/x\">", scriptureBlocks: [], preface: "<script>bad</script>")
+precondition(!escaped.contains("<script>") && !escaped.contains("<img src=\"https://"))
+var ordinary = note
+ordinary.type = "general"
+precondition(noteReadableShareText(note: ordinary) == "Mercy\n\nContext\n\nA body with emphasis.")
+precondition(noteReadableShareText(note: note, body: "Unsaved **draft**").contains("Unsaved draft"))
+print("Actual-source Notes share/print rich meaning, independent body fences, reference offsets, HTML safety and ordinary-note regressions PASS")

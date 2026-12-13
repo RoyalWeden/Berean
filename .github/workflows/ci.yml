@@ -120,6 +120,7 @@ jobs:
           xcrun swiftc apple/Shared/TabOpeningIntent.swift scripts/native/tab-opening/main.swift -o /tmp/berean-tab-opening
           /tmp/berean-tab-opening
           python3 scripts/native/note-tables/check.py
+          python3 scripts/native/note-document/check.py
 
       - name: BereanKit conformance tests on an iOS Simulator (platform SQLite)
         run: npm run native:test:ios

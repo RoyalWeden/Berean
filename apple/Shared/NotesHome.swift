@@ -1393,7 +1393,7 @@ struct NotesHomeView: View {
             } label: { Label("Move", systemImage: "folder") }
             .disabled(ids.isEmpty)
             let chosen = visible.filter { selectedNotes.contains($0.id) }
-            ShareLink(item: chosen.map { noteReadableShareText(title: Self.rowTitle($0), content: $0.content) }.joined(separator: "\n\n")) {
+            ShareLink(item: chosen.map { noteReadableShareText(note: $0, title: Self.rowTitle($0)) }.joined(separator: "\n\n")) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
             .disabled(ids.isEmpty)
@@ -1663,10 +1663,13 @@ struct NotesHomeView: View {
             openNoteFromList(n, searchPosition: searchPosition, newTab: true, intent: .newTab)
         }
         Menu {
-            ShareLink(item: noteReadableShareText(title: n.displayTitle, content: n.content), subject: Text(n.displayTitle)) {
+            ShareLink(item: noteReadableShareText(note: n), subject: Text(n.displayTitle)) {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
-            Button("Print…", systemImage: "printer") { printNote(title: Self.rowTitle(n), body: n.content) }
+            Button("Print…", systemImage: "printer") {
+                let document = NotePresentationDocument(note: n)
+                printNote(title: Self.rowTitle(n), body: document.body, preface: document.preface)
+            }
             Button("Export as Markdown…", systemImage: "arrow.down.document") { app.exportNote(n.id) }
         } label: {
             Label("Share", systemImage: "square.and.arrow.up")

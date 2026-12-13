@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Check the actual Notes share/print renderer against independent document parts."""
+import pathlib, subprocess, tempfile
+root = pathlib.Path(__file__).resolve().parents[3]
+source = (root / 'apple/Shared/NotesViews.swift').read_text()
+def between(start, end):
+    return source[source.index(start):source.index(end, source.index(start))]
+helpers = '\n'.join([
+    between('func noteReadableShareText(', '\nfunc verseLabel('),
+    between('private struct NotePreviewListItem', 'private func notePreviewHeading'),
+    between('func noteExcerptText(', 'private func styledNotePreviewInline'),
+    between('private func notePreviewInline(', '/// Notes attached to a verse'),
+])
+package = str(root / 'Packages/BereanKit')
+binary = pathlib.Path(subprocess.check_output(['swift', 'build', '--package-path', package, '--show-bin-path'], text=True).strip())
+modules = binary / 'Modules' if (binary / 'Modules').is_dir() else binary
+# Ordinary SwiftPM and Xcode's SwiftPM driver expose different aggregate-object layouts.
+objects = list(binary.glob('Berean*.o'))
+if not objects:
+    for module in ['BereanCore', 'BereanNotes', 'BereanReference', 'BereanBible', 'BereanText', 'BereanSQLite']:
+        objects.extend((binary / (module + '.build')).glob('*.swift.o'))
+assert objects, 'Run the BereanKit build/tests before the Notes renderer check'
+with tempfile.TemporaryDirectory(prefix='berean-note-document-') as folder:
+    temporary = pathlib.Path(folder)
+    main = temporary / 'main.swift'
+    main.write_text('import Foundation\nimport AppKit\nimport SwiftUI\nimport BereanCore\nimport BereanNotes\nimport BereanReference\n' + helpers + '\n' + (root / 'scripts/native/note-document/main.swift').read_text())
+    output = temporary / 'checks'
+    subprocess.run(['xcrun', 'swiftc', '-target', 'arm64-apple-macos15.0' if subprocess.check_output(['uname','-m'],text=True).strip() == 'arm64' else 'x86_64-apple-macos15.0',
+                    '-I', str(modules), str(main), *map(str, objects), '-lsqlite3', '-o', str(output)], check=True)
+    subprocess.run([str(output)], check=True)
