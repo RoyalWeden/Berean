@@ -11,6 +11,8 @@ helpers = '\n'.join([
     between('func noteExcerptText(', 'private func styledNotePreviewInline'),
     between('private func notePreviewInline(', '/// Notes attached to a verse'),
 ])
+home = (root / 'apple/Shared/NotesHome.swift').read_text()
+helpers += '\n' + home[home.index('func noteSearchPreview('):home.index('/// Notes home')]
 package = str(root / 'Packages/BereanKit')
 binary = pathlib.Path(subprocess.check_output(['swift', 'build', '--package-path', package, '--show-bin-path'], text=True).strip())
 modules = binary / 'Modules' if (binary / 'Modules').is_dir() else binary

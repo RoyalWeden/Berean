@@ -621,9 +621,7 @@ struct CommandPalette: View {
                 response.notes = Array(matches.prefix(Self.browseLimit))
                 response.hasMore = matches.count > Self.browseLimit
                 for note in response.notes {
-                    var preview = note
-                    preview.content = Self.boundedNoteSource(note)
-                    response.excerpts[note.id] = noteSearchPreview(preview, query: request.keyword)
+                    response.excerpts[note.id] = noteSearchPreview(note, query: request.keyword)
                 }
             } else {
                 response.unavailable = true
@@ -666,8 +664,14 @@ struct CommandPalette: View {
         return hits
     }
 
-    private static func boundedNoteSource(_ note: Note) -> String {
-        String(note.content.prefix(40_000))
+    private static func boundedNoteSections(_ note: Note) -> [String] {
+        var remaining = 40_000
+        return NotePresentationDocument(note: note).sections.compactMap { section in
+            guard remaining > 0 else { return nil }
+            let bounded = String(section.prefix(remaining))
+            remaining -= bounded.count
+            return bounded.isEmpty ? nil : bounded
+        }
     }
 
     private func sourceTabIsCurrent(_ mode: BrowseMode) -> Bool {
@@ -1157,8 +1161,8 @@ struct CommandPalette: View {
                     Text(NotesHomeView.rowTitle(note)).font(.title3.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Text(NotesHomeView.dateLabel(note.updatedAt)).font(.caption).foregroundStyle(.secondary)
-                    if !note.content.isEmpty {
-                        RichNotePreview(source: Self.boundedNoteSource(note), textId: note.textId, identity: note.id, maxBlocks: 32, interactive: false)
+                    ForEach(Array(Self.boundedNoteSections(note).enumerated()), id: \.offset) { index, source in
+                        RichNotePreview(source: source, textId: note.textId, identity: "\(note.id)-\(index)", maxBlocks: 32, interactive: false)
                             .environment(\.openURL, OpenURLAction { _ in .discarded })
                     }
                 }

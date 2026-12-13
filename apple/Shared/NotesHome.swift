@@ -13,10 +13,22 @@ struct NotesFolderScrollContext: Hashable {
 }
 
 func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) -> String {
-    let plain = noteExcerptText(NoteBrowsePreview.source(for: note))
+    let fallback = noteExcerptText(String(NoteBrowsePreview.source(for: note).prefix(40_000)))
     if !query.isEmpty {
         let words = NotesService.cleanWords(query)
         let terms = mode == .phrase ? [words.joined(separator: " ")] : words
+        var sources = NotePresentationDocument(note: note).sections
+        if note.type == "idiom" { sources += (note.idiomAliases ?? []) + [note.idiomTerm ?? ""] }
+        // Prefer a section that explains this hit, rather than always showing the meaning
+        // when the user searched for a word in the explanation or an alternate form.
+        let candidates = sources.map { noteExcerptText(String($0.prefix(40_000))) }
+        let plain = candidates.enumerated().max { a, b in
+            func score(_ value: String) -> Int {
+                terms.filter { !$0.isEmpty && value.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.count
+            }
+            let lhs = score(a.element), rhs = score(b.element)
+            return lhs == rhs ? a.offset > b.offset : lhs < rhs
+        }?.element ?? fallback
         let match = terms.compactMap { plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) }
             .min { $0.lowerBound < $1.lowerBound }
         if let match {
@@ -26,7 +38,7 @@ func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) 
             return (start == plain.startIndex ? "" : "…") + excerpt + (end == plain.endIndex ? "" : "…")
         }
     }
-    return plain.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && $0 != note.title } ?? ""
+    return fallback.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && $0 != note.title } ?? ""
 }
 
 /// Notes home (the existing iPhone NotesHomePage, after Apple Notes; also the Mac Notes home):

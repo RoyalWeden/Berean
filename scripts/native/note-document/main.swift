@@ -35,4 +35,11 @@ var ordinary = note
 ordinary.type = "general"
 precondition(noteReadableShareText(note: ordinary) == "Mercy\n\nContext\n\nA body with emphasis.")
 precondition(noteReadableShareText(note: note, body: "Unsaved **draft**").contains("Unsaved draft"))
-print("Actual-source Notes share/print rich meaning, independent body fences, reference offsets, HTML safety and ordinary-note regressions PASS")
+precondition(noteSearchPreview(note, query: "patience").contains("Kindness with care and patience."))
+precondition(noteSearchPreview(note, query: "body").contains("A body with emphasis."))
+var aliases = note
+aliases.idiomAliases = ["A **liberal** spirit"]
+precondition(noteSearchPreview(aliases, query: "liberal").contains("A liberal spirit"))
+precondition(!noteSearchPreview(aliases, query: "liberal").contains("**"))
+precondition(noteSearchPreview(ordinary, query: "Context").contains("Context"))
+print("Actual-source Notes share/print, query-relevant rich idiom excerpts, independent fences, reference offsets and HTML safety PASS")
