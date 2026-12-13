@@ -419,6 +419,28 @@ public final class NotesService: @unchecked Sendable {
         return (try one(id!)!, false)
     }
 
+    /// Copy the saved document, including edition and idiom metadata. One INSERT…SELECT
+    /// reads the current source atomically; stale menus cannot resurrect a trashed note.
+    /// The copy owns a fresh identity/timestamps and does not inherit version history.
+    public func duplicate(_ sourceID: String) throws -> Note? {
+        let id = uuid(), timestamp = now()
+        let result = try db.run("""
+            INSERT INTO notes (id, type, title, content, verse_ref, color, icon, status,
+                created_at, updated_at, tags, imported_at, folder_id, text_id,
+                idiom_term, idiom_meaning, idiom_aliases, idiom_auto_variants, idiom_data,
+                pinned, ai_excluded)
+            SELECT ?, type,
+                CASE WHEN COALESCE(title, '') = '' THEN 'Untitled copy' ELSE title || ' copy' END,
+                content, verse_ref, color, icon, status, ?, ?, tags, imported_at, folder_id, text_id,
+                idiom_term, idiom_meaning, idiom_aliases, idiom_auto_variants, idiom_data,
+                pinned, ai_excluded
+            FROM notes WHERE id = ? AND deleted_at IS NULL
+            """, [.text(id), .integer(timestamp), .integer(timestamp), .text(sourceID)])
+        guard result.changes > 0 else { return nil }
+        onChange("note", id, "upsert")
+        return try one(id)
+    }
+
     public struct Update: Sendable {
         public var title: String?, content: String?, color: String?, icon: String??, status: String??, tags: [String]?
         public var idiomTerm: String?, idiomMeaning: String?, idiomAliases: [String]?, idiomAutoVariants: Bool?, idiomData: JSValue??

@@ -13,7 +13,7 @@ struct NotesFolderScrollContext: Hashable {
 }
 
 func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) -> String {
-    let plain = noteExcerptText(note.content)
+    let plain = noteExcerptText(NoteBrowsePreview.source(for: note))
     if !query.isEmpty {
         let words = NotesService.cleanWords(query)
         let terms = mode == .phrase ? [words.joined(separator: " ")] : words
@@ -1509,9 +1509,9 @@ struct NotesHomeView: View {
                 }
             }
             if searchRequest.text.isEmpty {
-                MarkdownText(n.content, maxBlocks: 5, interactive: false)
+                MarkdownText(NoteBrowsePreview.source(for: n), maxBlocks: 5, interactive: false)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(String(notePreviewExcerpt(n.content, limit: 400).characters))
+                    .accessibilityLabel(String(notePreviewExcerpt(NoteBrowsePreview.source(for: n), limit: 400).characters))
                     .font(.subheadline).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1626,14 +1626,14 @@ struct NotesHomeView: View {
             Self.noteTitle(n).font(.headline)
             Text(Self.dateLabel(n.updatedAt)).font(.caption).foregroundStyle(.secondary)
             Divider()
-            if n.content.isEmpty {
+            if NoteBrowsePreview.source(for: n).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Empty note")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
-                    RichNotePreview(source: n.content, textId: n.textId, identity: n.id, maxBlocks: 16)
+                    RichNotePreview(source: NoteBrowsePreview.source(for: n), textId: n.textId, identity: n.id, maxBlocks: 16)
                         .font(.callout)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -1683,7 +1683,9 @@ struct NotesHomeView: View {
             Button("None") { _ = try? app.notes?.update(n.id, .init(status: .some(""))) }
             ForEach(Self.statuses, id: \.id) { s in Button(s.label) { _ = try? app.notes?.update(n.id, .init(status: .some(s.id))) } }
         }
-        Button("Duplicate") { _ = try? app.notes?.create(.init(type: n.type, title: n.title + " copy", content: n.content, verseRef: n.verseRef, color: n.color, tags: n.tags, folderId: n.folderId)) }
+        Button("Duplicate") {
+            app.attempt("Couldn’t duplicate the note") { _ = try app.notes?.duplicate(n.id) }
+        }
         Divider()
         Button("Move to Trash", role: .destructive) { requestTrash([n]) }
     }
@@ -1691,7 +1693,7 @@ struct NotesHomeView: View {
     private func requestTrash(_ chosen: [Note]) {
         guard !chosen.isEmpty else { return }
         let ids = chosen.map(\.id)
-        if app.confirmNoteDelete && chosen.contains(where: { !JSText.trim($0.content).isEmpty }) {
+        if app.confirmNoteDelete && chosen.contains(where: { !JSText.trim(NoteBrowsePreview.source(for: $0)).isEmpty }) {
             pendingTrash = ids
         } else {
             moveToTrash(ids)
