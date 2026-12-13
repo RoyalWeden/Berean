@@ -162,7 +162,9 @@ public final class NotesService: @unchecked Sendable {
         return notes.filter { ids.contains($0.id) }
     }
 
-    public func search(_ query: String, limit: Int = 20, mode: NotesWordMode = .all) throws -> [Note] {
+    /// The default preserves the original shared title/body contract. Native browse surfaces
+    /// explicitly opt into separately stored idiom fields; the legacy index stays unchanged.
+    public func search(_ query: String, limit: Int = 20, mode: NotesWordMode = .all, includeIdiomFields: Bool = false) throws -> [Note] {
         guard limit > 0 else { return [] }
         let includeUntitled = Self.cleanWords(query).contains { $0.lowercased() == "untitled" }
         var rows: [Note] = []
@@ -180,7 +182,7 @@ public final class NotesService: @unchecked Sendable {
             seen = Set(rows.map(\.id))
         }
         if includeUntitled { for n in try untitled(limit) where seen.insert(n.id).inserted { rows.append(n) } }
-        let additions = try idiomMatches(query, mode: mode).filter { seen.insert($0.id).inserted }
+        let additions = includeIdiomFields ? try idiomMatches(query, mode: mode).filter { seen.insert($0.id).inserted } : []
         if !additions.isEmpty {
             rows += additions
             rows.sort { $0.updatedAt == $1.updatedAt ? $0.id < $1.id : $0.updatedAt > $1.updatedAt }
@@ -189,7 +191,7 @@ public final class NotesService: @unchecked Sendable {
     }
 
     /// Match Notes home filters against the full result set without loading note content a second time.
-    public func matchingNoteIDs(_ query: String, mode: NotesWordMode = .all) throws -> Set<String> {
+    public func matchingNoteIDs(_ query: String, mode: NotesWordMode = .all, includeIdiomFields: Bool = false) throws -> Set<String> {
         let words = Self.cleanWords(query)
         guard !words.isEmpty else { return [] }
         // Like `search`, issue one query per prefix in Any Word mode.
@@ -206,7 +208,7 @@ public final class NotesService: @unchecked Sendable {
             let rows = try db.query(sql, [.text(expression)])
             ids.formUnion(rows.compactMap { $0["id"]?.string })
         }
-        ids.formUnion(try idiomMatches(query, mode: mode).map(\.id))
+        if includeIdiomFields { ids.formUnion(try idiomMatches(query, mode: mode).map(\.id)) }
         if words.contains(where: { $0.lowercased() == "untitled" }) {
             let untitled = try db.query("SELECT id FROM notes WHERE (title = '' OR title IS NULL) AND deleted_at IS NULL")
             ids.formUnion(untitled.compactMap { $0["id"]?.string })

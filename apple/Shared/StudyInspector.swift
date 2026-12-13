@@ -617,7 +617,7 @@ struct CommandPalette: View {
         switch request.kind {
         case .notes:
             if let notes = app.notes,
-               let matches = try? notes.search(request.keyword, limit: Self.browseLimit + 1) {
+               let matches = try? notes.search(request.keyword, limit: Self.browseLimit + 1, includeIdiomFields: true) {
                 response.notes = Array(matches.prefix(Self.browseLimit))
                 response.hasMore = matches.count > Self.browseLimit
                 for note in response.notes {
@@ -909,7 +909,7 @@ struct CommandPalette: View {
 
     private func noteHits(for query: String) -> [Note] {
         guard query.count >= 2 else { return [] }
-        return (try? app.notes?.search(query, limit: 6)) ?? []
+        return (try? app.notes?.search(query, limit: 6, includeIdiomFields: true)) ?? []
     }
 
     private func selectedRootItem() -> Item? {

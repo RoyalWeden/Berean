@@ -587,7 +587,7 @@ struct NotesHomeView: View {
             guard !Task.isCancelled, ownsNotesHome, work == searchWork else { return }
         }
         // Keep the store connection on the main actor.
-        let ids = try? app.notes?.matchingNoteIDs(request.text, mode: request.mode)
+        let ids = try? app.notes?.matchingNoteIDs(request.text, mode: request.mode, includeIdiomFields: true)
         searchResult = SearchResult(request: request, ids: ids)
     }
 

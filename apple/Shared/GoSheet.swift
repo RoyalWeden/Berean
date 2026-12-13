@@ -328,7 +328,7 @@ struct GoSheet: View {
 
     private func noteMatches(_ query: String) -> [Note] {
         guard query.count >= 2 else { return [] }
-        return (try? app.notes?.search(query, limit: 6)) ?? []
+        return (try? app.notes?.search(query, limit: 6, includeIdiomFields: true)) ?? []
     }
 
     private func go() {
