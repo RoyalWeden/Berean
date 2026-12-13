@@ -1,5 +1,9 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December13 — Recognitions quick verse ranges are additive after original compound parsing. Preserve canonical/custom chapter numbering and installed-edition validation; reject malformed/out-of-range coordinates without guessing another book. Direct UI acceptance covers Mac/iPhone selected2–4 and current-host Roman-book Go; broader alias discoverability remains open.
+
+December13 — Readable Share and existing Print compose independent idiom meaning/body sections through NotePresentationDocument. Never prepend meaning to stored Markdown: original body offsets and verified reference blocks must remain exact. Render sections separately so unfinished syntax cannot consume later content. Vault/export dialect remains unchanged pending compatibility work. See NOTES-DOCUMENT-OUTPUT-2026-12-12.md.
+
 December12 — Browse presentation reads nonblank idiomMeaning for idioms while preserving raw body/source; ordinary list and gallery/peek must share this rule. Duplicate reads the live saved row in one INSERT…SELECT, retaining document metadata/rawJSON and privacy flags but assigning new identity/timestamps without inherited versions. Refuse missing/trashed stale sources and surface failures. Reduced Motion removes secondary parallax/lift and automatic settle, while direct finger movement remains. Scene inactivity invalidates transient gesture completion identity. [Evidence/limits](NOTES-CARD-PARITY-2026-12-12.md).
 
 ## December 12 — scoped current-tab results, page previews and compound navigation

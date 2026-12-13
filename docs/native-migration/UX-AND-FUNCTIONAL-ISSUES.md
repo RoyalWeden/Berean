@@ -1,5 +1,9 @@
 # UX and functional issue register (native apps)
 
+December13 final — ready source `5efe2ddc`: Recognitions quick verse ranges accepted on Mac/iPhone; phone Roman-book Go reuses its host. **553 shared tests**, actual Notes renderer and all3 fresh builds/post-UI signatures and hashes PASS. Earlier b472 rich Share/Print composition retains exact source/reference offsets. Original QA rows unchanged; owned hosts closed, input restored. See [quick navigation evidence](OWNER-UX-2026-12-12.md#december13-quick-range-continuation) and [output evidence](NOTES-DOCUMENT-OUTPUT-2026-12-12.md). Broader parity/physical/accessibility/performance checks remain open.
+
+December13 — [Notes document output](NOTES-DOCUMENT-OUTPUT-2026-12-12.md) records b472923a Share/Print,552 shared tests, all3 builds and scoped Mac/iPhone previews. [Workspace pointer evidence](WORKSPACE-POINTER-2026-12-12.md) supersedes prior unresolved direct-click claims. Source5efe2ddc adds Recognitions quick verse ranges with original compound grammar retained; full regression/builds pending. Keep original vault/body identities and continuous paired checkpoints.
+
 December 12 — Fixed disappearing dictionary cards after formatting copied Strong’s headings; raw source and body styling retained. Actual Mac/iPhone acceptance and focused range regressions passed. CC44 owns wider combinations/accessibility, [evidence](NOTES-FORMATTED-DICTIONARY-2026-12-12.md).
 
 December 11 — Workspace recognition: current/remembered Notes Space now leads previews, and iPhone Rename is directly discoverable. Exact duplicate review excludes history-bearing tabs, preventing a misleading disposable-copy suggestion. Scoped runtime accepted at `4ac46438`; broader CC43 matrix remains open. [Evidence](WORKSPACE-ORGANIZATION-2026-12-11.md).

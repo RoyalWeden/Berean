@@ -1,8 +1,12 @@
 # Shared Codex and Claude Code work queue
 
+## December13 — CC49 Notes document output update
+
+Root delivered b472923a coherent idiom Share/Print on both platforms,552 shared tests/actual renderer/all3 builds and scoped native Print previews PASS. Keep raw body/vault compatibility; do not reimplement. Remaining: meaning-only FTS semantics/index migration, general vault export vs dedicated idiom export compatibility, rich idiom-header editing, accessibility/pagination. Follow NOTES-DOCUMENT-OUTPUT-2026-12-12.md. No external dispatch.
+
 ## December12 — CC49 Notes copy/browse breadth
 
-**Ready, not externally dispatched.** Root delivered405/733/55 (latest55a85b72), all3builds/signatures/549tests and scoped Macgallery/phonepeek+list/duplicate acceptance. Follow [CC49 exact packet](NOTES-CARD-PARITY-2026-12-12.md#remaining-executable-packet-cc49). Root source ownership NotesHome/NotesViews/BereanNotes; coordinate before edits, preserve original data/Markdown/schema/sync/signing, test actual UI, keep paired HANDOFF/CURRENT and ready builds/input restored. Existing CC45 now includes Reduce Motion runtime and richer inactive/in-flight race tests after held-preview Home/return acceptance. CC46 direct secondary-click remains unresolved even after Button attachment; native ellipsis works. Helpers stopped at usage limits with no pending edits; do not reset/reassign to bypass limits. Earlier uncompleted packets remain open.
+**Ready, not externally dispatched.** Root delivered405/733/55 (latest55a85b72), all3builds/signatures/549tests and scoped Macgallery/phonepeek+list/duplicate acceptance. Follow [CC49 exact packet](NOTES-CARD-PARITY-2026-12-12.md#remaining-executable-packet-cc49). Root source ownership NotesHome/NotesViews/BereanNotes; coordinate before edits, preserve original data/Markdown/schema/sync/signing, test actual UI, keep paired HANDOFF/CURRENT and ready builds/input restored. Existing CC45 now includes Reduce Motion runtime and richer inactive/in-flight race tests after held-preview Home/return acceptance. CC46 direct pointer context/Rename/Icon/Snapshot now accepted; see WORKSPACE-POINTER-2026-12-12.md. Broader stale-menu/accessibility cases remain open. Helpers stopped at usage limits with no pending edits; do not reset/reassign to bypass limits. Earlier uncompleted packets remain open.
 
 ## December 12 — CC45 and later acceptance packets
 
