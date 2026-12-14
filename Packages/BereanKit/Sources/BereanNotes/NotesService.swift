@@ -514,12 +514,31 @@ public final class NotesService: @unchecked Sendable {
     }
 
     private func updateDraftFields(_ id: String, _ u: Update, baseline: NoteDraftBaseline?) throws -> Bool {
+        let updated: Bool
+        if let fields = baseline?.idiomFields {
+            // The savepoint keeps the metadata read and guarded write in one SQLite snapshot.
+            // Decode aliases semantically so valid imported JSON whitespace is not a conflict.
+            updated = try tx {
+                guard let live = try one(id), live.type == "idiom", live.deletedAt == nil,
+                      NoteIdiomFields(note: live) == fields else { return false }
+                return try writeDraftFields(id, u, baseline: baseline)
+            }
+        } else {
+            updated = try writeDraftFields(id, u, baseline: baseline)
+        }
+        if updated { onChange("note", id, "upsert") }
+        return updated
+    }
+
+    private func writeDraftFields(_ id: String, _ u: Update, baseline: NoteDraftBaseline?) throws -> Bool {
         // The legacy SQLite text bridge uses NUL-terminated strings. Refuse an
         // unrepresentable draft before writing rather than commit a truncation.
         if let baseline,
-           [baseline.title, baseline.content, u.title ?? "", u.content ?? ""].contains(where: { $0.contains("\0") }) {
+           ([baseline.title, baseline.content, u.title ?? "", u.content ?? "", u.idiomTerm ?? "", u.idiomMeaning ?? ""] + (u.idiomAliases ?? [])).contains(where: { $0.contains("\0") }) || baseline.idiomFields?.containsNull == true {
             return false
         }
+        if baseline?.idiomFields != nil, let title = u.title,
+           title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         var fields = ["updated_at = ?"], values: [SQLiteValue] = [.integer(now())]
         func nonEmpty(_ s: String?) -> SQLiteValue { (s?.isEmpty ?? true) ? .null : .text(s!) }
         if let v = u.title { fields.append("title = ?"); values.append(.text(v)) }
@@ -540,9 +559,7 @@ public final class NotesService: @unchecked Sendable {
             values += [.integer(baseline.updatedAt), .text(baseline.title), .text(baseline.content)]
         }
         let updated = try db.run("UPDATE notes SET \(fields.joined(separator: ", ")) WHERE \(condition)", values)
-        guard updated.changes > 0 else { return false }
-        onChange("note", id, "upsert")
-        return true
+        return updated.changes > 0
     }
 
     /// Finalize a note only if its last confirmed persisted state still matches. The transaction

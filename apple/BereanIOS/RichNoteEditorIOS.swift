@@ -24,6 +24,8 @@ struct RichNoteEditorIOS: UIViewRepresentable {
     var onInsertLink: (NSRange) -> Void = { _ in }
     var onLink: (URL) -> Void = { _ in }
 
+    var editorLabel = "Note text"
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> NoteUITextView {
@@ -53,7 +55,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         }
         tv.spellCheckingType = spellCheck ? .yes : .no
         tv.text = text
-        tv.accessibilityLabel = "Note text"
+        tv.accessibilityLabel = editorLabel
         context.coordinator.textView = tv
         tv.inputAccessoryView = context.coordinator.formatBar()
         context.coordinator.restyle()

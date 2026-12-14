@@ -2901,11 +2901,12 @@ final class AppModel {
     var idiomDraft: (term: String, meaning: String)?
 
     @discardableResult
-    func createIdiom(term: String, meaning: String) -> String? {
+    func createIdiom(term: String, meaning: String) throws -> String {
         let t = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let notes else { return nil }
-        guard let n = try? notes.create(.init(type: "idiom", title: t, content: "", idiomTerm: t.lowercased(),
-                                              idiomMeaning: meaning.trimmingCharacters(in: .whitespacesAndNewlines))).note else { return nil }
+        guard !t.isEmpty else { throw IdiomCreationError.emptyTerm }
+        guard let notes else { throw IdiomCreationError.unavailable }
+        let n = try notes.create(.init(type: "idiom", title: t, content: "", idiomTerm: t.lowercased(),
+                                      idiomMeaning: meaning)).note
         notesRevision += 1
         openNote(n.id)
         return n.id

@@ -6,39 +6,44 @@ public struct NoteDraftBaseline: Codable, Equatable, Sendable {
     public let updatedAt: Int64
     public let title: String
     public let content: String
+    public let idiomFields: NoteIdiomFields?
 
-    public init(noteID: String, updatedAt: Int64, title: String, content: String) {
+    public init(noteID: String, updatedAt: Int64, title: String, content: String, idiomFields: NoteIdiomFields? = nil) {
         self.noteID = noteID
         self.updatedAt = updatedAt
         self.title = title
         self.content = content
+        self.idiomFields = idiomFields
     }
 
     public init(note: Note) {
-        self.init(noteID: note.id, updatedAt: note.updatedAt, title: note.title, content: note.content)
+        self.init(noteID: note.id, updatedAt: note.updatedAt, title: note.title, content: note.content,
+                  idiomFields: note.type == "idiom" ? NoteIdiomFields(note: note) : nil)
     }
 }
 
 /// One editor's local checkpoint. Every edit has a distinct revision.
 public struct NoteDraftRecord: Codable, Equatable, Sendable, Identifiable {
-    public static let currentFormatVersion = 1
+    public static let currentFormatVersion = 2
 
     public let formatVersion: Int
     public let id: UUID
     public let baseline: NoteDraftBaseline
     public let title: String
     public let content: String
+    public let idiomFields: NoteIdiomFields?
     public let revision: UUID
     public let updatedAt: Int64
     public var noteID: String { baseline.noteID }
 
-    public init(id: UUID = UUID(), baseline: NoteDraftBaseline, title: String, content: String,
+    public init(id: UUID = UUID(), baseline: NoteDraftBaseline, title: String, content: String, idiomFields: NoteIdiomFields? = nil,
                 revision: UUID = UUID(), updatedAt: Int64) {
-        self.formatVersion = Self.currentFormatVersion
+        self.formatVersion = idiomFields == nil && baseline.idiomFields == nil ? 1 : Self.currentFormatVersion
         self.id = id
         self.baseline = baseline
         self.title = title
         self.content = content
+        self.idiomFields = idiomFields
         self.revision = revision
         self.updatedAt = updatedAt
     }
@@ -187,6 +192,6 @@ public final class NoteDraftRecoveryStore: Sendable {
     }
 
     private func validateVersion(_ version: Int) throws {
-        guard version == NoteDraftRecord.currentFormatVersion else { throw StoreError.unsupportedVersion(version) }
+        guard version == 1 || version == NoteDraftRecord.currentFormatVersion else { throw StoreError.unsupportedVersion(version) }
     }
 }

@@ -720,6 +720,8 @@ struct NoteDetailView: View {
     @State private var formatRequest: NoteFormatRequest?
     @State private var editingTable = false
     @State private var content = ""
+    @State private var idiomFields: NoteIdiomFields?
+    @State private var noteSaveError: String?
     @State private var saveTask: Task<Void, Never>?
     @State private var sheetSaveError: String?
     @State private var snapshotTask: Task<Void, Never>?
@@ -832,7 +834,14 @@ struct NoteDetailView: View {
                                 .onChange(of: Data(title.utf8)) { scheduleSave() }
                         }
                     }
-                    if note.type == "idiom" { IdiomHeader(note: note) }
+                    if let noteSaveError {
+                        NoteDraftSaveNotice(message: noteSaveError, onRetry: { saveNow() })
+                    }
+                    if note.type == "idiom" {
+                        IdiomHeader(noteID: note.id, fields: idiomBinding(for: note),
+                                    saveError: noteSaveError, onRetry: { saveNow() })
+                            .id(draftID)
+                    }
                     if let ref = note.verseRef {
                         let attachments = ref.split(separator: ",").compactMap { part -> ResolvedPassage? in
                             guard let link = Reference.parseNoteAttachment(String(part)) else { return nil }
@@ -1746,6 +1755,7 @@ struct NoteDetailView: View {
             note = refreshed
             title = refreshed.title
             content = refreshed.content
+            idiomFields = refreshed.type == "idiom" ? NoteIdiomFields(note: refreshed) : nil
             app.refreshNoteTabTitles(refreshed)
         }
     }
@@ -1898,6 +1908,8 @@ struct NoteDetailView: View {
         note = try? app.notes?.one(noteId)
         title = note?.title ?? ""
         content = note?.content ?? ""
+        idiomFields = note.flatMap { $0.type == "idiom" ? NoteIdiomFields(note: $0) : nil }
+        noteSaveError = nil
         if let note { app.refreshNoteTabTitles(note) }
     }
 
@@ -1917,9 +1929,33 @@ struct NoteDetailView: View {
         return saveNow() != nil
     }
 
+    private func idiomBinding(for source: Note) -> Binding<NoteIdiomFields> {
+        let visit = draftID
+        return Binding(get: {
+            guard draftID == visit, mountedNoteId == source.id, loadedId == source.id else { return NoteIdiomFields(note: source) }
+            return idiomFields ?? NoteIdiomFields(note: source)
+        }, set: { fields in
+            // A dismissed native meaning editor cannot write into a later A→B→A visit.
+            guard draftID == visit, mountedNoteId == source.id, loadedId == source.id else { return }
+            idiomFields = fields
+            scheduleSave()
+        })
+    }
+
+    private var desiredIdiomFields: NoteIdiomFields? {
+        guard let note, note.type == "idiom", var fields = idiomFields else { return nil }
+        // The large note title is the term; avoid a second competing Term field.
+        // Preserve an imported term verbatim unless the user actually renames it.
+        if !title.utf8.elementsEqual(note.title.utf8) {
+            fields.term = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        return fields
+    }
+
     private var hasDirtyDraft: Bool {
         guard let note, note.id == loadedId, note.id == mountedNoteId else { return false }
         return !title.utf8.elementsEqual(note.title.utf8) || !content.utf8.elementsEqual(note.content.utf8)
+            || desiredIdiomFields != (note.type == "idiom" ? NoteIdiomFields(note: note) : nil)
     }
 
     /// Edits are retained in memory immediately and checkpointed with the normal
@@ -1934,10 +1970,11 @@ struct NoteDetailView: View {
         if let previous = app.noteDraftRecords[draftID], previous.baseline.updatedAt == baseline.updatedAt,
            previous.baseline.title.utf8.elementsEqual(baseline.title.utf8),
            previous.baseline.content.utf8.elementsEqual(baseline.content.utf8),
-           previous.title.utf8.elementsEqual(title.utf8), previous.content.utf8.elementsEqual(content.utf8) {
+           previous.title.utf8.elementsEqual(title.utf8), previous.content.utf8.elementsEqual(content.utf8),
+           previous.baseline.idiomFields == baseline.idiomFields, previous.idiomFields == desiredIdiomFields {
             return previous
         }
-        let record = NoteDraftRecord(id: draftID, baseline: baseline, title: title, content: content,
+        let record = NoteDraftRecord(id: draftID, baseline: baseline, title: title, content: content, idiomFields: desiredIdiomFields,
                                     updatedAt: Int64(Date().timeIntervalSince1970 * 1000))
         app.noteDraftRecords[draftID] = record
         return record
@@ -1950,6 +1987,7 @@ struct NoteDetailView: View {
     }
 
     private func reportSaveFailure(_ message: String) {
+        noteSaveError = message
         // The scene-level notice waits for child sheets to close. A failed
         // sheet departure must explain why Back stayed here, immediately.
         if returnFromSheet != nil { sheetSaveError = message }
@@ -1961,20 +1999,31 @@ struct NoteDetailView: View {
         guard let note, note.id == loadedId, note.id == mountedNoteId, note.deletedAt == nil else { return nil }
         guard hasDirtyDraft else {
             if let old = app.noteDraftRecords[draftID] { app.revertNoteDraft(old) }
+            noteSaveError = nil
+            sheetSaveError = nil
             return note
         }
         let recovery = stageRecoveryDraft()
         if let recovery { app.checkpointNoteDraft(recovery) }
-        guard let service = app.notes else { return nil }
+        guard let service = app.notes, let recovery else {
+            reportSaveFailure("The library is not open. Your draft is retained; try again.")
+            return nil
+        }
+        if desiredIdiomFields != nil, title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            reportSaveFailure("Give this idiom a term before saving. Your edits are retained.")
+            return nil
+        }
         do {
-            guard try service.update(note.id, .init(title: title, content: content), ifUnchanged: note),
+            guard try service.update(note.id, recovery.update, ifUnchangedDraft: recovery.baseline),
                   let saved = try service.one(note.id), saved.deletedAt == nil,
-                  saved.title.utf8.elementsEqual(title.utf8), saved.content.utf8.elementsEqual(content.utf8) else {
+                  recovery.matchesSaved(saved) else {
                 reportSaveFailure("The note changed elsewhere before these edits could be saved.")
                 return nil
             }
-            if let recovery { app.clearNoteDraft(recovery) }
+            app.clearNoteDraft(recovery)
             self.note = saved
+            idiomFields = saved.type == "idiom" ? NoteIdiomFields(note: saved) : nil
+            noteSaveError = nil
             sheetSaveError = nil
             app.refreshNoteTabTitles(saved)
             return saved

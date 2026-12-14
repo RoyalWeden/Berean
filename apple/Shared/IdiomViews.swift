@@ -2,70 +2,136 @@ import SwiftUI
 import BereanNotes
 import BereanReference
 
-/// The idiom fields of an idiom note (original IdiomHeader): term, meaning, aliases and automatic
-/// variants. Every change saves through NotesService and refreshes the reader's idiom matcher.
+/// Metadata is part of the parent note's guarded, recoverable draft. This view never writes a note.
 struct IdiomHeader: View {
-    @Environment(AppModel.self) private var app
-    let note: Note
-    @State private var term = ""
-    @State private var meaning = ""
-    @State private var aliases: [String] = []
-    @State private var auto = false
+    let noteID: String
+    @Binding var fields: NoteIdiomFields
+    var saveError: String?
+    var onRetry: () -> Void
+    @State private var editingMeaning = false
+    @State private var showingOptions = false
     @State private var newAlias = ""
-    @State private var loadedId: String?
+
+    private var meaning: Binding<String> {
+        Binding(get: { fields.meaning ?? "" }, set: { fields.meaning = $0.isEmpty ? nil : $0 })
+    }
+    private var aliases: [String] { fields.aliases ?? [] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Idiom", systemImage: "character.book.closed").font(.caption.weight(.semibold)).foregroundStyle(.purple)
-            LabeledContent("Term") {
-                TextField("Term…", text: $term).textFieldStyle(.roundedBorder)
-                    .onSubmit { save() }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Meaning").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button(meaning.wrappedValue.isEmpty ? "Add Meaning" : "Edit Meaning", systemImage: "square.and.pencil") {
+                    editingMeaning = true
+                }
+                .buttonStyle(.borderless)
+                .help("Edit the formatted meaning")
             }
-            LabeledContent("Meaning") {
-                TextField("What it means…", text: $meaning, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...4)
-                    .onSubmit { save() }
+            if meaning.wrappedValue.isEmpty {
+                Text("Explain this expression in your own words.").font(.callout).foregroundStyle(.tertiary)
+            } else {
+                RichNotePreview(source: meaning.wrappedValue, identity: noteID + "-meaning", maxBlocks: 6, interactive: false)
+                    .frame(maxHeight: 160, alignment: .topLeading).clipped()
             }
-            LabeledContent("Also matches") {
-                VStack(alignment: .leading, spacing: 6) {
+            DisclosureGroup("Matching Options", isExpanded: $showingOptions) {
+                VStack(alignment: .leading, spacing: 12) {
                     if !aliases.isEmpty {
-                        IdiomAliasChips(items: aliases) { alias in aliases.removeAll { $0 == alias }; save() }
-                    }
-                    TextField("Add another form…", text: $newAlias).textFieldStyle(.roundedBorder)
-                        .onSubmit {
-                            let a = newAlias.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !a.isEmpty, !aliases.contains(a) { aliases.append(a); save() }
-                            newAlias = ""
+                        IdiomAliasChips(items: aliases) { alias in
+                            let remaining = aliases.filter { $0 != alias }
+                            fields.aliases = remaining.isEmpty ? nil : remaining
                         }
+                    }
+                    HStack(spacing: 8) {
+                        TextField("Add another form", text: $newAlias)
+                            .textFieldStyle(.roundedBorder).onSubmit(addAlias)
+                        Button("Add Form", systemImage: "plus", action: addAlias)
+                            .labelStyle(.iconOnly).buttonStyle(.bordered)
+                            .disabled(newAlias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    Toggle("Include plurals and possessives", isOn: $fields.automaticVariants)
+                        .font(.callout)
+                        .help("Also find common forms such as horns and horn’s")
+                }
+                .padding(.top, 10)
+            }
+            .font(.callout)
+        }
+        .padding(14)
+        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 14))
+        .sheet(isPresented: $editingMeaning) {
+            IdiomMeaningEditor(text: meaning, saveError: saveError, onRetry: onRetry)
+        }
+        .onChange(of: noteID) { editingMeaning = false; showingOptions = false; newAlias = "" }
+    }
+
+    private func addAlias() {
+        let value = newAlias.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        if !aliases.contains(value) { fields.aliases = aliases + [value] }
+        newAlias = ""
+    }
+}
+
+/// Persistent feedback: retry does not discard the draft or replace its original save baseline.
+struct NoteDraftSaveNotice: View {
+    let message: String
+    let onRetry: () -> Void
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary)
+            Text(message).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Retry", action: onRetry).buttonStyle(.bordered)
+        }
+        .padding(12).background(.quaternary, in: .rect(cornerRadius: 12))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct IdiomMeaningEditor: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @Binding var text: String
+    var saveError: String?
+    let onRetry: () -> Void
+    @State private var formatRequest: NoteFormatRequest?
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                if let saveError { NoteDraftSaveNotice(message: saveError, onRetry: onRetry) }
+                #if os(macOS)
+                RichNoteEditor(text: $text, fontFamily: app.notesFontFamily,
+                               detectVerseReferences: false, detectStrongsReferences: false,
+                               spellCheck: app.noteSpellCheck, formatRequest: formatRequest, editorLabel: "Idiom meaning")
+                #else
+                RichNoteEditorIOS(text: $text, fontFamily: app.notesFontFamily,
+                                  detectVerseReferences: false, detectStrongsReferences: false,
+                                  spellCheck: app.noteSpellCheck, formatRequest: formatRequest, editorLabel: "Idiom meaning")
+                #endif
+            }
+            .padding(20)
+            .navigationTitle("Meaning")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Bold", systemImage: "bold") { formatRequest = .init(action: .inline("**", "**")) }
+                        .help("Bold (⌘B)")
+                    Button("Italic", systemImage: "italic") { formatRequest = .init(action: .inline("*", "*")) }
+                        .help("Italic (⌘I)")
+                    Button("Highlight", systemImage: "highlighter") { formatRequest = .init(action: .highlight("yellow")) }
+                        .help("Highlight")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
             }
-            Toggle("Also match plurals and possessives (horn’s, horns)", isOn: $auto)
-                .onChange(of: auto) { save() }
         }
-        .padding(12)
-        .background(Color.purple.opacity(0.06), in: .rect(cornerRadius: 12))
-        .onAppear(perform: load)
-        .onChange(of: note.id) { load() }
-        .onDisappear { save() }
-    }
-
-    private func load() {
-        guard loadedId != note.id else { return }
-        loadedId = note.id
-        term = note.idiomTerm ?? note.title
-        meaning = note.idiomMeaning ?? ""
-        aliases = note.idiomAliases ?? []
-        auto = note.idiomAutoVariants
-    }
-
-    private func save() {
-        let t = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        let meaning = meaning.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let notes = app.notes else { return }
-        let changed = t.lowercased() != (note.idiomTerm ?? "") || meaning != (note.idiomMeaning ?? "")
-            || aliases != (note.idiomAliases ?? []) || auto != note.idiomAutoVariants
-        guard changed else { return }
-        try? notes.update(note.id, .init(title: t, idiomTerm: t.lowercased(), idiomMeaning: meaning, idiomAliases: aliases, idiomAutoVariants: auto))
-        app.notesRevision += 1
+        #if os(macOS)
+        .frame(minWidth: 520, idealWidth: 620, minHeight: 360, idealHeight: 480)
+        #endif
     }
 }
 
@@ -74,10 +140,7 @@ struct IdiomAliasChips: View {
     let items: [String]
     let onRemove: (String) -> Void
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) { chips }
-            VStack(alignment: .leading, spacing: 6) { chips }
-        }
+        FlowLayout(spacing: 6) { chips }
     }
     @ViewBuilder private var chips: some View {
         ForEach(items, id: \.self) { item in
@@ -92,30 +155,60 @@ struct IdiomAliasChips: View {
     }
 }
 
-/// "New Idiom" sheet (original idiom modal): term + meaning.
+enum IdiomCreationError: LocalizedError {
+    case emptyTerm, unavailable
+    var errorDescription: String? {
+        switch self {
+        case .emptyTerm: "Enter an idiom term."
+        case .unavailable: "The library is not open. Your entry is still here; try again."
+        }
+    }
+}
+
+/// Explicit creation keeps the form open on a failed database write.
 struct NewIdiomSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State var term: String
     @State var meaning: String
+    @State private var creationError: String?
     var body: some View {
         NavigationStack {
-            Form {
-                TextField("Term", text: $term)
-                TextField("Meaning", text: $meaning, axis: .vertical).lineLimit(2...5)
+            VStack(alignment: .leading, spacing: 16) {
+                TextField("Term", text: $term).font(.title2.weight(.semibold)).textFieldStyle(.plain)
+                Divider()
+                Text("Meaning").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                #if os(macOS)
+                RichNoteEditor(text: $meaning, detectVerseReferences: false, detectStrongsReferences: false,
+                               spellCheck: app.noteSpellCheck, editorLabel: "Idiom meaning")
+                #else
+                RichNoteEditorIOS(text: $meaning, detectVerseReferences: false, detectStrongsReferences: false,
+                                  spellCheck: app.noteSpellCheck, editorLabel: "Idiom meaning")
+                #endif
+                if let creationError {
+                    Label(creationError, systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
-            .formStyle(.grouped)
+            .padding(20)
             .navigationTitle("New Idiom")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") { app.createIdiom(term: term, meaning: meaning); dismiss() }
-                        .disabled(term.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Create") {
+                        do { try app.createIdiom(term: term, meaning: meaning); dismiss() }
+                        catch { creationError = "Couldn’t create idiom: " + error.localizedDescription }
+                    }
+                    .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
+        .interactiveDismissDisabled(creationError != nil)
         #if os(macOS)
-        .frame(width: 420, height: 260)
+        .frame(minWidth: 480, idealWidth: 560, minHeight: 360, idealHeight: 420)
         #endif
     }
 }

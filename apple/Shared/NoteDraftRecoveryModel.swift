@@ -46,8 +46,7 @@ extension AppModel {
     }
 
     private func isRevertedNoteDraft(_ record: NoteDraftRecord) -> Bool {
-        record.title.utf8.elementsEqual(record.baseline.title.utf8)
-            && record.content.utf8.elementsEqual(record.baseline.content.utf8)
+        record.isReverted
     }
 
     /// A clean checkpoint records the user's reversion before unlinking. Failed
@@ -56,7 +55,7 @@ extension AppModel {
         guard noteDraftRecords[previous.id] == previous else { return }
         let clean = isRevertedNoteDraft(previous) ? previous : NoteDraftRecord(
             id: previous.id, baseline: previous.baseline,
-            title: previous.baseline.title, content: previous.baseline.content,
+            title: previous.baseline.title, content: previous.baseline.content, idiomFields: previous.baseline.idiomFields,
             updatedAt: Int64(Date().timeIntervalSince1970 * 1000))
         if checkpointNoteDraft(clean) { clearNoteDraft(clean) }
     }
@@ -110,10 +109,10 @@ extension AppModel {
         guard let notes, let live = try notes.one(record.baseline.noteID), live.deletedAt == nil else {
             throw NoteDraftRecoveryActionError.unavailable
         }
-        if !live.title.utf8.elementsEqual(record.title.utf8) || !live.content.utf8.elementsEqual(record.content.utf8) {
-            guard try notes.update(record.baseline.noteID, .init(title: record.title, content: record.content), ifUnchangedDraft: record.baseline),
+        if !record.matchesSaved(live) {
+            guard try notes.update(record.baseline.noteID, record.update, ifUnchangedDraft: record.baseline),
                   let saved = try notes.one(record.baseline.noteID), saved.deletedAt == nil,
-                  saved.title.utf8.elementsEqual(record.title.utf8), saved.content.utf8.elementsEqual(record.content.utf8) else {
+                  record.matchesSaved(saved) else {
                 throw NoteDraftRecoveryActionError.conflict
             }
             refreshNoteTabTitles(saved)

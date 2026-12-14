@@ -32,6 +32,8 @@ struct RichNoteEditor: NSViewRepresentable {
     var referenceContext = ""
     var onReferencePreview: @MainActor (URL) async -> NoteReferencePreview? = { _ in nil }
 
+    var editorLabel = "Note text"
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -58,7 +60,7 @@ struct RichNoteEditor: NSViewRepresentable {
         tv.coordinator = context.coordinator
         tv.referenceHover.editor = tv
         tv.referenceHover.resolve = onReferencePreview
-        tv.setAccessibilityLabel("Note text")
+        tv.setAccessibilityLabel(editorLabel)
         // Link colour comes from the styled runs (task boxes keep their accent / secondary tint); this only adds the hand.
         tv.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         tv.isContinuousSpellCheckingEnabled = spellCheck
