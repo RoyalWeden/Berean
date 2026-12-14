@@ -115,7 +115,7 @@ public final class NotesService: @unchecked Sendable {
 
     // MARK: search
 
-    /// `cleanNotesWords` — split on anything but ASCII letters, digits and apostrophes (like the unicode61 tokenizer).
+    /// Legacy query grammar: ASCII letters, digits and apostrophes. Retained for shared conformance.
     public static func cleanWords(_ q: String) -> [String] {
         var out: [String] = [], cur = ""
         for ch in q.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars {
@@ -126,9 +126,32 @@ public final class NotesService: @unchecked Sendable {
         return out
     }
 
+    /// Native query words retain letters/numbers from every script and attached combining marks.
+    /// FTS still owns case/diacritic matching; punctuation never becomes an FTS operator.
+    public static func unicodeWords(_ query: String) -> [String] {
+        var words: [String] = [], current = ""
+        func flush() {
+            if !current.isEmpty { words.append(current); current = "" }
+        }
+        for scalar in query.unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+                 .decimalNumber, .letterNumber, .otherNumber:
+                current.unicodeScalars.append(scalar)
+            case .nonspacingMark, .spacingMark, .enclosingMark:
+                if !current.isEmpty { current.unicodeScalars.append(scalar) }
+            default:
+                if scalar == "'", !current.isEmpty { current.unicodeScalars.append(scalar) }
+                else { flush() }
+            }
+        }
+        flush()
+        return words
+    }
+
     /// `safeNotesFts`.
-    public static func ftsQuery(_ q: String, phrase: Bool) -> String {
-        let words = cleanWords(q)
+    public static func ftsQuery(_ q: String, phrase: Bool, useUnicodeWords: Bool = false) -> String {
+        let words = useUnicodeWords ? unicodeWords(q) : cleanWords(q)
         if words.isEmpty { return "" }
         if phrase { return "\"\(words.joined(separator: " "))\"" }
         return words.map { w in
@@ -151,10 +174,10 @@ public final class NotesService: @unchecked Sendable {
 
         """
 
-    private func idiomMatches(_ query: String, mode: NotesWordMode) throws -> [Note] {
+    private func idiomMatches(_ query: String, mode: NotesWordMode, useUnicodeWords: Bool) throws -> [Note] {
         let expressions = mode == .any
-            ? Self.cleanWords(query).map { Self.ftsQuery($0, phrase: false) }
-            : [Self.ftsQuery(query, phrase: mode == .phrase)]
+            ? (useUnicodeWords ? Self.unicodeWords(query) : Self.cleanWords(query)).map { Self.ftsQuery($0, phrase: false, useUnicodeWords: useUnicodeWords) }
+            : [Self.ftsQuery(query, phrase: mode == .phrase, useUnicodeWords: useUnicodeWords)]
         let valid = expressions.filter { !$0.isEmpty }
         guard !valid.isEmpty else { return [] }
         let notes = try db.query("SELECT * FROM notes WHERE type = 'idiom' AND deleted_at IS NULL ORDER BY id").map(Self.note)
@@ -163,26 +186,28 @@ public final class NotesService: @unchecked Sendable {
     }
 
     /// The default preserves the original shared title/body contract. Native browse surfaces
-    /// explicitly opt into separately stored idiom fields; the legacy index stays unchanged.
-    public func search(_ query: String, limit: Int = 20, mode: NotesWordMode = .all, includeIdiomFields: Bool = false) throws -> [Note] {
+    /// explicitly opt into separately stored idiom fields and Unicode query words.
+    /// Both options are independent; the legacy index and default grammar stay unchanged.
+    public func search(_ query: String, limit: Int = 20, mode: NotesWordMode = .all, includeIdiomFields: Bool = false, useUnicodeWords: Bool = false) throws -> [Note] {
         guard limit > 0 else { return [] }
-        let includeUntitled = Self.cleanWords(query).contains { $0.lowercased() == "untitled" }
+        let words = useUnicodeWords ? Self.unicodeWords(query) : Self.cleanWords(query)
+        let includeUntitled = words.contains { $0.lowercased() == "untitled" }
         var rows: [Note] = []
         var seen = Set<String>()
         if mode == .any {
-            for term in Self.cleanWords(query) {
-                let fts = Self.ftsQuery(term, phrase: false)
+            for term in words {
+                let fts = Self.ftsQuery(term, phrase: false, useUnicodeWords: useUnicodeWords)
                 if fts.isEmpty { continue }
                 guard let r = try? db.query(Self.matchSQL, [.text(fts), .integer(Int64(max(limit * 3, 100)))]) else { continue }
                 for n in r.map(Self.note) where seen.insert(n.id).inserted { rows.append(n) }
             }
         } else {
-            let fts = Self.ftsQuery(query, phrase: mode == .phrase)
+            let fts = Self.ftsQuery(query, phrase: mode == .phrase, useUnicodeWords: useUnicodeWords)
             if !fts.isEmpty { rows = ((try? db.query(Self.matchSQL, [.text(fts), .integer(Int64(limit))])) ?? []).map(Self.note) }
             seen = Set(rows.map(\.id))
         }
         if includeUntitled { for n in try untitled(limit) where seen.insert(n.id).inserted { rows.append(n) } }
-        let additions = includeIdiomFields ? try idiomMatches(query, mode: mode).filter { seen.insert($0.id).inserted } : []
+        let additions = includeIdiomFields ? try idiomMatches(query, mode: mode, useUnicodeWords: useUnicodeWords).filter { seen.insert($0.id).inserted } : []
         if !additions.isEmpty {
             rows += additions
             rows.sort { $0.updatedAt == $1.updatedAt ? $0.id < $1.id : $0.updatedAt > $1.updatedAt }
@@ -191,13 +216,13 @@ public final class NotesService: @unchecked Sendable {
     }
 
     /// Match Notes home filters against the full result set without loading note content a second time.
-    public func matchingNoteIDs(_ query: String, mode: NotesWordMode = .all, includeIdiomFields: Bool = false) throws -> Set<String> {
-        let words = Self.cleanWords(query)
+    public func matchingNoteIDs(_ query: String, mode: NotesWordMode = .all, includeIdiomFields: Bool = false, useUnicodeWords: Bool = false) throws -> Set<String> {
+        let words = useUnicodeWords ? Self.unicodeWords(query) : Self.cleanWords(query)
         guard !words.isEmpty else { return [] }
         // Like `search`, issue one query per prefix in Any Word mode.
         let expressions = mode == .any
-            ? words.map { Self.ftsQuery($0, phrase: false) }
-            : [Self.ftsQuery(query, phrase: mode == .phrase)]
+            ? words.map { Self.ftsQuery($0, phrase: false, useUnicodeWords: useUnicodeWords) }
+            : [Self.ftsQuery(query, phrase: mode == .phrase, useUnicodeWords: useUnicodeWords)]
         let sql = """
             SELECT n.id FROM notes_fts
             JOIN notes n ON n.rowid = notes_fts.rowid
@@ -208,7 +233,7 @@ public final class NotesService: @unchecked Sendable {
             let rows = try db.query(sql, [.text(expression)])
             ids.formUnion(rows.compactMap { $0["id"]?.string })
         }
-        if includeIdiomFields { ids.formUnion(try idiomMatches(query, mode: mode).map(\.id)) }
+        if includeIdiomFields { ids.formUnion(try idiomMatches(query, mode: mode, useUnicodeWords: useUnicodeWords).map(\.id)) }
         if words.contains(where: { $0.lowercased() == "untitled" }) {
             let untitled = try db.query("SELECT id FROM notes WHERE (title = '' OR title IS NULL) AND deleted_at IS NULL")
             ids.formUnion(untitled.compactMap { $0["id"]?.string })

@@ -15,7 +15,7 @@ struct NotesFolderScrollContext: Hashable {
 func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) -> String {
     let fallback = noteExcerptText(String(NoteBrowsePreview.source(for: note).prefix(40_000)))
     if !query.isEmpty {
-        let words = NotesService.cleanWords(query)
+        let words = NotesService.unicodeWords(query)
         let terms = mode == .phrase ? [words.joined(separator: " ")] : words
         var sources = NotePresentationDocument(note: note).sections
         if note.type == "idiom" { sources += (note.idiomAliases ?? []) + [note.idiomTerm ?? ""] }
@@ -595,7 +595,7 @@ struct NotesHomeView: View {
             guard !Task.isCancelled, ownsNotesHome, work == searchWork else { return }
         }
         // Keep the store connection on the main actor.
-        let ids = try? app.notes?.matchingNoteIDs(request.text, mode: request.mode, includeIdiomFields: true)
+        let ids = try? app.notes?.matchingNoteIDs(request.text, mode: request.mode, includeIdiomFields: true, useUnicodeWords: true)
         searchResult = SearchResult(request: request, ids: ids)
     }
 
@@ -1329,7 +1329,7 @@ struct NotesHomeView: View {
         if !query.isEmpty {
             let text = notePreviewExcerpt(NoteBrowsePreview.source(for: note), singleLine: true)
             let plain = String(text.characters)
-            let words = NotesService.cleanWords(query)
+            let words = NotesService.unicodeWords(query)
             let terms = searchRequest.mode == .phrase ? [words.joined(separator: " ")] : words
             if let match = terms.compactMap({ plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) })
                 .min(by: { $0.lowerBound < $1.lowerBound }) {

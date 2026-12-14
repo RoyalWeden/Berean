@@ -42,4 +42,11 @@ aliases.idiomAliases = ["A **liberal** spirit"]
 precondition(noteSearchPreview(aliases, query: "liberal").contains("A liberal spirit"))
 precondition(!noteSearchPreview(aliases, query: "liberal").contains("**"))
 precondition(noteSearchPreview(ordinary, query: "Context").contains("Context"))
+var multilingual = ordinary
+multilingual.content = String(repeating: "Opening context. ", count: 40) + "\n\n**שָׁלוֹם** and *λόγος* explain this passage."
+let hebrewExcerpt = noteSearchPreview(multilingual, query: "שָׁלוֹם")
+let greekExcerpt = noteSearchPreview(multilingual, query: "λόγος")
+precondition(hebrewExcerpt.contains("שָׁלוֹם") && hebrewExcerpt.hasPrefix("…"))
+precondition(greekExcerpt.contains("λόγος") && greekExcerpt.hasPrefix("…"))
+precondition(!hebrewExcerpt.contains("**") && !greekExcerpt.contains("*"))
 print("Actual-source Notes share/print, query-relevant rich idiom excerpts, independent fences, reference offsets and HTML safety PASS")
