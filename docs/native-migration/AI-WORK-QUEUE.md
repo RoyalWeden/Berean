@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+December14 — CC51 partially delivered8dec1e4c: Unicode native query grammar/snippets,558tests/all3builds and Mac UI accepted. Remaining real iPhone Unicode/IME, diacritic equivalence expectations, alias-boundary/filter/error/latency matrix. CC50/52 ready, not dispatched. Do not reimplement the delivered opt-in or change legacy defaults. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
+
 ## December14 — CC52 reader motion and cursor acceptance breadth (ready, not dispatched)
 
 Read READER-OUTLINE-MOTION-2026-12-13.md and6f80474e. Mac border-only animation damage is delivered:84exact raster frames, actual grouped/disjoint/scroll/Clear/Strong’s reflow and same-binary requested-area1.0→0.0183. All3ready and original QA rows unchanged. Do not reimplement or claim FPS from these numbers.

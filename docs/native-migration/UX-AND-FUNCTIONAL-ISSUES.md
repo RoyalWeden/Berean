@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December14 — native Notes Greek/Hebrew query loss fixed8dec1e4c via explicit Unicode opt-in; legacy defaults/schema retained. Actual Mac query/controls stay top for matches/no matches;558tests and all3signed builds PASS. iPhone Unicode input interaction unverified: automation drops characters, AX value not saved. Preserve this gap, not a runtime pass. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
+
 December14 — Ready6f80474e narrows animated Mac selection redraws to visible rounded borders;84pixel regressions and scoped adjacent/disjoint/scroll/Clear/Strong’s reflow acceptance PASS. All3builds/signatures reverified, device refreshed from same source, original QA rows unchanged and input restored. Previousd38hosted native+legacySUCCESS; successor pending. [Evidence](READER-OUTLINE-MOTION-2026-12-13.md). Broader motion/cursor/accessibility/parity remains open.
 
 December13 — Ready source1043a842 fixes desktop Notes search centering (actual no-match/match/Clear passed). Native idiom meaning/term/alias search and query-relevant rich floating previews accepted on Mac/iPhone; default legacy query contract/schema/source preserved.556 shared tests, actual renderer and all3 builds/final signatures/hashes PASS. Owned QA fixtures cleaned, originals unchanged, input restored. [Evidence](IDIOM-SEARCH-2026-12-13.md). CC50/51 ready, not dispatched; broad migration ACTIVE.

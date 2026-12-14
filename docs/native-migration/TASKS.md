@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December14 — CC51 partially delivered8dec1e4c: native Unicode Notes/Go/sidepanel queries and rich snippets.558tests/all3builds PASS; Mac UI accepted; iPhone Unicode/IME and diacritic/alias/filter/latency breadth remain. CC50/52 ready. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
+
 December14 — Ready6f80474e narrows animated Mac selection redraws to visible rounded borders;84pixel regressions and scoped adjacent/disjoint/scroll/Clear/Strong’s reflow acceptance PASS. All3builds/signatures reverified, device refreshed from same source, original QA rows unchanged and input restored. Previousd38hosted native+legacySUCCESS; successor pending. [Evidence](READER-OUTLINE-MOTION-2026-12-13.md). Broader motion/cursor/accessibility/parity remains open.
 
 December13 — Ready source1043a842 fixes desktop Notes search centering (actual no-match/match/Clear passed). Native idiom meaning/term/alias search and query-relevant rich floating previews accepted on Mac/iPhone; default legacy query contract/schema/source preserved.556 shared tests, actual renderer and all3 builds/final signatures/hashes PASS. Owned QA fixtures cleaned, originals unchanged, input restored. [Evidence](IDIOM-SEARCH-2026-12-13.md). CC50/51 ready, not dispatched; broad migration ACTIVE.

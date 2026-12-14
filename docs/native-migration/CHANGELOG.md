@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December14 — native Notes search now retains Greek/Hebrew and other letter/number queries across browser, Go and sidepanel; Unicode snippets select the relevant rich excerpt. Legacy shared query defaults/index unchanged. Mac query/options stay top-anchored with no results.558tests/all3builds PASS; iPhone non-ASCII interaction acceptance open.
+
 December14 — Ready6f80474e narrows animated Mac selection redraws to visible rounded borders;84pixel regressions and scoped adjacent/disjoint/scroll/Clear/Strong’s reflow acceptance PASS. All3builds/signatures reverified, device refreshed from same source, original QA rows unchanged and input restored. Previousd38hosted native+legacySUCCESS; successor pending. [Evidence](READER-OUTLINE-MOTION-2026-12-13.md). Broader motion/cursor/accessibility/parity remains open.
 
 December13 validation — Notes renderer regression now builds/links a dedicated release target, fixing the earlier hosted debug/scratch-path mismatch. Fresh native-backend release check PASS; existing1043a842 app binaries unchanged and verified. Current-head CI pending. See IDIOM-SEARCH-2026-12-13.md.
