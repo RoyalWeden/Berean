@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+December14 final verification — both new Unicode Notes regressions PASS on actualiOS27SimulatorSQLite,2passed/0failed/skipped, xcresult confirmed. iPhone keyboard/IME interaction remains open; all3ready products unchanged. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
+
 December14 — ready8dec1e4c: native Unicode Notes queries/snippets;558sharedtests/134suites and production rich rendererPASS. All3ownerbuilds/post-UI signatures/hashes/DevIDs/no-cloud-groups/signingSHA PASS. Mac Greek/Hebrew Notes+CmdK accepted; iPhone non-ASCII input UI remains tool-blocked, owned lifecycle passed. QAcleanup/input verified. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
 
 December14 — Ready6f80474e narrows animated Mac selection redraws to visible rounded borders;84pixel regressions and scoped adjacent/disjoint/scroll/Clear/Strong’s reflow acceptance PASS. All3builds/signatures reverified, device refreshed from same source, original QA rows unchanged and input restored. Previousd38hosted native+legacySUCCESS; successor pending. [Evidence](READER-OUTLINE-MOTION-2026-12-13.md). Broader motion/cursor/accessibility/parity remains open.
