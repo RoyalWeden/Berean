@@ -1,5 +1,11 @@
 # Shared Codex and Claude Code work queue
 
+## December14 — CC52 reader motion and cursor acceptance breadth (ready, not dispatched)
+
+Read READER-OUTLINE-MOTION-2026-12-13.md and6f80474e. Mac border-only animation damage is delivered:84exact raster frames, actual grouped/disjoint/scroll/Clear/Strong’s reflow and same-binary requested-area1.0→0.0183. All3ready and original QA rows unchanged. Do not reimplement or claim FPS from these numbers.
+
+Next: profile actual main/Compare/Presenter frame/layout/CPU stalls under identical short/long/LXX/Strong’s/selected/unselected passages and release/momentum. Test active font/width changes, outline partly/offscreen and rapid destination replacement, enabled ReduceMotion/Transparency, VoiceOver/external display. Retain iPhone’s actual TextKit invalidation unless a replacement demonstrably paints the real content; parent UITextView.setNeedsDisplay alone is not proof. Stable appropriate native cursor ownership remains an audit requirement; avoid global hand/arrow writes and restore input routing. Existing CC47 Compare/CC42 Presenter context remains authoritative. Preserve data/sync/identities/scroll ownership; update paired HANDOFF/CURRENT and final ready artifacts. No external dispatch implied.
+
 ## December13 — CC51 native Notes query breadth and measured latency (ready, not dispatched)
 
 Read IDIOM-SEARCH-2026-12-13.md and final source1043a842. Native meaning/term/alternate-form search, query-relevant excerpts and rich floating previews are delivered and scoped Mac/iPhone accepted; do not reimplement or migrate the legacy index. Default service methods remain legacy title/body-only unless includeIdiomFields:true. All native call sites explicitly opt in.
