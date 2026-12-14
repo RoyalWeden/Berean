@@ -32,6 +32,7 @@ struct IdiomHeader: View {
                 Text("Explain this expression in your own words.").font(.callout).foregroundStyle(.tertiary)
             } else {
                 RichNotePreview(source: meaning.wrappedValue, identity: noteID + "-meaning", maxBlocks: 6, interactive: false)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxHeight: 160, alignment: .topLeading).clipped()
             }
             DisclosureGroup("Matching Options", isExpanded: $showingOptions) {
@@ -101,6 +102,13 @@ private struct IdiomMeaningEditor: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let saveError { NoteDraftSaveNotice(message: saveError, onRetry: onRetry) }
                 #if os(macOS)
+                HStack {
+                    HStack(spacing: 2) { formattingButtons }
+                        .buttonStyle(VerseActionButtonStyle(width: 32))
+                        .padding(4).glassEffectCompat(interactive: true)
+                        .fixedSize()
+                    Spacer()
+                }
                 RichNoteEditor(text: $text, fontFamily: app.notesFontFamily,
                                detectVerseReferences: false, detectStrongsReferences: false,
                                spellCheck: app.noteSpellCheck, formatRequest: formatRequest, editorLabel: "Idiom meaning")
@@ -116,14 +124,9 @@ private struct IdiomMeaningEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button("Bold", systemImage: "bold") { formatRequest = .init(action: .inline("**", "**")) }
-                        .help("Bold (⌘B)")
-                    Button("Italic", systemImage: "italic") { formatRequest = .init(action: .inline("*", "*")) }
-                        .help("Italic (⌘I)")
-                    Button("Highlight", systemImage: "highlighter") { formatRequest = .init(action: .highlight("yellow")) }
-                        .help("Highlight")
-                }
+                #if os(iOS)
+                ToolbarItemGroup(placement: .primaryAction) { formattingButtons }
+                #endif
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
@@ -133,6 +136,16 @@ private struct IdiomMeaningEditor: View {
         .frame(minWidth: 520, idealWidth: 620, minHeight: 360, idealHeight: 480)
         #endif
     }
+
+    @ViewBuilder private var formattingButtons: some View {
+        Button("Bold", systemImage: "bold") { formatRequest = .init(action: .inline("**", "**")) }
+            .help("Bold (⌘B)")
+        Button("Italic", systemImage: "italic") { formatRequest = .init(action: .inline("*", "*")) }
+            .help("Italic (⌘I)")
+        Button("Highlight", systemImage: "highlighter") { formatRequest = .init(action: .highlight("yellow")) }
+            .help("Highlight")
+    }
+
 }
 
 /// Removable chips that wrap.
