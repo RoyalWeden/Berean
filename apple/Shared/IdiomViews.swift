@@ -32,8 +32,8 @@ struct IdiomHeader: View {
                 Text("Explain this expression in your own words.").font(.callout).foregroundStyle(.tertiary)
             } else {
                 RichNotePreview(source: meaning.wrappedValue, identity: noteID + "-meaning", maxBlocks: 6, interactive: false)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxHeight: 160, alignment: .topLeading).clipped()
+                    .frame(maxHeight: 160, alignment: .topLeading)
+                    .fixedSize(horizontal: false, vertical: true).clipped()
             }
             DisclosureGroup("Matching Options", isExpanded: $showingOptions) {
                 VStack(alignment: .leading, spacing: 12) {
