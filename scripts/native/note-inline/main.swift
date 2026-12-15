@@ -31,7 +31,10 @@ let blocks = NoteScriptureBlock.candidates(in: mixedSource)
 precondition(blocks.count == 1)
 let segments = NoteReferencePreview.renderedSegments(in: mixedSource, verifiedScripture: blocks)
 let markdown = segments.compactMap { if case .markdown(let text) = $0 { text } else { nil } }.joined()
-let richFragments = parsed(markdown)
+// The production block renderer passes one paragraph/table cell at a time to
+// this inline parser. Exercise those original fragment lines, including CRLF.
+var richFragments = AttributedString()
+markdown.enumerateLines { line, _ in richFragments += parsed(line) }
 precondition(has(.stronglyEmphasized, on: "kind", in: richFragments))
 precondition(has(.emphasized, on: "care", in: richFragments))
 precondition(!String(richFragments.characters).contains("[grace]"))
