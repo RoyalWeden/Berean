@@ -43,6 +43,12 @@ public struct NoteFolder: Equatable, Sendable, Identifiable {
     public var aiExcluded: Bool
 }
 
+public struct NotesBrowseSnapshot: Sendable {
+    public let notes: [Note]
+    public let folders: [NoteFolder]
+    public let trash: [Note]
+}
+
 /// One saved snapshot of a note (`note_versions` row).
 public struct NoteVersion: Equatable, Sendable, Identifiable {
     public var id, noteId, title, content, kind: String
@@ -66,6 +72,7 @@ public final class NotesService: @unchecked Sendable {
     let now: @Sendable () -> Int64
     let uuid: @Sendable () -> String
     let onChange: @Sendable (_ entity: String, _ id: String, _ op: String) -> Void
+    private let idiomSearch = IdiomSearchIndex()
 
     public init(db: SQLiteConnection, now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 uuid: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
@@ -98,9 +105,17 @@ public final class NotesService: @unchecked Sendable {
         }
     }
 
+    /// Reads all three lists in one SQLite snapshot. The limit applies to active notes only.
+    /// A nonpositive limit returns no active notes.
+    public func browseSnapshot(limit: Int = 100_000) throws -> NotesBrowseSnapshot {
+        try tx {
+            try NotesBrowseSnapshot(notes: all(limit: max(0, limit)), folders: folders(), trash: trash())
+        }
+    }
+
     // MARK: search
 
-    /// `cleanNotesWords` — split on anything but ASCII letters, digits and apostrophes (like the unicode61 tokenizer).
+    /// Legacy query grammar: ASCII letters, digits and apostrophes. Retained for shared conformance.
     public static func cleanWords(_ q: String) -> [String] {
         var out: [String] = [], cur = ""
         for ch in q.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars {
@@ -111,9 +126,32 @@ public final class NotesService: @unchecked Sendable {
         return out
     }
 
+    /// Native query words retain letters/numbers from every script and attached combining marks.
+    /// FTS still owns case/diacritic matching; punctuation never becomes an FTS operator.
+    public static func unicodeWords(_ query: String) -> [String] {
+        var words: [String] = [], current = ""
+        func flush() {
+            if !current.isEmpty { words.append(current); current = "" }
+        }
+        for scalar in query.unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+                 .decimalNumber, .letterNumber, .otherNumber:
+                current.unicodeScalars.append(scalar)
+            case .nonspacingMark, .spacingMark, .enclosingMark:
+                if !current.isEmpty { current.unicodeScalars.append(scalar) }
+            default:
+                if scalar == "'", !current.isEmpty { current.unicodeScalars.append(scalar) }
+                else { flush() }
+            }
+        }
+        flush()
+        return words
+    }
+
     /// `safeNotesFts`.
-    public static func ftsQuery(_ q: String, phrase: Bool) -> String {
-        let words = cleanWords(q)
+    public static func ftsQuery(_ q: String, phrase: Bool, useUnicodeWords: Bool = false) -> String {
+        let words = useUnicodeWords ? unicodeWords(q) : cleanWords(q)
         if words.isEmpty { return "" }
         if phrase { return "\"\(words.joined(separator: " "))\"" }
         return words.map { w in
@@ -136,24 +174,90 @@ public final class NotesService: @unchecked Sendable {
 
         """
 
-    public func search(_ query: String, limit: Int = 20, mode: NotesWordMode = .all) throws -> [Note] {
-        let includeUntitled = Self.cleanWords(query).contains { $0.lowercased() == "untitled" }
+    private func idiomMatches(_ query: String, mode: NotesWordMode, useUnicodeWords: Bool) throws -> [Note] {
+        let expressions = mode == .any
+            ? (useUnicodeWords ? Self.unicodeWords(query) : Self.cleanWords(query)).map { Self.ftsQuery($0, phrase: false, useUnicodeWords: useUnicodeWords) }
+            : [Self.ftsQuery(query, phrase: mode == .phrase, useUnicodeWords: useUnicodeWords)]
+        let valid = expressions.filter { !$0.isEmpty }
+        guard !valid.isEmpty else { return [] }
+        let notes = try db.query("SELECT * FROM notes WHERE type = 'idiom' AND deleted_at IS NULL ORDER BY id").map(Self.note)
+        let ids = try idiomSearch.matchingIDs(notes: notes, expressions: valid, phrase: mode == .phrase)
+        return notes.filter { ids.contains($0.id) }
+    }
+
+    /// The default preserves the original shared title/body contract. Native browse surfaces
+    /// explicitly opt into separately stored idiom fields and Unicode query words.
+    /// Both options are independent; the legacy index and default grammar stay unchanged.
+    public func search(_ query: String, limit: Int = 20, mode: NotesWordMode = .all, includeIdiomFields: Bool = false, useUnicodeWords: Bool = false) throws -> [Note] {
+        try searchImpl(query, limit: limit, mode: mode, includeIdiomFields: includeIdiomFields,
+                       useUnicodeWords: useUnicodeWords, requireCompleteReads: false)
+    }
+
+    private func searchImpl(_ query: String, limit: Int, mode: NotesWordMode, includeIdiomFields: Bool,
+                            useUnicodeWords: Bool, requireCompleteReads: Bool) throws -> [Note] {
+        guard limit > 0 else { return [] }
+        let words = useUnicodeWords ? Self.unicodeWords(query) : Self.cleanWords(query)
+        let includeUntitled = words.contains { $0.lowercased() == "untitled" }
         var rows: [Note] = []
         var seen = Set<String>()
         if mode == .any {
-            for term in Self.cleanWords(query) {
-                let fts = Self.ftsQuery(term, phrase: false)
+            for term in words {
+                let fts = Self.ftsQuery(term, phrase: false, useUnicodeWords: useUnicodeWords)
                 if fts.isEmpty { continue }
-                guard let r = try? db.query(Self.matchSQL, [.text(fts), .integer(Int64(max(limit * 3, 100)))]) else { continue }
+                let r = try searchRows(fts, limit: max(limit * 3, 100), requireCompleteReads: requireCompleteReads)
                 for n in r.map(Self.note) where seen.insert(n.id).inserted { rows.append(n) }
             }
         } else {
-            let fts = Self.ftsQuery(query, phrase: mode == .phrase)
-            if !fts.isEmpty { rows = ((try? db.query(Self.matchSQL, [.text(fts), .integer(Int64(limit))])) ?? []).map(Self.note) }
+            let fts = Self.ftsQuery(query, phrase: mode == .phrase, useUnicodeWords: useUnicodeWords)
+            if !fts.isEmpty { rows = try searchRows(fts, limit: limit, requireCompleteReads: requireCompleteReads).map(Self.note) }
             seen = Set(rows.map(\.id))
         }
         if includeUntitled { for n in try untitled(limit) where seen.insert(n.id).inserted { rows.append(n) } }
+        let additions = includeIdiomFields ? try idiomMatches(query, mode: mode, useUnicodeWords: useUnicodeWords).filter { seen.insert($0.id).inserted } : []
+        if !additions.isEmpty {
+            rows += additions
+            rows.sort { $0.updatedAt == $1.updatedAt ? $0.id < $1.id : $0.updatedAt > $1.updatedAt }
+        }
         return Array(rows.prefix(limit))
+    }
+
+    private func searchRows(_ expression: String, limit: Int, requireCompleteReads: Bool) throws -> [SQLiteRow] {
+        let parameters: [SQLiteValue] = [.text(expression), .integer(Int64(limit))]
+        if requireCompleteReads { return try db.query(Self.matchSQL, parameters) }
+        return (try? db.query(Self.matchSQL, parameters)) ?? []
+    }
+
+    /// Native quick lookup includes idiom fields/Unicode and refuses misleading partial results.
+    /// The shared legacy search keeps its original best-effort read contract.
+    public func searchNative(_ query: String, limit: Int = 20, mode: NotesWordMode = .all) throws -> [Note] {
+        try searchImpl(query, limit: limit, mode: mode, includeIdiomFields: true,
+                       useUnicodeWords: true, requireCompleteReads: true)
+    }
+
+    /// Match Notes home filters against the full result set without loading note content a second time.
+    public func matchingNoteIDs(_ query: String, mode: NotesWordMode = .all, includeIdiomFields: Bool = false, useUnicodeWords: Bool = false) throws -> Set<String> {
+        let words = useUnicodeWords ? Self.unicodeWords(query) : Self.cleanWords(query)
+        guard !words.isEmpty else { return [] }
+        // Like `search`, issue one query per prefix in Any Word mode.
+        let expressions = mode == .any
+            ? words.map { Self.ftsQuery($0, phrase: false, useUnicodeWords: useUnicodeWords) }
+            : [Self.ftsQuery(query, phrase: mode == .phrase, useUnicodeWords: useUnicodeWords)]
+        let sql = """
+            SELECT n.id FROM notes_fts
+            JOIN notes n ON n.rowid = notes_fts.rowid
+            WHERE notes_fts MATCH ? AND n.deleted_at IS NULL
+            """
+        var ids = Set<String>()
+        for expression in expressions {
+            let rows = try db.query(sql, [.text(expression)])
+            ids.formUnion(rows.compactMap { $0["id"]?.string })
+        }
+        if includeIdiomFields { ids.formUnion(try idiomMatches(query, mode: mode, useUnicodeWords: useUnicodeWords).map(\.id)) }
+        if words.contains(where: { $0.lowercased() == "untitled" }) {
+            let untitled = try db.query("SELECT id FROM notes WHERE (title = '' OR title IS NULL) AND deleted_at IS NULL")
+            ids.formUnion(untitled.compactMap { $0["id"]?.string })
+        }
+        return ids
     }
 
     // MARK: verse / chapter (KJV and LXX cross-linked)
@@ -202,6 +306,79 @@ public final class NotesService: @unchecked Sendable {
         return Self.stableSort(own + others, Self.refLess)
     }
 
+    /// Native inspector lookup for single, range and comma-separated attachments.
+    public func attachedNotes(_ bookId: String, _ chapter: Int, textId: String, verse: Int? = nil) throws -> [Note] {
+        var candidates = try byChapter(bookId, chapter, textId: textId)
+        if PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter), ChapterMap.isKjv(textId) || ChapterMap.isLxx(textId) {
+            // Read both historical spellings. Never rewrite attachment or sync identities.
+            let aliases = try db.query("SELECT * FROM notes WHERE deleted_at IS NULL AND (verse_ref LIKE '%BAR.6%' OR verse_ref LIKE '%LJE.1%')").map(Self.note)
+            var ids = Set(candidates.map(\.id))
+            candidates += aliases.filter { ids.insert($0.id).inserted }
+        }
+        let multi = try db.query("SELECT * FROM notes WHERE deleted_at IS NULL AND instr(verse_ref, ',') > 0 AND verse_ref LIKE ?",
+                                 [.text("%" + bookId + ".%")]).map(Self.note)
+        var seen = Set(candidates.map(\.id))
+        candidates += multi.filter { seen.insert($0.id).inserted }
+        let matches = candidates.filter {
+            Self.attachments($0, bookId: bookId, chapter: chapter, textId: textId).contains {
+                guard let verse else { return true }
+                guard let first = $0.verse else { return false }
+                return (first...($0.endVerse ?? first)).contains(verse)
+            }
+        }
+        return Self.stableSort(matches, verse == nil ? Self.refLess : { $0.createdAt < $1.createdAt })
+    }
+
+    public func coveringVerse(_ bookId: String, _ chapter: Int, _ verse: Int, textId: String) throws -> [Note] {
+        try attachedNotes(bookId, chapter, textId: textId, verse: verse)
+    }
+
+    public func coveringVerses(_ bookId: String, _ chapter: Int, _ verses: Set<Int>, textId: String) throws -> [Note] {
+        let matches = try attachedNotes(bookId, chapter, textId: textId).filter { note in
+            Self.attachments(note, bookId: bookId, chapter: chapter, textId: textId).contains { attachment in
+                guard let first = attachment.verse else { return false }
+                return verses.contains(where: (first...(attachment.endVerse ?? first)).contains)
+            }
+        }
+        return Self.stableSort(matches) { $0.createdAt < $1.createdAt }
+    }
+
+    /// Counts the same attachments the inspector displays, bounded by the installed chapter's verses.
+    public func coveringVerseCounts(_ bookId: String, _ chapter: Int, verses: Set<Int>, textId: String) throws -> [Int: Int] {
+        var counts: [Int: Int] = [:]
+        for note in try attachedNotes(bookId, chapter, textId: textId) {
+            let ranges = Self.attachments(note, bookId: bookId, chapter: chapter, textId: textId).compactMap { attachment in
+                attachment.verse.map { $0...(attachment.endVerse ?? $0) }
+            }
+            for verse in verses where ranges.contains(where: { $0.contains(verse) }) {
+                counts[verse, default: 0] += 1
+            }
+        }
+        return counts
+    }
+
+    static func attachments(_ note: Note, bookId: String, chapter: Int, textId: String)
+        -> [(bookId: String, chapter: Int, verse: Int?, endVerse: Int?)] {
+        if PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter),
+           (ChapterMap.isKjv(textId) || ChapterMap.isLxx(textId)),
+           (ChapterMap.isKjv(note.textId) || ChapterMap.isLxx(note.textId)) {
+            return (note.verseRef ?? "").split(separator: ",").compactMap {
+                Reference.parseNoteAttachment(String($0))
+            }.filter { PassageAliases.isLetterOfJeremiah($0.bookId, chapter: $0.chapter) }
+        }
+        let chapters: [Int]
+        if note.textId == textId {
+            chapters = [chapter]
+        } else if (textId == "kjva" && note.textId == "lxx") || (textId == "lxx" && note.textId == "kjva") {
+            chapters = ChapterMap.equivalentChapters(bookId, chapter, from: textId, to: note.textId)
+        } else {
+            return []
+        }
+        return (note.verseRef ?? "").split(separator: ",").compactMap {
+            Reference.parseNoteAttachment(String($0))
+        }.filter { $0.bookId == bookId && chapters.contains($0.chapter) }
+    }
+
     func verseRefs(_ bookId: String, _ chapter: Int, tid: String, param: String? = nil) throws -> [String] {
         let prefix = "\(bookId).\(chapter)."
         var params: [SQLiteValue] = [.text(prefix + "%"), .text(prefix + "%.%")]
@@ -228,6 +405,16 @@ public final class NotesService: @unchecked Sendable {
     // MARK: daily notes
 
     static let longDate: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "MMMM d, yyyy"; return f }()
+
+    /// `dailyNoteDisplayTitle` (dailyNoteUtils.ts): "Friday, November 13, 2026", with Saturday shown as "Sabbath".
+    public static func dailyDisplayTitle(_ dateKey: String) -> String? {
+        let p = dateKey.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return nil }
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US"); f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "EEEE, MMMM d, yyyy"
+        let text = f.string(from: date)
+        return Calendar(identifier: .gregorian).component(.weekday, from: date) == 7 ? text.replacingOccurrences(of: "Saturday", with: "Sabbath") : text
+    }
 
     /// `dailyTitleDateKey` ("Daily — 2026-01-09" or the older "Daily — January 9, 2026").
     public static func dailyDateKey(_ title: String) -> String? {
@@ -297,6 +484,28 @@ public final class NotesService: @unchecked Sendable {
         return (try one(id!)!, false)
     }
 
+    /// Copy the saved document, including edition and idiom metadata. One INSERT…SELECT
+    /// reads the current source atomically; stale menus cannot resurrect a trashed note.
+    /// The copy owns a fresh identity/timestamps and does not inherit version history.
+    public func duplicate(_ sourceID: String) throws -> Note? {
+        let id = uuid(), timestamp = now()
+        let result = try db.run("""
+            INSERT INTO notes (id, type, title, content, verse_ref, color, icon, status,
+                created_at, updated_at, tags, imported_at, folder_id, text_id,
+                idiom_term, idiom_meaning, idiom_aliases, idiom_auto_variants, idiom_data,
+                pinned, ai_excluded)
+            SELECT ?, type,
+                CASE WHEN COALESCE(title, '') = '' THEN 'Untitled copy' ELSE title || ' copy' END,
+                content, verse_ref, color, icon, status, ?, ?, tags, imported_at, folder_id, text_id,
+                idiom_term, idiom_meaning, idiom_aliases, idiom_auto_variants, idiom_data,
+                pinned, ai_excluded
+            FROM notes WHERE id = ? AND deleted_at IS NULL
+            """, [.text(id), .integer(timestamp), .integer(timestamp), .text(sourceID)])
+        guard result.changes > 0 else { return nil }
+        onChange("note", id, "upsert")
+        return try one(id)
+    }
+
     public struct Update: Sendable {
         public var title: String?, content: String?, color: String?, icon: String??, status: String??, tags: [String]?
         public var idiomTerm: String?, idiomMeaning: String?, idiomAliases: [String]?, idiomAutoVariants: Bool?, idiomData: JSValue??
@@ -307,10 +516,48 @@ public final class NotesService: @unchecked Sendable {
         }
     }
 
-    /// `update` — false when the note does not exist. Empty strings clear icon/status/idiom fields, as in TypeScript.
+    /// Empty strings clear icon/status/idiom fields, as in TypeScript. An editor can supply its
+    /// baseline to avoid overwriting a newer saved draft or changing a note already in Trash.
     @discardableResult
-    public func update(_ id: String, _ u: Update) throws -> Bool {
-        if try db.query("SELECT id FROM notes WHERE id = ?", [.text(id)]).isEmpty { return false }
+    public func update(_ id: String, _ u: Update, ifUnchanged baseline: Note? = nil) throws -> Bool {
+        if let baseline, baseline.id != id || baseline.deletedAt != nil { return false }
+        return try updateDraftFields(id, u, baseline: baseline.map(NoteDraftBaseline.init(note:)))
+    }
+
+    /// Recovery keeps the original compare-and-save baseline across process restarts.
+    /// Never substitute the current row for a draft's original baseline.
+    @discardableResult
+    public func update(_ id: String, _ u: Update, ifUnchangedDraft baseline: NoteDraftBaseline) throws -> Bool {
+        guard baseline.noteID == id else { return false }
+        return try updateDraftFields(id, u, baseline: baseline)
+    }
+
+    private func updateDraftFields(_ id: String, _ u: Update, baseline: NoteDraftBaseline?) throws -> Bool {
+        let updated: Bool
+        if let fields = baseline?.idiomFields {
+            // The savepoint keeps the metadata read and guarded write in one SQLite snapshot.
+            // Decode aliases semantically so valid imported JSON whitespace is not a conflict.
+            updated = try tx {
+                guard let live = try one(id), live.type == "idiom", live.deletedAt == nil,
+                      NoteIdiomFields(note: live) == fields else { return false }
+                return try writeDraftFields(id, u, baseline: baseline)
+            }
+        } else {
+            updated = try writeDraftFields(id, u, baseline: baseline)
+        }
+        if updated { onChange("note", id, "upsert") }
+        return updated
+    }
+
+    private func writeDraftFields(_ id: String, _ u: Update, baseline: NoteDraftBaseline?) throws -> Bool {
+        // The legacy SQLite text bridge uses NUL-terminated strings. Refuse an
+        // unrepresentable draft before writing rather than commit a truncation.
+        if let baseline,
+           ([baseline.title, baseline.content, u.title ?? "", u.content ?? "", u.idiomTerm ?? "", u.idiomMeaning ?? ""] + (u.idiomAliases ?? [])).contains(where: { $0.contains("\0") }) || baseline.idiomFields?.containsNull == true {
+            return false
+        }
+        if baseline?.idiomFields != nil, let title = u.title,
+           title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         var fields = ["updated_at = ?"], values: [SQLiteValue] = [.integer(now())]
         func nonEmpty(_ s: String?) -> SQLiteValue { (s?.isEmpty ?? true) ? .null : .text(s!) }
         if let v = u.title { fields.append("title = ?"); values.append(.text(v)) }
@@ -325,9 +572,42 @@ public final class NotesService: @unchecked Sendable {
         if let v = u.idiomAutoVariants { fields.append("idiom_auto_variants = ?"); values.append(.integer(v ? 1 : 0)) }
         if let v = u.idiomData { fields.append("idiom_data = ?"); values.append(v.map { .text(JSON.stringify($0).string) } ?? .null) }
         values.append(.text(id))
-        try db.run("UPDATE notes SET \(fields.joined(separator: ", ")) WHERE id = ?", values)
-        onChange("note", id, "upsert")
-        return true
+        var condition = "id = ?"
+        if let baseline {
+            condition += " AND deleted_at IS NULL AND updated_at = ? AND COALESCE(title, '') = ? AND COALESCE(content, '') = ?"
+            values += [.integer(baseline.updatedAt), .text(baseline.title), .text(baseline.content)]
+        }
+        let updated = try db.run("UPDATE notes SET \(fields.joined(separator: ", ")) WHERE \(condition)", values)
+        return updated.changes > 0
+    }
+
+    /// Finalize a note only if its last confirmed persisted state still matches. The transaction
+    /// keeps another writer from editing or changing the note's type between the decision and write.
+    @discardableResult
+    public func finalizeUnchanged(_ baseline: Note, format: NoteFinalize.NameFormat = .long) throws -> NoteFinalize.Action {
+        guard baseline.deletedAt == nil else { return .none }
+        let action = NoteFinalize.action(for: baseline, format: format)
+        guard action != .none else { return .none }
+        try db.exec("BEGIN IMMEDIATE")
+        do {
+            guard try one(baseline.id) == baseline else {
+                try db.exec("ROLLBACK")
+                return .none
+            }
+            switch action {
+            case .trash:
+                try db.run("UPDATE notes SET deleted_at = ? WHERE id = ?", [.integer(now()), .text(baseline.id)])
+            case .name(let title):
+                try db.run("UPDATE notes SET title = ?, updated_at = ? WHERE id = ?", [.text(title), .integer(now()), .text(baseline.id)])
+            case .none: break
+            }
+            try db.exec("COMMIT")
+        } catch {
+            try? db.exec("ROLLBACK")
+            throw error
+        }
+        onChange("note", baseline.id, action == .trash ? "delete" : "upsert")
+        return action
     }
 
     public func setAiExcluded(_ noteId: String, _ excluded: Bool) throws {
@@ -380,19 +660,33 @@ public final class NotesService: @unchecked Sendable {
     /// Restores a version's content, first snapshotting the current content as `pre-restore` so it can be undone.
     @discardableResult
     public func restoreVersion(noteId: String, versionId: String) throws -> NoteRestoreResult {
-        guard let ver = try db.query("SELECT * FROM note_versions WHERE id = ?", [.text(versionId)]).first else { return .versionNotFound }
-        guard let cur = try db.query("SELECT title, content FROM notes WHERE id = ?", [.text(noteId)]).first else { return .noteNotFound }
-        let content = ver["content"]?.string ?? ""
-        if cur["content"]?.string != ver["content"]?.string {
+        try db.exec("BEGIN IMMEDIATE")
+        var committed = false
+        defer { if !committed { try? db.exec("ROLLBACK") } }
+
+        guard let ver = try db.query("SELECT note_id, content FROM note_versions WHERE id = ?", [.text(versionId)]).first else {
+            return .versionNotFound
+        }
+        guard let cur = try db.query("SELECT title, content FROM notes WHERE id = ? AND deleted_at IS NULL", [.text(noteId)]).first else {
+            return .noteNotFound
+        }
+        guard ver["note_id"]?.string == noteId else { return .versionNotFound }
+
+        let content = ver["content"]?.string
+        var snapshotID: String?
+        if cur["content"]?.string != content {
             let pre = uuid()
             try db.run("INSERT INTO note_versions (id, note_id, title, content, kind, created_at) VALUES (?, ?, ?, ?, 'pre-restore', ?)",
-                       [.text(pre), .text(noteId), cur["title"]?.string.map { .text($0) } ?? .null, Self.t(cur["content"]?.string), .integer(now())])
-            onChange("note_version", pre, "upsert")
+                       [.text(pre), .text(noteId), Self.t(cur["title"]?.string), Self.t(cur["content"]?.string), .integer(now())])
+            snapshotID = pre
         }
-        try db.run("UPDATE notes SET content = ?, updated_at = ? WHERE id = ?", [Self.t(ver["content"]?.string), .integer(now()), .text(noteId)])
+        try db.run("UPDATE notes SET content = ?, updated_at = ? WHERE id = ?", [Self.t(content), .integer(now()), .text(noteId)])
         try pruneVersions(noteId)
+        try db.exec("COMMIT")
+        committed = true
+        if let snapshotID { onChange("note_version", snapshotID, "upsert") }
         onChange("note", noteId, "upsert")
-        return .restored(content: content)
+        return .restored(content: content ?? "")
     }
 
     /// Keep everything from the last 7 days, then one (newest) per UTC day, always the newest and manual /
@@ -502,10 +796,18 @@ public final class NotesService: @unchecked Sendable {
         return ids
     }
 
-    func tx(_ body: () throws -> Void) throws {
+    func tx<T>(_ body: () throws -> T) throws -> T {
         let name = "ns_\(UInt32.random(in: 0...UInt32.max))"
         try db.exec("SAVEPOINT \(name)")
-        do { try body(); try db.exec("RELEASE \(name)") } catch { try? db.exec("ROLLBACK TO \(name)"); try? db.exec("RELEASE \(name)"); throw error }
+        do {
+            let result = try body()
+            try db.exec("RELEASE \(name)")
+            return result
+        } catch {
+            try? db.exec("ROLLBACK TO \(name)")
+            try? db.exec("RELEASE \(name)")
+            throw error
+        }
     }
 
     /// The system folder a note belongs to when not filed in a user folder (noteMovability.ts `systemFolderOf`).
