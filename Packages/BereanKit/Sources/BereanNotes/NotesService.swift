@@ -181,7 +181,7 @@ public final class NotesService: @unchecked Sendable {
         let valid = expressions.filter { !$0.isEmpty }
         guard !valid.isEmpty else { return [] }
         let notes = try db.query("SELECT * FROM notes WHERE type = 'idiom' AND deleted_at IS NULL ORDER BY id").map(Self.note)
-        let ids = try idiomSearch.matchingIDs(notes: notes, expressions: valid)
+        let ids = try idiomSearch.matchingIDs(notes: notes, expressions: valid, phrase: mode == .phrase)
         return notes.filter { ids.contains($0.id) }
     }
 
