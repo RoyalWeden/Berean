@@ -1,5 +1,11 @@
 # Shared Codex and Claude Code work queue
 
+## December15 — CC54 Notes search failure and retry acceptance (ready, not dispatched)
+
+Read NOTES-SEARCH-FAILURE-2026-12-15.md and current HANDOFF. Source9b543ccc makes native quick Notes lookup strict, query/revision-owned and retryable. Legacy best-effort API unchanged. Full Notes Retry uses request ownership; desktop controls stay top-anchored.569sharedtests/137suites and actual production snapshot harness PASS. All3signed builds/final hashes and actualiOSSQLite2functions/4expandedcases PASS; ready9b543ccc and exact original QA rows unchanged. Revalidate live state. Do not duplicate implementation or dispatch externally.
+
+When native UI returns, test root/nested floating search, Go To, Cmd+L and full Notes under isolated library/index failures. Preserve query, scope, keyboard focus and current-tab intent across Retry; no false no-match/partial hits or accidental fallback action for a vanished selected note. Cover query changes/revisions/empty/folder/type/status modes and largest text/VoiceOver. Keep errors in results, never recenter the toolbar. Actual click/focus/error geometry is unverified while CUA is unavailable. Do not mutate tab SQL for cleanup; retain the specific owned phone host until UI cleanup is possible. Update paired HANDOFF/CURRENT and leave all3ready products/input.
+
 December15 — CC51 phrase boundaries and exact Unicode/alias-array cache ownership delivered a9948be0;567sharedtests/136suites,3actualiOSSQLite tests and all3ready builds PASS. Read IDIOM-PHRASE-SEARCH-2026-12-15.md. Continue actual UI/IME/diacritic/error/filter/latency breadth; preserve separate alias phrase rows and rollback-safe byte snapshots. CC53editor/owned-phone cleanup andCC52motion remain ready, not dispatched.
 
 ## December15 — CC53 idiom editor and recovery breadth (ready, not dispatched)

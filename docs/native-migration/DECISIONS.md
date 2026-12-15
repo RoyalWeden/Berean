@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December15 — Native Notes lookups must distinguish unavailable reads from successful empty results. Use strict `searchNative` for complete ordinary+idiom results, retaining the legacy shared best-effort contract. Root quick results belong to query+Notes revision and render without database fallback; Retry changes only the result request. Keep controls anchored above the results and preserve current-tab intent. No source/schema/sync migration. [Evidence](NOTES-SEARCH-FAILURE-2026-12-15.md).
+
 December15 — keep combined idiom fields for All/Any Words but use individual process-only alias rows for Phrase. Restrict main-document phrase columns and union alias hits; avoid artificial boundary tokens. Cache ownership compares actual UTF-8 and alias-array shape, not Swift canonical String equality or updated_at alone. No main schema/source writes. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).
 
 December15 — idiom metadata must share the parent note draft, original CAS baseline, checkpoint and departure/Quit gates; never restore an independent try? writer. Local metadata checkpoints usev2so older native readers preserve unsupported fields; v1ordinary/old records remain readable. Preserve imported matching term unless title is renamed; compare metadata bytes/type in one savepoint. Rich meaning sheet uses visible Mac glass controls because primaryAction was hidden; capped preview must fix intrinsic height outside the flexible frame. [Evidence](IDIOM-EDITING-2026-12-14.md).

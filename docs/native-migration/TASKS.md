@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December15 — Notes complete-read error/Retry follow-up source9b543ccc:569sharedtests/137suites and actual production snapshot harness PASS. All3signed owner builds/final hashes and actualiOSSQLite2functions/4expandedcases PASS; original QA rows unchanged. Ready9b543ccc. Legacy contract and desktop top anchoring preserved; fresh UI acceptance remains open inCC54. [Evidence](NOTES-SEARCH-FAILURE-2026-12-15.md).
+
 December15 — CC51 phrase boundaries/exact-byte cache ownership delivered a9948be0; before3tests/6failures, after3PASS plus567full/3iOS/all3builds PASS. Word modes/legacy defaults/source preserved. NativeUI/IME/diacritic/error/latency breadth remains; CC53/52 ready. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).
 
 December15 — CC50 implemented/scoped accepted through e800a3fe. Rich meaning, shared parent draft/CAS, metadata recoveryv2/v1compatibility, persistent Retry and complete copy delivered.564tests/all3builds PASS; remaining CC53owned-phone cleanup/Undo/IME/live-editor/accessibility/failure breadth. CC51/52 still ready. [Evidence](IDIOM-EDITING-2026-12-14.md).

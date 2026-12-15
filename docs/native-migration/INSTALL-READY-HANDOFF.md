@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+December15 — ready source9b543ccc. All3owner builds/strict signatures/binary+debug-library hashes/Dev IDs/no-cloud-groups/signing SHA PASS;569sharedtests/137suites, actual production lookup harness andiOS27SQLite2functions/4expandedcases PASS. Original QA rows unchanged. `owner-ready-artifacts.json` and `owner-ready-notes-search-final.json` in ignored `build/apple/qa-evidence/20261212`; [scope/limits](NOTES-SEARCH-FAILURE-2026-12-15.md). NativeUI unavailable; phone retains one explicitly owned emptyNoteshost for later UI cleanup. No physical install. No input/permission changes; last actual CaptureKeyboardOFF after all typing14December. Products remain under owner DerivedData; commands below.
+
 December15 — ready a9948be0, all3ownerbuilds and final signatures/hashes/DevIDs/no-cloud-groups/signingSHA PASS.567sharedtests/136suites plus3actualiOSSQLite regressions PASS. Exact original QA rows unchanged; prior editor UI scope retained, new search UI unverified because CUA unavailable. One owned empty phoneNoteshost remains explicit. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).
 
 December15 — ready e800a3fe all3ownerbuilds/post-check signatures/hashes/DevIDs/no-cloud-groups/signingSHA PASS.564sharedtests, iOSmetadata runtime10leafcases/6functions PASS. Rich Mac/iPhone idiom scope accepted through2a/4eb/e880; final matching-term recovery/copy core/build verified. One empty owned mobileNoteshost retained at10tabs because CUA disappeared, normal owner app untouched. [Evidence](IDIOM-EDITING-2026-12-14.md).

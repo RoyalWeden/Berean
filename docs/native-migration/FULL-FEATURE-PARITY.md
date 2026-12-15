@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December15 — Notes complete-read error/Retry follow-up source9b543ccc:569sharedtests/137suites and actual production snapshot harness PASS. All3signed owner builds/final hashes and actualiOSSQLite2functions/4expandedcases PASS; original QA rows unchanged. Ready9b543ccc. Legacy contract and desktop top anchoring preserved; fresh UI acceptance remains open inCC54. [Evidence](NOTES-SEARCH-FAILURE-2026-12-15.md).
+
 December15 — native idiom phrase boundaries and exact external Unicode/alias snapshot invalidation delivered a9948be0. Legacy default title/body grammar unchanged; All/Any Words semantics retained.567shared/3iOSSQLite/all3builds PASS; live UI/IME/latency not inferred. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).
 
 December15 — native idiom editing now preserves term/meaning/aliases/automatic variants through guarded note saves and local recovery, with rich meaning/creation UI and explicit failure/retry. Scoped Mac+iPhone accepted; latest recovery-term line/copy core/build verified only. Localv2idiom/v1ordinary recovery does not change DB/sync/vault. CC53broad acceptance and one phone owned-host cleanup remain. [Evidence](IDIOM-EDITING-2026-12-14.md).

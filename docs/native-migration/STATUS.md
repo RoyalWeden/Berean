@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December15 — Notes complete-read error/Retry follow-up source9b543ccc:569sharedtests/137suites and actual production snapshot harness PASS. All3signed owner builds/final hashes and actualiOSSQLite2functions/4expandedcases PASS; original QA rows unchanged. Ready9b543ccc. Legacy contract and desktop top anchoring preserved; fresh UI acceptance remains open inCC54. [Evidence](NOTES-SEARCH-FAILURE-2026-12-15.md).
+
 December15 — ready a9948be0 fixes cross-form idiom phrase hits and stale canonical-Unicode snapshots.567sharedtests/136suites,3actualiOSSQLite tests and all3signed builds PASS. No persistent source/schema changes or new UI acceptance claim. Rich editor work retained; one owned phoneNoteshost cleanup still pending CUA. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).
 
 December15 — ready e800a3fe rich idiom editing/creation, unified guarded metadata recovery and complete matching-term copy.564sharedtests/all3signed builds PASS; scoped Mac/iPhone failure/retry and Mac restart/conflict recovery accepted. Phone empty ownedNoteshost cleanup remains pending after CUA loss; originals unchanged. [Evidence](IDIOM-EDITING-2026-12-14.md). MigrationACTIVE.
