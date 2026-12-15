@@ -189,6 +189,12 @@ public final class NotesService: @unchecked Sendable {
     /// explicitly opt into separately stored idiom fields and Unicode query words.
     /// Both options are independent; the legacy index and default grammar stay unchanged.
     public func search(_ query: String, limit: Int = 20, mode: NotesWordMode = .all, includeIdiomFields: Bool = false, useUnicodeWords: Bool = false) throws -> [Note] {
+        try searchImpl(query, limit: limit, mode: mode, includeIdiomFields: includeIdiomFields,
+                       useUnicodeWords: useUnicodeWords, requireCompleteReads: false)
+    }
+
+    private func searchImpl(_ query: String, limit: Int, mode: NotesWordMode, includeIdiomFields: Bool,
+                            useUnicodeWords: Bool, requireCompleteReads: Bool) throws -> [Note] {
         guard limit > 0 else { return [] }
         let words = useUnicodeWords ? Self.unicodeWords(query) : Self.cleanWords(query)
         let includeUntitled = words.contains { $0.lowercased() == "untitled" }
@@ -198,12 +204,12 @@ public final class NotesService: @unchecked Sendable {
             for term in words {
                 let fts = Self.ftsQuery(term, phrase: false, useUnicodeWords: useUnicodeWords)
                 if fts.isEmpty { continue }
-                guard let r = try? db.query(Self.matchSQL, [.text(fts), .integer(Int64(max(limit * 3, 100)))]) else { continue }
+                let r = try searchRows(fts, limit: max(limit * 3, 100), requireCompleteReads: requireCompleteReads)
                 for n in r.map(Self.note) where seen.insert(n.id).inserted { rows.append(n) }
             }
         } else {
             let fts = Self.ftsQuery(query, phrase: mode == .phrase, useUnicodeWords: useUnicodeWords)
-            if !fts.isEmpty { rows = ((try? db.query(Self.matchSQL, [.text(fts), .integer(Int64(limit))])) ?? []).map(Self.note) }
+            if !fts.isEmpty { rows = try searchRows(fts, limit: limit, requireCompleteReads: requireCompleteReads).map(Self.note) }
             seen = Set(rows.map(\.id))
         }
         if includeUntitled { for n in try untitled(limit) where seen.insert(n.id).inserted { rows.append(n) } }
@@ -213,6 +219,19 @@ public final class NotesService: @unchecked Sendable {
             rows.sort { $0.updatedAt == $1.updatedAt ? $0.id < $1.id : $0.updatedAt > $1.updatedAt }
         }
         return Array(rows.prefix(limit))
+    }
+
+    private func searchRows(_ expression: String, limit: Int, requireCompleteReads: Bool) throws -> [SQLiteRow] {
+        let parameters: [SQLiteValue] = [.text(expression), .integer(Int64(limit))]
+        if requireCompleteReads { return try db.query(Self.matchSQL, parameters) }
+        return (try? db.query(Self.matchSQL, parameters)) ?? []
+    }
+
+    /// Native quick lookup includes idiom fields/Unicode and refuses misleading partial results.
+    /// The shared legacy search keeps its original best-effort read contract.
+    public func searchNative(_ query: String, limit: Int = 20, mode: NotesWordMode = .all) throws -> [Note] {
+        try searchImpl(query, limit: limit, mode: mode, includeIdiomFields: true,
+                       useUnicodeWords: true, requireCompleteReads: true)
     }
 
     /// Match Notes home filters against the full result set without loading note content a second time.

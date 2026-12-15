@@ -121,6 +121,7 @@ jobs:
           /tmp/berean-tab-opening
           python3 scripts/native/note-tables/check.py
           python3 scripts/native/note-document/check.py
+          python3 scripts/native/note-search/check.py
 
       - name: BereanKit conformance tests on an iOS Simulator (platform SQLite)
         run: npm run native:test:ios

@@ -12,8 +12,7 @@ struct GoSheet: View {
     let newTab: Bool
     var close: (() -> Void)? = nil
     @State private var text = ""
-    @State private var notes: [Note] = []
-    @State private var notesQuery = ""
+    @State private var noteLookup: NoteLookupResult?
     @State private var videoHits: (query: String, hits: [TranscriptService.SearchHit]) = ("", [])
     @State private var strongsPreview: (id: String, text: String)?
     @State private var passagePreview: (passage: ResolvedPassage, text: String)?
@@ -52,9 +51,9 @@ struct GoSheet: View {
             if text.isEmpty { focused = true }
         }
         .onChange(of: trimmed, initial: true) { _, query in
-            notes = noteMatches(query)
-            notesQuery = query
+            refreshNotes(query)
         }
+        .onChange(of: app.notesRevision) { refreshNotes(trimmed) }
         .task(id: trimmed) {
             let query = trimmed
             guard query.count >= 3, let searcher = app.transcriptSearcher else { videoHits = (query, []); return }
@@ -222,8 +221,12 @@ struct GoSheet: View {
                 }
             }
         }
-        let noteHits = notesQuery == trimmed ? notes : noteMatches(trimmed)
+        let lookup = noteLookup.flatMap { $0.query == trimmed && $0.revision == app.notesRevision ? $0 : nil }
+        let noteHits = lookup?.notes ?? []
         Section("Notes") {
+            if lookup?.unavailable == true {
+                NoteLookupRetryNotice { refreshNotes(trimmed) }
+            }
             ForEach(noteHits) { note in
                 Button { finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) } } label: {
                     Label {
@@ -326,9 +329,15 @@ struct GoSheet: View {
         .buttonStyle(.interactivePlain)
     }
 
+    private func refreshNotes(_ query: String) {
+        guard query == trimmed else { return }
+        noteLookup = NoteLookupResult(query: query, service: app.notes, revision: app.notesRevision)
+    }
+
+    /// Submission may arrive before the field's onChange; never activate stale-query notes.
     private func noteMatches(_ query: String) -> [Note] {
-        guard query.count >= 2 else { return [] }
-        return (try? app.notes?.search(query, limit: 6, includeIdiomFields: true, useUnicodeWords: true)) ?? []
+        if noteLookup?.query != query || noteLookup?.revision != app.notesRevision { refreshNotes(query) }
+        return noteLookup?.notes ?? []
     }
 
     private func go() {
@@ -338,7 +347,7 @@ struct GoSheet: View {
             finish { app.goToScripture(passage, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
         } else if let id = StrongsId.normalize(query) {
             finish { app.openLexicon(id, reuseTab: !newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
-        } else if let note = (notesQuery == query ? notes : noteMatches(query)).first(where: {
+        } else if let note = noteMatches(query).first(where: {
             $0.displayTitle.caseInsensitiveCompare(query) == .orderedSame
         }) {
             finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }

@@ -63,6 +63,7 @@ struct NotesHomeView: View {
     @State private var browseVisitRevision = 0
     @State private var localQueryEdit: SearchWork?
     @State private var searchResult: SearchResult?
+    @State private var searchRetryRevision = 0
     @AppStorage("notesHomeSort") private var sort = "modified"        // modified | created | name
     @AppStorage("nativeNotesHomeLayout") private var layout = "list"       // device-local list | gallery | board
     @State private var boardTarget: String?
@@ -141,6 +142,7 @@ struct NotesHomeView: View {
         let text: String
         let mode: NotesWordMode
         let revision: Int
+        let retryRevision: Int
     }
 
     private struct BrowseLoad: Equatable {
@@ -576,7 +578,7 @@ struct NotesHomeView: View {
     }
 
     private func searchRequest(for options: BrowseOptions) -> SearchRequest {
-        SearchRequest(text: options.query.trimmingCharacters(in: .whitespacesAndNewlines), mode: options.searchMode, revision: app.notesRevision)
+        SearchRequest(text: options.query.trimmingCharacters(in: .whitespacesAndNewlines), mode: options.searchMode, revision: app.notesRevision, retryRevision: searchRetryRevision)
     }
 
     private var searchWork: SearchWork {
@@ -753,7 +755,13 @@ struct NotesHomeView: View {
         if !request.text.isEmpty, searchResult?.request != request {
             ProgressView("Searching notes…").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !request.text.isEmpty, searchResult?.ids == nil {
-            ContentUnavailableView("Couldn’t search notes", systemImage: "magnifyingglass")
+            ContentUnavailableView {
+                Label("Couldn’t search notes", systemImage: "magnifyingglass")
+            } description: {
+                Text("Your search is still here. Try again when the library is available.")
+            } actions: {
+                Button("Retry") { searchRetryRevision &+= 1 }.buttonStyle(.bordered)
+            }
         } else {
             let global = !hasFolderScope || browseOptions.searchEverywhere
             let candidates = global ? notes : here

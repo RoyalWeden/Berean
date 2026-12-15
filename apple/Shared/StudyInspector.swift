@@ -469,7 +469,7 @@ struct CommandPalette: View {
     @State private var resultSelection: (query: String, id: Item.ID)?
     @State private var strongsPreview: (id: String, text: String)?
     @State private var passagePreview: (passage: ResolvedPassage, text: String)?
-    @State private var noteResults: (query: String, hits: [Note], excerpts: [String: String])?
+    @State private var noteResults: (query: String, hits: [Note], excerpts: [String: String], unavailable: Bool, revision: Int)?
     @State private var videoHits: (query: String, hits: [TranscriptService.SearchHit]) = ("", [])
     @State private var actionsShown = false
     @State private var focused = true
@@ -478,6 +478,7 @@ struct CommandPalette: View {
     @State private var browseText = ""
     @State private var browseSelection: Item.ID?
     @State private var browseResponse: BrowseResponse?
+    @State private var browseRetryRevision = 0
     @State private var unavailableNoteID: String?
 
     private enum BrowseKind: String {
@@ -501,6 +502,7 @@ struct CommandPalette: View {
         let keyword: String
         let targets: [String]
         let notesRevision: Int?
+        let retryRevision: Int
         let replaceWords: Bool
         let rules: [WordReplacerRule]
     }
@@ -559,6 +561,7 @@ struct CommandPalette: View {
                              keyword: qualified?.query ?? query,
                              targets: qualified.map { [$0.text] } ?? availableTexts.map(\.id),
                              notesRevision: browseMode.kind == .notes ? app.notesRevision : nil,
+                             retryRevision: browseRetryRevision,
                              replaceWords: browseMode.kind == .scripture && app.wordReplacerEnabled,
                              rules: browseMode.kind == .scripture ? app.wordReplacerRules : [])
     }
@@ -617,7 +620,7 @@ struct CommandPalette: View {
         switch request.kind {
         case .notes:
             if let notes = app.notes,
-               let matches = try? notes.search(request.keyword, limit: Self.browseLimit + 1, includeIdiomFields: true, useUnicodeWords: true) {
+               let matches = try? notes.searchNative(request.keyword, limit: Self.browseLimit + 1) {
                 response.notes = Array(matches.prefix(Self.browseLimit))
                 response.hasMore = matches.count > Self.browseLimit
                 for note in response.notes {
@@ -908,13 +911,16 @@ struct CommandPalette: View {
     }
 
     private func noteHits(for query: String) -> [Note] {
-        guard query.count >= 2 else { return [] }
-        return (try? app.notes?.search(query, limit: 6, includeIdiomFields: true, useUnicodeWords: true)) ?? []
+        guard let noteResults, noteResults.query == query, noteResults.revision == app.notesRevision else { return [] }
+        return noteResults.hits
     }
 
     private func selectedRootItem() -> Item? {
         let query = trimmed
-        let hits = noteResults.flatMap { $0.query == query ? $0.hits : nil } ?? noteHits(for: query)
+        if noteResults?.query != query || noteResults?.revision != app.notesRevision { refreshRootNotes(query) }
+        if noteResults?.unavailable == true, let selection = resultSelection,
+           selection.query == query, selection.id.hasPrefix("note-") { return nil }
+        let hits = noteHits(for: query)
         let current = items(for: query, noteHits: hits)
         return selectedIndex(in: current, query: query).map { current[$0] }
     }
@@ -960,8 +966,8 @@ struct CommandPalette: View {
         let request = browseRequest
         let response = currentBrowseResponse
         let query = request?.query ?? rootQuery
-        // Match submit(): a stale cache must not suppress current-query notes.
-        let hits = mode == nil ? noteResults.flatMap { $0.query == rootQuery ? $0.hits : nil } ?? noteHits(for: rootQuery) : []
+        // Rendering never performs SQLite reads. Submit refreshes a stale query/revision before activation.
+        let hits = mode == nil ? noteHits(for: rootQuery) : []
         let list = mode.map { browseItems($0, response: response) } ?? items(for: rootQuery, noteHits: hits)
         let selection = mode == nil ? selectedIndex(in: list, query: rootQuery) : selectedBrowseIndex(in: list)
         let fullSearch = mode.flatMap { fullSearchItem($0, request: request) }
@@ -1067,26 +1073,30 @@ struct CommandPalette: View {
             let hits = await searcher.search(q)
             if !Task.isCancelled { videoHits = (q, hits) }
         }
-        .onChange(of: rootQuery, initial: true) { refreshRootNotes(rootQuery, hits: hits) }
-        .onChange(of: app.notesRevision) { refreshRootNotes(rootQuery, hits: noteHits(for: rootQuery)) }
+        .onChange(of: rootQuery, initial: true) { _, query in refreshRootNotes(query) }
+        .onChange(of: app.notesRevision) { refreshRootNotes(rootQuery) }
     }
 
-    private func refreshRootNotes(_ query: String, hits: [Note]) {
+    private func refreshRootNotes(_ query: String) {
+        guard query == trimmed else { return }
+        let lookup = NoteLookupResult(query: query, service: app.notes, revision: app.notesRevision)
+        let hits = lookup.notes
         let excerpts = hits.reduce(into: [String: String]()) { excerpts, note in
             excerpts[note.id] = noteSearchPreview(note, query: query)
         }
-        noteResults = (query, hits, excerpts)
+        noteResults = (query, hits, excerpts, lookup.unavailable, lookup.revision)
     }
 
     private struct BrowseStatus {
         let title: String
         var loading = false
+        var canRetry = false
     }
 
     private func browseStatus(_ request: BrowseRequest, response: BrowseResponse?, count: Int) -> BrowseStatus {
         if request.keyword.utf16.count < 2 { return BrowseStatus(title: "Enter at least two characters") }
         guard let response else { return BrowseStatus(title: "Searching \(request.kind.rawValue.lowercased())…", loading: true) }
-        if response.unavailable { return BrowseStatus(title: "Couldn’t search Notes") }
+        if response.unavailable { return BrowseStatus(title: "Couldn’t search Notes", canRetry: true) }
         if unavailableNoteID != nil { return BrowseStatus(title: "That note is no longer available") }
         if count == 0 { return BrowseStatus(title: request.kind == .notes ? "No matching notes" : "No matching verses") }
         let noun = request.kind == .notes ? (count == 1 ? "note" : "notes") : (count == 1 ? "verse" : "verses")
@@ -1095,6 +1105,8 @@ struct CommandPalette: View {
 
     private func resultList(_ list: [Item], selection: Int?, query: String, status: BrowseStatus?) -> some View {
         let mode = browseMode
+        let notesUnavailable = mode == nil && noteResults?.query == query
+            && noteResults?.revision == app.notesRevision && noteResults?.unavailable == true
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 if let status {
@@ -1102,8 +1114,16 @@ struct CommandPalette: View {
                         if status.loading { ProgressView().controlSize(.small).accessibilityHidden(true) }
                         Text(status.title)
                             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        if status.canRetry {
+                            Spacer(minLength: 4)
+                            Button("Retry") { browseRetryRevision &+= 1 }.buttonStyle(.bordered)
+                        }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 5)
+                }
+                if notesUnavailable {
+                    NoteLookupRetryNotice { refreshRootNotes(query) }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
                 }
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
                     if mode == nil && (i == 0 || list[i - 1].group != item.group) {
@@ -1116,7 +1136,7 @@ struct CommandPalette: View {
                         }
                         .id(item.id)
                 }
-                if status == nil, list.isEmpty { Text("No matches").foregroundStyle(.secondary).padding(10) }
+                if status == nil, list.isEmpty, !notesUnavailable { Text("No matches").foregroundStyle(.secondary).padding(10) }
             }
             .padding(8)
             .id("paletteResultsStart")
