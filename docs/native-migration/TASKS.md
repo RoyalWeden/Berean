@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December15 — readyfd194fd0 preserves document-wide reference context across native Notes cards/Print and exact Unicode formatting offsets.581sharedtests/140suites, actual renderer/table checks,18iOSfunctions/19cases across two runs and actual iOSproduction-parser checks/all3signed builds/final hashes PASS. Raw projection/source/card offsets and original QA rows unchanged. c612eb86 is verification-only. UI/IME/Undo/latency breadth remainsCC56; generic split integration separatelyCC57. [Evidence](NOTES-REFERENCE-CONTEXT-2026-12-15.md).
+
 December15 — readye4172932 renders imported single-line reference links/backlinks without source writes and preserves rich link-label emphasis/code.576sharedtests/138suites,7actualiOSruntime cases, actual Mac renderer/table and separate iOSproduction-parser checks, all3signed builds/final hashes PASS. Original QA rows unchanged.0b09c1e3 adds durable iOS verification; actual UI/multiline/split-block breadth remainsCC55. [Evidence](NOTES-REFERENCE-IMPORT-2026-12-15.md).
 
 December15 — Notes complete-read error/Retry follow-up source9b543ccc:569sharedtests/137suites and actual production snapshot harness PASS. All3signed owner builds/final hashes and actualiOSSQLite2functions/4expandedcases PASS; original QA rows unchanged. Ready9b543ccc. Legacy contract and desktop top anchoring preserved; fresh UI acceptance remains open inCC54. [Evidence](NOTES-SEARCH-FAILURE-2026-12-15.md).

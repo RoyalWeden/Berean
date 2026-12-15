@@ -1,5 +1,7 @@
 # Native tab-to-page split audit
 
+December15 source revalidation (fd194fd0): this remains unfinished user-facing work, now queued as CC57. MacRoot.detail still supplies one active tab to MacTabContentHost. iOSRoot.content still switches on global activeTab; its StudyInspector dismissal and browser dock callbacks also qualify that global identity. PaneLayout commandTarget/accepts/select/history already exist. Reuse them; separate content identity, focused commands/toolbar/inspector and guarded note first-responder handoff before mounting background leaves. Do not mistake this audit or Notes context work for enabled split UI. Current CUA unavailability limits acceptance, not authorization to implement safe prerequisites. All-family/persistence/data gates below remain authoritative.
+
 Checkpoint: 2026-11-19. Status: pure pane model implemented/tested; user-facing split UI not implemented.
 User requirement: drag an existing sidebar tab onto a page, see a live split preview, then drop it into a real split. All tab types and combinations must work. This is a generic tab compositor, not another Scripture study-panel preset.
 

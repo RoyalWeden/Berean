@@ -1,5 +1,7 @@
 # Imported Notes reference links — December15
 
+Follow-upfd194fd0 delivers document-wide fragment context and exact Unicode formatting-cache ownership; it supersedes the earlier split-context implementation gap below. [Current evidence and remaining UI breadth](NOTES-REFERENCE-CONTEXT-2026-12-15.md). Do not reimplement the completed context fix.
+
 Source **e4172932** committed. All576sharedtests/138suites and the final actual rich excerpt/Share/Print renderer PASS. All3owner builds/final signatures and actualiOS27runtime tests PASS; primary ready receipt now e4172932. Verification-only0b09c1e3 adds the production parser check to regular iOS tests. Migration ACTIVE.
 
 ## Source-audited gap
