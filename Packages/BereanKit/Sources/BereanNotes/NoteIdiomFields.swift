@@ -50,6 +50,20 @@ extension NoteDraftRecord {
             && (idiomFields == nil || (note.type == "idiom" && idiomFields?.normalizedForStorage == NoteIdiomFields(note: note)))
     }
 
+    /// Copy every recoverable field, including an imported matching term that differs from its title.
+    /// Keep raw meaning/body markup so a failed draft can be reconstructed without losing formatting.
+    public var recoveryCopyText: String {
+        var sections = [title]
+        if let fields = idiomFields {
+            sections.append("Matching term: " + (fields.term ?? ""))
+            sections.append("Meaning\n" + (fields.meaning ?? ""))
+            sections.append("Also matches: " + (fields.aliases ?? []).joined(separator: ", "))
+            sections.append(fields.automaticVariants ? "Plurals and possessives included" : "Exact forms only")
+        }
+        if !content.isEmpty { sections.append(content) }
+        return sections.joined(separator: "\n\n")
+    }
+
     public var isReverted: Bool {
         title.utf8.elementsEqual(baseline.title.utf8) && content.utf8.elementsEqual(baseline.content.utf8)
             && idiomFields == baseline.idiomFields

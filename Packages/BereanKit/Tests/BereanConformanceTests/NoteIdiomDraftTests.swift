@@ -26,6 +26,7 @@ import BereanWorkspace
                                      aliases: ["liberal heart", "willing giver"], automaticVariants: false)
         let record = NoteDraftRecord(baseline: .init(note: note), title: "Giving heart", content: "New body",
                                      idiomFields: fields, updatedAt: 43)
+        #expect(record.recoveryCopyText == "Giving heart\n\nMatching term: giving heart\n\nMeaning\n# Mercy\n\nשָׁלוֹם and *λόγος*\n\nAlso matches: liberal heart, willing giver\n\nExact forms only\n\nNew body")
         #expect(!record.isReverted)
         #expect(!record.matchesSaved(note))
         #expect(try notes.update(note.id, record.update, ifUnchangedDraft: record.baseline))
@@ -125,6 +126,7 @@ import BereanWorkspace
         let old = NoteDraftRecord(baseline: .init(noteID: "ordinary", updatedAt: 1, title: "Old", content: "Body"),
                                   title: "Draft", content: "Body", updatedAt: 2)
         #expect(old.formatVersion == 1)
+        #expect(old.recoveryCopyText == "Draft\n\nBody")
         // Actual old-format JSON omits the new keys entirely.
         var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
         json.removeValue(forKey: "idiomFields")

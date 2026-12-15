@@ -76,6 +76,9 @@ private struct NoteDraftRecoveryDetail: View {
                     .font(.callout).foregroundStyle(.secondary)
                 if let fields = record.idiomFields {
                     VStack(alignment: .leading, spacing: 10) {
+                        if let term = fields.term {
+                            Text("Matching term: " + term).font(.callout).foregroundStyle(.secondary)
+                        }
                         Text("Meaning").font(.headline)
                         if let meaning = fields.meaning, !meaning.isEmpty {
                             RichNotePreview(source: meaning, identity: record.id.uuidString + "-meaning", interactive: false)
@@ -121,13 +124,7 @@ private struct NoteDraftRecoveryDetail: View {
 
     @ViewBuilder private var recoveryActions: some View {
                 Button(copied ? "Copied" : "Copy Draft", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                    var text = record.title
-                    if let fields = record.idiomFields {
-                        text += "\n\nMeaning\n" + (fields.meaning ?? "")
-                        if let aliases = fields.aliases, !aliases.isEmpty { text += "\n\nAlso matches: " + aliases.joined(separator: ", ") }
-                        text += fields.automaticVariants ? "\nPlurals and possessives included" : "\nExact forms only"
-                    }
-                    if !record.content.isEmpty { text += "\n\n" + record.content }
+                    let text = record.recoveryCopyText
                     #if os(macOS)
                     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
                     #else
