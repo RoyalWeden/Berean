@@ -1,5 +1,11 @@
 # Shared Codex and Claude Code work queue
 
+## December15 — CC55 imported reference-link and rich label breadth (ready, not dispatched)
+
+Read NOTES-REFERENCE-IMPORT-2026-12-15.md and current HANDOFF. Root is implementing a source-preserving single-line resolver shared by native editor spans and explicit Strong’s backlinks, plus a disposable rich-preview resolution path. Full/collapsed/shortcut forms, first definitions, normalized labels, UTF16 offsets and exclusions are covered. Actual renderer found/repaired Foundation losing link-label emphasis/code and misreporting code source boundaries; existing target/outer emphasis/byte-identical visible text guarded. Check the latest source/build/runtime results before assuming ready. Coordinate MarkdownLiveSpans/NoteReferenceStyleLinks/NotesViews ownership; do not reimplement these pieces or rewrite source.
+
+After native UI returns: rich edit/list/floating peek/hover/Share/Print, explicit Scripture/Strong’s/external navigation, auto-link settings OFF, Undo/IME/RTL/large text/accessibility. Cover labels/definitions across independently rendered verified Scripture blocks, multiline labels/destinations/titles, nested labels, entities and reference images; current implementation deliberately stays literal when unsupported. Check existing live-editor inline-code-in-link styling separately. Profile long imported notes. Preserve raw Markdown, source offsets, existing identities/schema/sync, unrelated code/wiki/image/comment exclusions and no inferred backlinks for unused definitions. Update paired HANDOFF/CURRENT and ready builds/input; no external dispatch implied.
+
 ## December15 — CC54 Notes search failure and retry acceptance (ready, not dispatched)
 
 Read NOTES-SEARCH-FAILURE-2026-12-15.md and current HANDOFF. Source9b543ccc makes native quick Notes lookup strict, query/revision-owned and retryable. Legacy best-effort API unchanged. Full Notes Retry uses request ownership; desktop controls stay top-anchored.569sharedtests/137suites and actual production snapshot harness PASS. All3signed builds/final hashes and actualiOSSQLite2functions/4expandedcases PASS; ready9b543ccc and exact original QA rows unchanged. Revalidate live state. Do not duplicate implementation or dispatch externally.
