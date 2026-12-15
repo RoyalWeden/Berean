@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December15 — readye4172932 renders imported single-line reference links/backlinks without source writes and preserves rich link-label emphasis/code.576sharedtests/138suites,7actualiOSruntime cases, actual Mac renderer/table and separate iOSproduction-parser checks, all3signed builds/final hashes PASS. Original QA rows unchanged.0b09c1e3 adds durable iOS verification; actual UI/multiline/split-block breadth remainsCC55. [Evidence](NOTES-REFERENCE-IMPORT-2026-12-15.md).
+
 December15 — Notes complete-read error/Retry follow-up source9b543ccc:569sharedtests/137suites and actual production snapshot harness PASS. All3signed owner builds/final hashes and actualiOSSQLite2functions/4expandedcases PASS; original QA rows unchanged. Ready9b543ccc. Legacy contract and desktop top anchoring preserved; fresh UI acceptance remains open inCC54. [Evidence](NOTES-SEARCH-FAILURE-2026-12-15.md).
 
 December15 — native idiom phrase boundaries and exact external Unicode/alias snapshot invalidation delivered a9948be0. Legacy default title/body grammar unchanged; All/Any Words semantics retained.567shared/3iOSSQLite/all3builds PASS; live UI/IME/latency not inferred. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).

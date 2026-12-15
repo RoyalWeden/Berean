@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+December15 latest: [Notes read failures/Retry](NOTES-SEARCH-FAILURE-2026-12-15.md), [imported reference links and rich label rendering](NOTES-REFERENCE-IMPORT-2026-12-15.md). Start at paired HANDOFF/CURRENT for current source/products/limits; detailed reports preserve before/after failures and actual runtime evidence.
+
 December15 — [Idiom phrase/snapshot correction](IDIOM-PHRASE-SEARCH-2026-12-15.md): red/green tests, per-form phrase rows, canonical-Unicode/cache/rollback proof,567shared/3iOS/all3ready and precise UI limitations.
 
 December15 — [Rich idiom editing/recovery](IDIOM-EDITING-2026-12-14.md): e800 source,564tests/all3ready, Mac+iPhone actual failure/retry and Mac restart/conflict recovery, observed visual corrections, precise pending mobile host cleanup and CC53packet.

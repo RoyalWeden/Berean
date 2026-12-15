@@ -1,6 +1,6 @@
 # Imported Notes reference links — December15
 
-Source **e4172932** committed. All576sharedtests/138suites and the final actual rich excerpt/Share/Print renderer PASS. Fresh all3owner builds and actualiOS27runtime tests running; primary ready receipt remains9b543ccc until reconciliation. Migration ACTIVE.
+Source **e4172932** committed. All576sharedtests/138suites and the final actual rich excerpt/Share/Print renderer PASS. All3owner builds/final signatures and actualiOS27runtime tests PASS; primary ready receipt now e4172932. Verification-only0b09c1e3 adds the production parser check to regular iOS tests. Migration ACTIVE.
 
 ## Source-audited gap
 
@@ -14,9 +14,9 @@ Seven tests cover forms/UTF16 offsets, first-definition/dedup, protected content
 
 ## Next acceptance
 
-Run actual spans/backlink tests, full shared suite, production renderer harness, all3signed builds and actualiOSSQLite; record results and promote receipt only after exact original QA row/signature checks. When native UI returns, inspect imported rich editor/list/hover/Share/Print, click Scripture/Strong’s/external links, focus/Undo and source-preserving edit paths on Mac/iPhone; cover multiline definitions/titles/nested labels/entities separately. Update paired HANDOFF/CURRENT and CC55. PDF deferred, no Apple voices, production/sync/identities untouched.
+Actual spans/backlink tests, full shared suite, renderer/table harnesses, all3signed builds, actualiOSruntime and exact original QA row/signature checks are complete. When native UI returns, inspect imported rich editor/list/hover/Share/Print, click Scripture/Strong’s/external links, focus/Undo and source-preserving edit paths on Mac/iPhone; cover multiline definitions/titles/nested labels/entities separately. Update paired HANDOFF/CURRENT and CC55. PDF deferred, no Apple voices, production/sync/identities untouched.
 
-Before-fix four tests reproduced ten issues: missing rendered links/backlinks/hidden definitions. Production spans now receive a conservative single-line reference resolver after ordinary block/inline spans, so code/image/wiki/comment protections and formatted label styles remain owned by the existing parser. After tests compiling; current ready apps remain9b543ccc.
+Before-fix four tests reproduced ten issues: missing rendered links/backlinks/hidden definitions. Production spans now receive a conservative single-line reference resolver after ordinary block/inline spans, so code/image/wiki/comment protections and formatted label styles remain owned by the existing parser. Final seven tests and full576/138 suite PASS; all3ready apps now e4172932.
 
 Initial four-function after-fix run PASS. A later run was invalidated by a test-file edit during compilation (compiler explicitly refused changed input); it is not acceptance evidence. Final unchanged-file suite/renderer rerun follows. No live job was restarted because of a timeout.
 
@@ -27,4 +27,15 @@ The expanded actual-source renderer reproduced Foundation dropping bold/italic/c
 
 The preview copy resolves links before block-by-block parsing and removes supported definition metadata; editor ranges still refer to original source. Native Scripture/reference-block splitting can divide document context, so mixed reference-style links across independently rendered verified blocks remain CC55 breadth, alongside multiline/nested-label/entity/reference-image support. This is a bounded single-line implementation, not full CommonMark conformance. Generic existing inline-code label editor styling also needs its own UI audit; the repaired preview formatting does not claim every live-editor nested syntax.
 
-The final renderer contract also verifies the production `NotePresentationDocument` body retains its original Markdown. Build/signature/runtime/data proof pending; current owner products must not be marked ready from compilation alone. Actual UI click/hover/Undo/accessibility remains explicitly unverified while CUA is unavailable.
+The final renderer contract also verifies the production `NotePresentationDocument` body retains its original Markdown. All3build/signature/runtime/exact original-row proofs PASS and primary receipt promoted to e4172932. Actual UI click/hover/Undo/accessibility remains explicitly unverified while CUA is unavailable.
+
+
+## Final evidence and safe state
+
+- Seven test functions PASS on actualiOS27 (D50, iPhone17Pro), zero failures/skips, xcresult summary confirmed. Native rendering UI remains unverified.
+- `scripts/native/note-inline/check-ios.py --device <isolated booted UUID>` extracts the real production inline parser, links the freshly tested package objects, compiles for their Simulator architecture and runs in that Simulator. It passes inner/outer emphasis, inline code, repeated Unicode links, highlight marks and imported reference/backlink checks. `native:test:ios` runs it after package conformance. The first fixture visibility and coverage-linking setup errors were resolved; they were harness setup failures, not app runtime failures. SDKROOT/profiling stay child-local; the temporary executable/profile are removed. No app install, library open, UI automation or input changes.
+- All3owner builds and post-probe strict signatures/hashes/Dev identities/no-cloud-groups/signing SHA PASS. Owner source e4172932; subsequent verification/docs commits change no app source. Primary `owner-ready-artifacts.json`, source-qualified `owner-ready-e4172932.json` and final `owner-ready-notes-reference-final.json` in both clones’ ignored `build/apple/qa-evidence/20261212`.
+- Exact original note/tab/session/workspace rows unchanged in both QA stores, both quick_checkOK; no failure triggers/owned recovery files. Mac10originaltabs/John3/QAclosed, phone10includes the explicitly retained owned emptyNoteshost, original9unchanged. Owned idioms remain trashed. Main phone app stopped, Home unverified; no physical install. Last actual CaptureKeyboardOFF14December after all typing, no later input/permission changes. Owner Dev70576 revalidated untouched.
+- Logs `notes-reference-{before,initial-after,invalidated-build,full,renderer-foundation-before,renderer,tables,ios,inline-ios}.log`, `notes-reference-ios-summary.json`, exact `notes-reference-data-proof.json`, and `owner-{device,simulator,mac}-e4172932.log`. The earlier source-edit-during-build run is explicitly invalid, not acceptance. The first renderer formatting failure and standalone Foundation fixtures document the defect; final renderer passes. No test failure was hidden by changing an expected golden or saved note.
+
+CC55 is ready, not externally dispatched. Migration ACTIVE; PDF deferred, no Apple voices, no production/sync/schema/identity changes. Retain CC54/53/51/52 and original/native parity work. Update paired HANDOFF/CURRENT continuously before every handover.
