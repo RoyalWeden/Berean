@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December15 — CC51 phrase boundaries/exact-byte cache ownership delivered a9948be0; before3tests/6failures, after3PASS plus567full/3iOS/all3builds PASS. Word modes/legacy defaults/source preserved. NativeUI/IME/diacritic/error/latency breadth remains; CC53/52 ready. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).
+
 December15 — CC50 implemented/scoped accepted through e800a3fe. Rich meaning, shared parent draft/CAS, metadata recoveryv2/v1compatibility, persistent Retry and complete copy delivered.564tests/all3builds PASS; remaining CC53owned-phone cleanup/Undo/IME/live-editor/accessibility/failure breadth. CC51/52 still ready. [Evidence](IDIOM-EDITING-2026-12-14.md).
 
 December14 — CC51 partially delivered8dec1e4c: native Unicode Notes/Go/sidepanel queries and rich snippets.558tests/all3builds PASS; Mac UI accepted; iPhone Unicode/IME and diacritic/alias/filter/latency breadth remain. CC50/52 ready. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).

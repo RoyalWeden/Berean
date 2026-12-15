@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+December15 — CC51 phrase boundaries and exact Unicode/alias-array cache ownership delivered a9948be0;567sharedtests/136suites,3actualiOSSQLite tests and all3ready builds PASS. Read IDIOM-PHRASE-SEARCH-2026-12-15.md. Continue actual UI/IME/diacritic/error/filter/latency breadth; preserve separate alias phrase rows and rollback-safe byte snapshots. CC53editor/owned-phone cleanup andCC52motion remain ready, not dispatched.
+
 ## December15 — CC53 idiom editor and recovery breadth (ready, not dispatched)
 
 Read IDIOM-EDITING-2026-12-14.md and current HANDOFF first. Root implemented2a/4eb/e880/e800: parent-owned metadata draft/CAS/recovery, rich creation/meaning, matching forms/auto, visible Mac glass formatting, fitted card and complete recovery copy.564sharedtests/all3ready PASS; Mac/iPhone scope and failures recorded precisely. Do not reimplement old independent IdiomHeader persistence. No external dispatch or replacement helper implied.

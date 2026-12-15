@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December15 — Notes phrase search now stays within each idiom alternate form. All/Any Words still combines the full entry. External Unicode edits and alias-array changes refresh the native memory index, including rollback.567sharedtests and3iOSSQLite regressions/all3signed builds PASS; no persistent schema/source changes.
+
 December15 — Idiom meanings now render richly and edit with native formatting on Mac/iPhone; matching options are expandable. Metadata saves with the main note, retains failed drafts locally and refuses competing edits. Creation retains input after failure; recovery shows/copies all metadata including independent matching term.564tests/all3signed builds PASS; broader UI/accessibility remains open.
 
 December14 — native Notes search now retains Greek/Hebrew and other letter/number queries across browser, Go and sidepanel; Unicode snippets select the relevant rich excerpt. Legacy shared query defaults/index unchanged. Mac query/options stay top-anchored with no results.558tests/all3builds PASS; iPhone non-ASCII interaction acceptance open.

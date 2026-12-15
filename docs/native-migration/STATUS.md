@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December15 — ready a9948be0 fixes cross-form idiom phrase hits and stale canonical-Unicode snapshots.567sharedtests/136suites,3actualiOSSQLite tests and all3signed builds PASS. No persistent source/schema changes or new UI acceptance claim. Rich editor work retained; one owned phoneNoteshost cleanup still pending CUA. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).
+
 December15 — ready e800a3fe rich idiom editing/creation, unified guarded metadata recovery and complete matching-term copy.564sharedtests/all3signed builds PASS; scoped Mac/iPhone failure/retry and Mac restart/conflict recovery accepted. Phone empty ownedNoteshost cleanup remains pending after CUA loss; originals unchanged. [Evidence](IDIOM-EDITING-2026-12-14.md). MigrationACTIVE.
 
 December14 final verification — both new Unicode Notes regressions PASS on actualiOS27SimulatorSQLite,2passed/0failed/skipped, xcresult confirmed. iPhone keyboard/IME interaction remains open; all3ready products unchanged. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).

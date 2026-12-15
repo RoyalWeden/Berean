@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+December15 — [Idiom phrase/snapshot correction](IDIOM-PHRASE-SEARCH-2026-12-15.md): red/green tests, per-form phrase rows, canonical-Unicode/cache/rollback proof,567shared/3iOS/all3ready and precise UI limitations.
+
 December15 — [Rich idiom editing/recovery](IDIOM-EDITING-2026-12-14.md): e800 source,564tests/all3ready, Mac+iPhone actual failure/retry and Mac restart/conflict recovery, observed visual corrections, precise pending mobile host cleanup and CC53packet.
 
 December14 — [Native Unicode Notes search](NOTES-UNICODE-SEARCH-2026-12-14.md): explicit compatible query API,558tests/all3builds, actual Mac top-anchored results, precise QA viewport delta and iPhone Unicode input limitation.
