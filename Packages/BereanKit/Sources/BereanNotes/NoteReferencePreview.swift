@@ -20,7 +20,19 @@ public enum NoteReferencePreview {
     /// Only corpus-verified, current Scripture candidates may become cards.
     /// Dictionary copies use the same structural detector as the native editors.
     public static func segments(in text: String, verifiedScripture: [NoteScriptureBlock]) -> [Segment] {
+        project(text, verifiedScripture: verifiedScripture, preview: nil)
+    }
+
+    /// Native read-only presentation resolves references using the complete note.
+    /// The original projection above retains its exact source-reconstruction contract.
+    public static func renderedSegments(in text: String, verifiedScripture: [NoteScriptureBlock]) -> [Segment] {
+        project(text, verifiedScripture: verifiedScripture, preview: MarkdownLiveSpans.ReferencePreview(text))
+    }
+
+    private static func project(_ text: String, verifiedScripture: [NoteScriptureBlock],
+                                preview: MarkdownLiveSpans.ReferencePreview?) -> [Segment] {
         let source = text as NSString
+        func display(_ range: NSRange) -> String { preview?.source(in: range) ?? source.substring(with: range) }
         let spans = MarkdownLiveSpans.spans(text)
         let protected = spans.filter {
             switch $0.kind {
@@ -43,27 +55,27 @@ public enum NoteReferencePreview {
                 if hidden.range.location <= start && hidden.range.upperBound > start { start = hidden.range.upperBound }
             }
             guard start <= block.range.upperBound else { return nil }
-            let body = source.substring(with: NSRange(location: start, length: block.range.upperBound - start))
+            let body = display(NSRange(location: start, length: block.range.upperBound - start))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             return Card(kind: .scripture, range: block.range, heading: block.reference, body: body)
         }
         cards += NoteLexiconBlock.detect(in: text, spans: spans).compactMap { block -> Card? in
             guard eligible(block.range) else { return nil }
             return Card(kind: .lexicon(block.number), range: block.range,
-                        heading: source.substring(with: block.heading).trimmingCharacters(in: .whitespaces),
-                        body: source.substring(with: block.definition).trimmingCharacters(in: .whitespaces))
+                        heading: display(block.heading).trimmingCharacters(in: .whitespaces),
+                        body: display(block.definition).trimmingCharacters(in: .whitespaces))
         }
         cards.sort { $0.range.location < $1.range.location }
         var result: [Segment] = [], cursor = 0
         for card in cards where card.range.location >= cursor {
             if Task.isCancelled { return [] }
             if card.range.location > cursor {
-                result.append(.markdown(source.substring(with: NSRange(location: cursor, length: card.range.location - cursor))))
+                result.append(.markdown(display(NSRange(location: cursor, length: card.range.location - cursor))))
             }
             result.append(.reference(card))
             cursor = card.range.upperBound
         }
-        if cursor < source.length { result.append(.markdown(source.substring(from: cursor))) }
+        if cursor < source.length { result.append(.markdown(display(NSRange(location: cursor, length: source.length - cursor)))) }
         return result
     }
 }

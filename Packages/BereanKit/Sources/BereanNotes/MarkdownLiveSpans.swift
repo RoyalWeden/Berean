@@ -92,8 +92,46 @@ public enum MarkdownLiveSpans {
     /// A disposable display copy for block-by-block rich previews, Share and Print.
     /// Saved source and all editor/navigation ranges remain unchanged.
     public static func resolvingReferenceLinksForPreview(_ text: String) -> String {
-        guard text.contains("]:") else { return text }
-        return NoteReferenceStyleLinks.previewSource(in: text, existing: baseSpans(text))
+        ReferencePreview(text).completeSource
+    }
+
+    /// Immutable document context for independently rendered fragments. All ranges
+    /// refer to original UTF-16 source, never an already transformed display copy.
+    public struct ReferencePreview: Sendable {
+        public let originalSource: String
+        private let edits: [(NSRange, String)]
+
+        public init(_ text: String) {
+            originalSource = text
+            edits = text.contains("]:") ? NoteReferenceStyleLinks.previewEdits(in: text,
+                existing: MarkdownLiveSpans.baseSpans(text)).sorted { $0.0.location > $1.0.location } : []
+        }
+
+        public var completeSource: String {
+            source(in: NSRange(location: 0, length: originalSource.utf16.count)) ?? originalSource
+        }
+
+        /// Invalid or split-surrogate ranges fail explicitly. A slice cutting a
+        /// reference keeps its literal source rather than applying half an edit.
+        public func source(in range: NSRange) -> String? {
+            let original = originalSource as NSString
+            guard range.location >= 0, range.length >= 0, range.location <= original.length,
+                  range.length <= original.length - range.location else { return nil }
+            func isScalarBoundary(_ offset: Int) -> Bool {
+                guard offset > 0, offset < original.length else { return true }
+                return !(0xD800...0xDBFF).contains(original.character(at: offset - 1))
+                    || !(0xDC00...0xDFFF).contains(original.character(at: offset))
+            }
+            guard isScalarBoundary(range.location), isScalarBoundary(range.upperBound) else { return nil }
+            let contained = edits.filter { $0.0.location >= range.location && $0.0.upperBound <= range.upperBound }
+            let text = original.substring(with: range)
+            guard !contained.isEmpty else { return text }
+            let display = NSMutableString(string: text)
+            for (edit, replacement) in contained {
+                display.replaceCharacters(in: NSRange(location: edit.location - range.location, length: edit.length), with: replacement)
+            }
+            return display as String
+        }
     }
 
     private static func baseSpans(_ text: String) -> [Span] {
@@ -324,26 +362,30 @@ public enum MarkdownLiveSpans {
     /// Foundation's parser during typing. Values use local UTF-16 offsets.
     private final class CommonEmphasisCache: @unchecked Sendable {
         private let lock = NSLock()
-        private var values: [String: CommonEmphasis] = [:]
+        private var values: [Data: CommonEmphasis] = [:]
         private var order: [String] = []
         private var units = 0
 
         func value(for source: String) -> CommonEmphasis? {
+            // String equality folds canonical Unicode forms, but their UTF-16
+            // offsets can differ. Formatting snapshots belong to exact bytes.
+            let key = Data(source.utf8)
             lock.lock(); defer { lock.unlock() }
-            return values[source]
+            return values[key]
         }
 
         func insert(_ value: CommonEmphasis, for source: String) {
             let size = source.utf16.count
             guard size <= 4_096 else { return }
+            let key = Data(source.utf8)
             lock.lock(); defer { lock.unlock() }
-            guard values[source] == nil else { return }
+            guard values[key] == nil else { return }
             while order.count >= 512 || units + size > 65_536 {
                 let oldest = order.removeFirst()
                 units -= oldest.utf16.count
-                values.removeValue(forKey: oldest)
+                values.removeValue(forKey: Data(oldest.utf8))
             }
-            values[source] = value
+            values[key] = value
             order.append(source)
             units += size
         }

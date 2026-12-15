@@ -19,14 +19,8 @@ enum NoteReferenceStyleLinks {
         resolve(text, existing: existing).spans
     }
 
-    static func previewSource(in text: String, existing: [MarkdownLiveSpans.Span]) -> String {
-        let resolution = resolve(text, existing: existing)
-        guard !resolution.replacements.isEmpty else { return text }
-        let preview = NSMutableString(string: text)
-        for (range, replacement) in resolution.replacements.sorted(by: { $0.0.location > $1.0.location }) {
-            preview.replaceCharacters(in: range, with: replacement)
-        }
-        return preview as String
+    static func previewEdits(in text: String, existing: [MarkdownLiveSpans.Span]) -> [(NSRange, String)] {
+        resolve(text, existing: existing).replacements
     }
 
     private static func resolve(_ text: String, existing: [MarkdownLiveSpans.Span]) -> Resolution {

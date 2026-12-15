@@ -2206,7 +2206,7 @@ struct RichNotePreview: View {
             replacer: input.replacer, rules: input.rules, threshold: input.threshold)
         guard !Task.isCancelled else { return nil }
         let projection = Task.detached(priority: .userInitiated) {
-            BereanNotes.NoteReferencePreview.segments(in: input.source, verifiedScripture: verified)
+            BereanNotes.NoteReferencePreview.renderedSegments(in: input.source, verifiedScripture: verified)
         }
         let segments = await withTaskCancellationHandler { await projection.value } onCancel: { projection.cancel() }
         guard !Task.isCancelled else { return nil }
@@ -3029,17 +3029,19 @@ private enum NotePrintMarkup {
             .filter { range in !literal.contains { NSIntersectionRange(range, $0).length > 0 } }
             .sorted { $0.location < $1.location }
         guard !ranges.isEmpty else { return NotePreviewBlock.parse(body).map(block).joined(separator: "\n") }
+        let references = MarkdownLiveSpans.ReferencePreview(body)
+        func display(_ range: NSRange) -> String { references.source(in: range) ?? source.substring(with: range) }
 
         var parts: [String] = []
         var cursor = 0
         for range in ranges where range.location >= cursor {
             if range.location > cursor {
-                let preceding = source.substring(with: NSRange(location: cursor, length: range.location - cursor))
+                let preceding = display(NSRange(location: cursor, length: range.location - cursor))
                 // The paragraph break separates the two rendered blocks. Keep any additional blank lines.
                 let markdown = preceding.last?.isNewline == true ? String(preceding.dropLast()) : preceding
                 parts += NotePreviewBlock.parse(markdown).map(block)
             }
-            let lines = source.substring(with: range).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            let lines = display(range).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             let rendered = lines.enumerated().map { index, line in
                 let html = inline(String(line))
                 return index == 0 && lines.count > 1 ? "<strong>\(html)</strong>" : html
@@ -3049,7 +3051,7 @@ private enum NotePrintMarkup {
                                 for: NSRange(location: NSMaxRange(range) - 1, length: 1))
         }
         if cursor < source.length {
-            parts += NotePreviewBlock.parse(source.substring(from: cursor)).map(block)
+            parts += NotePreviewBlock.parse(display(NSRange(location: cursor, length: source.length - cursor))).map(block)
         }
         return parts.joined(separator: "\n")
     }

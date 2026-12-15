@@ -68,3 +68,12 @@ print("Imported reference links: actual rich excerpt, Share, table excerpt and P
 let nestedLinkHTML = NotePrintMarkup.document(title: "Nested", body: "**Around [*kind* word](https://example.test) too** and [code `value`](https://example.test).", scriptureBlocks: [])
 precondition(nestedLinkHTML.contains("<strong>") && nestedLinkHTML.contains("<em>") && nestedLinkHTML.contains("<code>value</code>"), nestedLinkHTML)
 print("Actual rich link labels retain inner bold/italic/code and outer emphasis PASS")
+
+let mixedSource = "😀 Before [**kind** word][grace].\r\n\r\n" + scripture + "\r\n\r\nAfter [*care*][grace].\r\n\r\n[grace]: berean://lexicon/G26\r\n"
+let mixedBlocks = NoteScriptureBlock.candidates(in: mixedSource)
+precondition(mixedBlocks.count == 1)
+let mixedHTML = NotePrintMarkup.document(title: "Mixed", body: mixedSource, scriptureBlocks: mixedBlocks)
+precondition(mixedHTML.contains("<strong>kind</strong>") && mixedHTML.contains("<em>care</em>") && !mixedHTML.contains("[grace]"), mixedHTML)
+precondition(mixedHTML.components(separatedBy: "<p class=\"reference-block\">").count == 2)
+precondition(mixedBlocks.allSatisfy { $0.isCurrent(in: mixedSource) })
+print("Actual Print keeps document-wide link context around unchanged Scripture block ranges PASS")
