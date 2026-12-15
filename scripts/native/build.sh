@@ -20,6 +20,7 @@ run_ios_test() {
   udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
   (cd "$ROOT/Packages/BereanKit" && xcodebuild test -quiet -scheme BereanKit-Package -configuration Release ENABLE_TESTABILITY=YES \
     -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$ROOT/build/apple/DerivedData-ios-tests")
+  python3 "$ROOT/scripts/native/note-inline/check-ios.py" --device "$udid"
 }
 # App Intents training can refresh metadata while incremental Xcode skips
 # CodeSign. Recreate only an invalid generated product, then build normally.
