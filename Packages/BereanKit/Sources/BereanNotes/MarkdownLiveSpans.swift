@@ -85,6 +85,18 @@ public enum MarkdownLiveSpans {
     /// All spans of a document. Table recognition uses adjacent source lines;
     /// pipe-containing prose is not promoted to a table without a separator.
     public static func spans(_ text: String) -> [Span] {
+        let existing = baseSpans(text)
+        return existing + NoteReferenceStyleLinks.spans(in: text, existing: existing)
+    }
+
+    /// A disposable display copy for block-by-block rich previews, Share and Print.
+    /// Saved source and all editor/navigation ranges remain unchanged.
+    public static func resolvingReferenceLinksForPreview(_ text: String) -> String {
+        guard text.contains("]:") else { return text }
+        return NoteReferenceStyleLinks.previewSource(in: text, existing: baseSpans(text))
+    }
+
+    private static func baseSpans(_ text: String) -> [Span] {
         let source = text as NSString
         var lines: [(range: NSRange, spans: [Span])] = []
         var fence: NoteCodeFence?, start = 0

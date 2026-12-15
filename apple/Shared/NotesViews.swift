@@ -2638,7 +2638,7 @@ private enum NotePreviewBlock {
     }
 
     static func parse(_ source: String, limit: Int? = nil) -> [Self] {
-        let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
+        let normalized = MarkdownLiveSpans.resolvingReferenceLinksForPreview(source).replacingOccurrences(of: "\r\n", with: "\n")
         let lines = normalized.components(separatedBy: "\n")
         var recoveredRules = Set<Int>(), tableHeaders = Set<Int>(), tableRows = Set<Int>()
         if normalized.contains("|") {
@@ -2885,8 +2885,36 @@ private func styledNotePreviewInline(_ source: String, interactive: Bool = true)
 /// emphasis can still span the boundaries of a note-specific mark.
 private func notePreviewInline(_ source: String) -> [NotePreviewRun] {
     func parse(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
+        guard var parsed = try? AttributedString(markdown: text, options: .init(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace, appliesSourcePositionAttributes: true)) else {
+            return AttributedString(text)
+        }
+        // Foundation merges a link label into one run, dropping its internal emphasis.
+        // Reparse just that label, retaining outer intent and the original destination.
+        // Replace only byte-identical visible characters in this disposable preview.
+        let labelRanges = parsed.runs.contains(where: { $0.link != nil }) ? MarkdownLiveSpans.spans(text).compactMap { span -> NSRange? in
+            if case .link = span.kind { return span.range }; return nil
+        } : []
+        let links = parsed.runs.compactMap { run -> (offset: Int, length: Int, label: AttributedString)? in
+            guard let destination = run.link, let position = run.markdownSourcePosition,
+                  let sourceRange = Range(position, in: text),
+                  let labelRange = labelRanges.first(where: { NSIntersectionRange($0, NSRange(sourceRange, in: text)) == NSRange(sourceRange, in: text) }),
+                  var label = try? AttributedString(markdown: (text as NSString).substring(with: labelRange),
+                      options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)),
+                  String(label.characters).utf8.elementsEqual(String(parsed[run.range].characters).utf8) else { return nil }
+            let inherited = run.inlinePresentationIntent ?? []
+            let styles = label.runs.map { ($0.range, $0.inlinePresentationIntent ?? []) }
+            for (range, intent) in styles { label[range].inlinePresentationIntent = intent.union(inherited) }
+            label.link = destination
+            return (parsed.characters.distance(from: parsed.startIndex, to: run.range.lowerBound),
+                    parsed.characters.distance(from: run.range.lowerBound, to: run.range.upperBound), label)
+        }
+        for link in links.reversed() {
+            let start = parsed.characters.index(parsed.startIndex, offsetBy: link.offset)
+            let end = parsed.characters.index(start, offsetBy: link.length)
+            parsed.replaceSubrange(start..<end, with: link.label)
+        }
+        return parsed
     }
 
     guard source.contains("==") || source.contains("<mark class=\"hl-") ||

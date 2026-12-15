@@ -7,10 +7,12 @@ def between(start, end):
     return source[source.index(start):source.index(end, source.index(start))]
 helpers = '\n'.join([
     between('func noteReadableShareText(', '\nfunc verseLabel('),
-    between('private struct NotePreviewListItem', 'private func notePreviewHeading'),
-    between('func noteExcerptText(', 'private func styledNotePreviewInline'),
+    between('private struct NotePreviewListItem', 'private func notePreviewInline'),
     between('private func notePreviewInline(', '/// Notes attached to a verse'),
 ])
+reader = (root / 'apple/Shared/ScriptureView.swift').read_text()
+color = reader.index('    static func highlight(')
+helpers += '\n' + reader[reader.rfind('extension Color {', 0, color):reader.index('\nprivate func displayedHighlightRanges', color)]
 home = (root / 'apple/Shared/NotesHome.swift').read_text()
 helpers += '\n' + home[home.index('func noteSearchPreview('):home.index('/// Notes home')]
 package = str(root / 'Packages/BereanKit')

@@ -50,3 +50,21 @@ precondition(hebrewExcerpt.contains("שָׁלוֹם") && hebrewExcerpt.hasPrefix
 precondition(greekExcerpt.contains("λόγος") && greekExcerpt.hasPrefix("…"))
 precondition(!hebrewExcerpt.contains("**") && !greekExcerpt.contains("*"))
 print("Actual-source Notes share/print, query-relevant rich idiom excerpts, independent fences, reference offsets and HTML safety PASS")
+
+let referenceSource = "A [**kind** word][grace].\n\n[grace]: berean://lexicon/G26"
+var imported = ordinary
+imported.content = referenceSource
+precondition(noteReadableShareText(note: imported) == "Mercy\n\nA kind word.")
+let importedHTML = NotePrintMarkup.document(title: "Imported", body: referenceSource, scriptureBlocks: [])
+precondition(importedHTML.contains("<strong>kind</strong>") && !importedHTML.contains("[grace]"), importedHTML)
+let richImported = notePreviewExcerpt(referenceSource, singleLine: true)
+precondition(String(richImported.characters) == "A kind word.")
+let referenceTable = "| Term | Meaning |\n|---|---|\n| [Mercy][grace] | **Kindness** |\n\n[grace]: berean://lexicon/G26"
+let tableExcerpt = noteExcerptText(referenceTable)
+precondition(tableExcerpt.contains("Mercy · Kindness") && !tableExcerpt.contains("[grace]"))
+precondition(NotePresentationDocument(note: imported).body == referenceSource)
+print("Imported reference links: actual rich excerpt, Share, table excerpt and Print formatting PASS")
+
+let nestedLinkHTML = NotePrintMarkup.document(title: "Nested", body: "**Around [*kind* word](https://example.test) too** and [code `value`](https://example.test).", scriptureBlocks: [])
+precondition(nestedLinkHTML.contains("<strong>") && nestedLinkHTML.contains("<em>") && nestedLinkHTML.contains("<code>value</code>"), nestedLinkHTML)
+print("Actual rich link labels retain inner bold/italic/code and outer emphasis PASS")

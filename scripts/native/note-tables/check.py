@@ -23,5 +23,6 @@ func nativeTablePreviewRows(_ source: String) -> [[[String]]] {
     subprocess.run(['xcrun', 'swiftc',
         str(root / 'Packages/BereanKit/Sources/BereanNotes/NoteCodeFence.swift'),
         str(root / 'Packages/BereanKit/Sources/BereanNotes/MarkdownLiveSpans.swift'),
+        str(root / 'Packages/BereanKit/Sources/BereanNotes/NoteReferenceStyleLinks.swift'),
         str(helpers), str(preview), str(root / 'scripts/native/note-tables/main.swift'), '-o', str(output)], check=True)
     subprocess.run([str(output)], check=True)
