@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+December15 — [Rich idiom editing/recovery](IDIOM-EDITING-2026-12-14.md): e800 source,564tests/all3ready, Mac+iPhone actual failure/retry and Mac restart/conflict recovery, observed visual corrections, precise pending mobile host cleanup and CC53packet.
+
 December14 — [Native Unicode Notes search](NOTES-UNICODE-SEARCH-2026-12-14.md): explicit compatible query API,558tests/all3builds, actual Mac top-anchored results, precise QA viewport delta and iPhone Unicode input limitation.
 
 December14 — Ready6f80474e narrows animated Mac selection redraws to visible rounded borders;84pixel regressions and scoped adjacent/disjoint/scroll/Clear/Strong’s reflow acceptance PASS. All3builds/signatures reverified, device refreshed from same source, original QA rows unchanged and input restored. Previousd38hosted native+legacySUCCESS; successor pending. [Evidence](READER-OUTLINE-MOTION-2026-12-13.md). Broader motion/cursor/accessibility/parity remains open.

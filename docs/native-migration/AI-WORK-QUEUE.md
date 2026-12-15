@@ -1,5 +1,15 @@
 # Shared Codex and Claude Code work queue
 
+## December15 — CC53 idiom editor and recovery breadth (ready, not dispatched)
+
+Read IDIOM-EDITING-2026-12-14.md and current HANDOFF first. Root implemented2a/4eb/e880/e800: parent-owned metadata draft/CAS/recovery, rich creation/meaning, matching forms/auto, visible Mac glass formatting, fitted card and complete recovery copy.564sharedtests/all3ready PASS; Mac/iPhone scope and failures recorded precisely. Do not reimplement old independent IdiomHeader persistence. No external dispatch or replacement helper implied.
+
+First restore dedicatedD50QA UI when tool returns: app stopped after owned idiom Trash; owned empty Notes tab6a960350-c7aa-4509-bc03-900c8ef463d2 remains active at10tabs(original9unchanged). Close only that host, verify9/Alias, Home and CaptureKeyboardOFF; compare original full rows. Both owned idioms are trashed, no triggers or owned recovery files remain. Owner normalDev70576 was untouched; revalidate all PIDs/paths. No physical install.
+
+Then termrename/lowercase mapping, aliasadd/remove/duplicate/longwrap, empty meaning, body+meaning alternating focus/Undo, imported title-vs-term, delayed sheet A→B→A, simultaneous live editors, denied checkpoint/diskfull/active+detached Quit, longtable/RTL/IME/VoiceOver/largesttype. Coordinate NotesViews/IdiomViews/NoteDraftRecovery/Core ownership before edits. Preserve exact raw markup/metadata/source and type/visit guards; no automatic rebase/replay/discard, version downgrades, failed-success revisions or main schema/sync/signing changes. Update paired HANDOFF/CURRENT continuously and leave all3verified owner builds/input at handover.
+
+CC51search/alias/diacritic/latency andCC52motion/Compare/Presenter/cursor remain independent ready tasks. NativeUI unavailability is a testing limitation, not a reason to mark the broad migration complete or all remaining work owner-gated.
+
 December14 — CC51 partially delivered8dec1e4c: Unicode native query grammar/snippets,558tests/all3builds and Mac UI accepted. Remaining real iPhone Unicode/IME, diacritic equivalence expectations, alias-boundary/filter/error/latency matrix. CC50/52 ready, not dispatched. Do not reimplement the delivered opt-in or change legacy defaults. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
 
 ## December14 — CC52 reader motion and cursor acceptance breadth (ready, not dispatched)
@@ -15,6 +25,8 @@ Read IDIOM-SEARCH-2026-12-13.md and final source1043a842. Native meaning/term/al
 Next: native-only Unicode query grammar (existing cleanWords is intentionally legacy ASCII), diacritics/Greek/Hebrew, phrases within aliases vs across alternate forms, number-token equivalence, ordering/limits, folder/status/type combinations and error visibility. Preserve default golden contracts. Profile actual large libraries in a disposable QA store:1000-idiom synthetic service wall time was variable20–82ms warm under different machine load; final44ms median is not UI FPS proof. Any optimization must correctly invalidate for external edits, same-connection transactions/rollback, deletion/restore/type changes and source updates; do not cache only updated_at or onChange. No main schema/source/sync/index changes without compatibility proof. Test actual Mac/iPhone UI, retain metadata/source/identities, update paired HANDOFF/CURRENT and ready artifacts/input.
 
 ## December13 — CC50 rich idiom metadata editor and save failures (ready, not dispatched)
+
+**Historical packet, superseded December 15:** implemented and scoped accepted in 2a/4eb/e880/e800. Continue CC53 above; the independent writer described below has been removed.
 
 Codex is implementing native meaning/term/alias search in NotesService and read-only search previews; coordinate those files before edits. Claude can take `apple/Shared/IdiomViews.swift` and necessary editor lifecycle helpers after checking the current source. Current IdiomHeader shows meaning in a plain multiline TextField, uses a compact purple metadata form and saves via `try? notes.update` on submit/disappear. A failed write is swallowed and the fields are not part of body draft recovery. The source comment promises every change saves, but typing is actually saved only on explicit submit/disappear or another field action. Do not assume the recent rich browse/Print work fixes this editor.
 

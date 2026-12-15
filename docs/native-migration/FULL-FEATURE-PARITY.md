@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December15 — native idiom editing now preserves term/meaning/aliases/automatic variants through guarded note saves and local recovery, with rich meaning/creation UI and explicit failure/retry. Scoped Mac+iPhone accepted; latest recovery-term line/copy core/build verified only. Localv2idiom/v1ordinary recovery does not change DB/sync/vault. CC53broad acceptance and one phone owned-host cleanup remain. [Evidence](IDIOM-EDITING-2026-12-14.md).
+
 December14 — native Notes Unicode query entry grammar delivered8dec1e4c, independent of legacy ASCII defaults. Mac Greek/Hebrew results/quick search accepted; iPhone compiles/launches but non-ASCII input test tool limited. Transliteration/Greek accent equivalence/pointed-vs-unpointed Hebrew and broad query/filter/alias semantics are not claimed. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
 
 December14 — Ready6f80474e narrows animated Mac selection redraws to visible rounded borders;84pixel regressions and scoped adjacent/disjoint/scroll/Clear/Strong’s reflow acceptance PASS. All3builds/signatures reverified, device refreshed from same source, original QA rows unchanged and input restored. Previousd38hosted native+legacySUCCESS; successor pending. [Evidence](READER-OUTLINE-MOTION-2026-12-13.md). Broader motion/cursor/accessibility/parity remains open.

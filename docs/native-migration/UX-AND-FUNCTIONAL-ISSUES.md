@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December15 — independent IdiomHeader silent writes/stale baselines replaced by parent-owned metadata drafts/CAS/recovery. Real Mac failures caught/fixed: missing sheet formatting controls and short meaning card occupying160pt. Mac/iPhone scoped editing/failure/retry accepted; final matching-term recovery line visual check/CC53breadth open. Phone ownedNotes6a960350cleanup pending due unavailable CUA; no original data changes. [Evidence](IDIOM-EDITING-2026-12-14.md).
+
 December14 — native Notes Greek/Hebrew query loss fixed8dec1e4c via explicit Unicode opt-in; legacy defaults/schema retained. Actual Mac query/controls stay top for matches/no matches;558tests and all3signed builds PASS. iPhone Unicode input interaction unverified: automation drops characters, AX value not saved. Preserve this gap, not a runtime pass. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
 
 December14 — Ready6f80474e narrows animated Mac selection redraws to visible rounded borders;84pixel regressions and scoped adjacent/disjoint/scroll/Clear/Strong’s reflow acceptance PASS. All3builds/signatures reverified, device refreshed from same source, original QA rows unchanged and input restored. Previousd38hosted native+legacySUCCESS; successor pending. [Evidence](READER-OUTLINE-MOTION-2026-12-13.md). Broader motion/cursor/accessibility/parity remains open.

@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December15 — Idiom meanings now render richly and edit with native formatting on Mac/iPhone; matching options are expandable. Metadata saves with the main note, retains failed drafts locally and refuses competing edits. Creation retains input after failure; recovery shows/copies all metadata including independent matching term.564tests/all3signed builds PASS; broader UI/accessibility remains open.
+
 December14 — native Notes search now retains Greek/Hebrew and other letter/number queries across browser, Go and sidepanel; Unicode snippets select the relevant rich excerpt. Legacy shared query defaults/index unchanged. Mac query/options stay top-anchored with no results.558tests/all3builds PASS; iPhone non-ASCII interaction acceptance open.
 
 December14 — Ready6f80474e narrows animated Mac selection redraws to visible rounded borders;84pixel regressions and scoped adjacent/disjoint/scroll/Clear/Strong’s reflow acceptance PASS. All3builds/signatures reverified, device refreshed from same source, original QA rows unchanged and input restored. Previousd38hosted native+legacySUCCESS; successor pending. [Evidence](READER-OUTLINE-MOTION-2026-12-13.md). Broader motion/cursor/accessibility/parity remains open.

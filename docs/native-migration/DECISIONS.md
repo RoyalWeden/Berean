@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December15 — idiom metadata must share the parent note draft, original CAS baseline, checkpoint and departure/Quit gates; never restore an independent try? writer. Local metadata checkpoints usev2so older native readers preserve unsupported fields; v1ordinary/old records remain readable. Preserve imported matching term unless title is renamed; compare metadata bytes/type in one savepoint. Rich meaning sheet uses visible Mac glass controls because primaryAction was hidden; capped preview must fix intrinsic height outside the flexible frame. [Evidence](IDIOM-EDITING-2026-12-14.md).
+
 December14 — native Notes Unicode is an explicit independent useUnicodeWords opt-in, not a migration or a change hidden in includeIdiomFields. Preserve cleanWords/default goldens, safe quoted FTS expressions, raw sources and index. Existing SQLite tokenizer owns accent/token matching. Record UI-tool-only failures separately from app acceptance. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
 
 December14 — Animated dash phase invalidates only cached visible rounded border strips, with outward integral antialias clips. Keep static fill/text and ordinary layout/selection redraw paths unchanged; refresh geometry from actual draw. Use pixel-equal partial/full raster comparisons and controlled requested-area evidence, never treat area/sampling frequency as FPS. DEBUG QA diagnostics stay Dev+isolated-library gated and are removed from final launches. [Evidence](READER-OUTLINE-MOTION-2026-12-13.md).

@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+December15 — ready e800a3fe all3ownerbuilds/post-check signatures/hashes/DevIDs/no-cloud-groups/signingSHA PASS.564sharedtests, iOSmetadata runtime10leafcases/6functions PASS. Rich Mac/iPhone idiom scope accepted through2a/4eb/e880; final matching-term recovery/copy core/build verified. One empty owned mobileNoteshost retained at10tabs because CUA disappeared, normal owner app untouched. [Evidence](IDIOM-EDITING-2026-12-14.md).
+
 December14 final verification — both new Unicode Notes regressions PASS on actualiOS27SimulatorSQLite,2passed/0failed/skipped, xcresult confirmed. iPhone keyboard/IME interaction remains open; all3ready products unchanged. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
 
 December14 — ready8dec1e4c: native Unicode Notes queries/snippets;558sharedtests/134suites and production rich rendererPASS. All3ownerbuilds/post-UI signatures/hashes/DevIDs/no-cloud-groups/signingSHA PASS. Mac Greek/Hebrew Notes+CmdK accepted; iPhone non-ASCII input UI remains tool-blocked, owned lifecycle passed. QAcleanup/input verified. [Evidence](NOTES-UNICODE-SEARCH-2026-12-14.md).
