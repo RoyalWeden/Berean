@@ -62,3 +62,24 @@ struct NavigationGestureLease<Visit: Equatable> {
         return true
     }
 }
+
+/// SwiftUI dismisses sheets asynchronously. Consume once, even if the user
+/// changed documents and returned to the same tab before dismissal finished.
+/// Take the closure before invoking it so a new presentation can queue work.
+struct DeferredTabDestination {
+    private var pending: (visit: NavigationGestureVisit, action: () -> Void)?
+
+    @discardableResult
+    mutating func enqueue(from tabID: String, visit: NavigationGestureVisit,
+                          action: @escaping () -> Void) -> Bool {
+        guard visit.tabID == tabID, pending == nil else { return false }
+        pending = (visit, action)
+        return true
+    }
+
+    mutating func take(at visit: NavigationGestureVisit) -> (() -> Void)? {
+        defer { pending = nil }
+        guard let pending, pending.visit == visit else { return nil }
+        return pending.action
+    }
+}

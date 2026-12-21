@@ -166,7 +166,6 @@ struct IOSRootView: View {
         let tabID: String
         let workspaceID: String
     }
-    @State private var pendingStudyDestination: (visit: NavigationGestureVisit, action: () -> Void)?
     @State private var showTabs = false
     @State private var tabSheetDetent = PresentationDetent.large
     private struct GoRequest: Identifiable {
@@ -570,64 +569,12 @@ struct IOSRootView: View {
 
     @ViewBuilder var content: some View {
         if let tab = app.activeTab {
-            switch tab.tabType {
-            case .bible:
-                let st = BibleState(tab.state)
-                ScriptureView(tabId: tab.id, findRequest: findRequest, editionFlipRequest: editionFlipRequest,
-                              dockClearance: readerDockClearance,
-                              onFindVisibilityChanged: { visible in
-                                  if visible, app.activeTab?.id == tab.id {
-                                      chapterFindTabID = tab.id
-                                  } else if chapterFindTabID == tab.id {
-                                      chapterFindTabID = nil
-                                  }
-                              },
-                              sideBySideReaderControls: sideBySideReaderControls)
-                    .id(tab.id)
-                    .inspector(isPresented: Binding(get: { st.rightPanelOpen }, set: { isPresented in
-                        guard app.activeTab?.id == tab.id else { return }
-                        setStudyPanel(isPresented, in: tab.id)
-                    })) {
-                        StudyInspector(tabId: tab.id, performCrossReferenceDestination: { action in
-                            guard app.activeTab?.id == tab.id else { return }
-                            pendingStudyDestination = (app.navigationGestureVisit, action)
-                            setStudyPanel(false, in: tab.id)
-                        })
-                        .presentationDetents([.medium, .large])
-                        .onDisappear { finishStudyDestination(from: tab.id) }
-                    }
-            case .lexicon:
-                LexiconTabHost(tab: tab)
-                    .environment(\.iosBrowserSearchDock, browserDockContext(for: tab.id))
-            case .search:
-                SearchResultsView(tabId: tab.id).id(tab.id)
-            case .note:
-                if let id = tab.state["noteId"]?.stringValue?.string {
-                    NoteDetailView(noteId: id).id(tab.id + id)
-                } else {
-                    NotesHomeView(tabId: tab.id, model: app).id(tab.id)
-                        .environment(\.iosBrowserSearchDock, browserDockContext(for: tab.id))
-                }
-            case .calendar:
-                DailyNoteCalendar(tabId: tab.id).id(tab.id)
-            case .history:
-                HistoryView(tabId: tab.id).id(tab.id)
-                    .environment(\.iosBrowserSearchDock, browserDockContext(for: tab.id))
-            case .tags:
-                TagManagerView(tabID: tab.id).id(tab.id)
-            case .pdf:
-                PdfTabView(tabId: tab.id).id(tab.id)
-            case .youtube:
-                if #available(iOS 26.0, macOS 26.0, *) {
-                    let visit = app.youtubePageVisit(for: tab.id)
-                    YouTubeTabView(visit: visit, app: app).id(visit)
-                } else {
-                    ContentUnavailableView("YouTube Needs iOS 26", systemImage: "play.rectangle",
-                                           description: Text("Update to iOS 26 or later to watch YouTube in Berean."))
-                }
-            default:
-                ContentUnavailableView(tab.title, systemImage: "square.dashed", description: Text("This kind of tab arrives in a later native build."))
-            }
+            IOSTabContentHost(tabID: tab.id, browserDock: browserDockContext(for: tab.id),
+                              findRequest: findRequest, editionFlipRequest: editionFlipRequest,
+                              readerDockClearance: readerDockClearance,
+                              sideBySideReaderControls: sideBySideReaderControls,
+                              chapterFindTabID: $chapterFindTabID)
+                .id(tab.id)
         } else {
             ContentUnavailableView {
                 Label("No tab open", systemImage: "book")
@@ -803,20 +750,102 @@ struct IOSRootView: View {
         presenterRequest = .init(origin: origin, content: content)
     }
 
-    private func finishStudyDestination(from tabID: String) {
-        guard let pendingStudyDestination, pendingStudyDestination.visit.tabID == tabID else { return }
-        self.pendingStudyDestination = nil
-        guard app.navigationGestureVisit == pendingStudyDestination.visit else { return }
-        pendingStudyDestination.action()
-    }
-
     private func setStudyPanel(_ isPresented: Bool, in tabID: String, tool: InspectorTool? = nil) {
+        guard app.activeTab?.id == tabID, app.activeTab?.tabType == .bible else { return }
         app.update(tabID, recordHistory: false) { tab in
             tab.state["rightPanelOpen"] = .bool(isPresented)
             if let tool { StudyPanelSlots.focus(tool, in: &tab.state) }
         }
     }
 
+}
+
+/// Resolve the document by its own ID. Keep the pending inspector action local
+/// to this host so a disappearing inspector cannot consume a different tab’s request.
+private struct IOSTabContentHost: View {
+    @Environment(AppModel.self) private var app
+    let tabID: String
+    let browserDock: IOSBrowserSearchDockContext?
+    let findRequest: Int
+    let editionFlipRequest: Int
+    let readerDockClearance: CGFloat
+    let sideBySideReaderControls: Bool
+    @Binding var chapterFindTabID: String?
+    @State private var pendingStudyDestination = DeferredTabDestination()
+
+    @ViewBuilder var body: some View {
+        if let tab = app.findTab(tabID) {
+            switch tab.tabType {
+            case .bible:
+                let st = BibleState(tab.state)
+                ScriptureView(tabId: tab.id, findRequest: findRequest, editionFlipRequest: editionFlipRequest,
+                              dockClearance: readerDockClearance,
+                              onFindVisibilityChanged: { visible in
+                                  if visible, app.activeTab?.id == tab.id {
+                                      chapterFindTabID = tab.id
+                                  } else if chapterFindTabID == tab.id {
+                                      chapterFindTabID = nil
+                                  }
+                              },
+                              sideBySideReaderControls: sideBySideReaderControls)
+                    .id(tab.id)
+                    .inspector(isPresented: Binding(get: { st.rightPanelOpen }, set: { isPresented in
+                        guard app.activeTab?.id == tab.id else { return }
+                        updatePanel(isPresented)
+                    })) {
+                        StudyInspector(tabId: tab.id, performCrossReferenceDestination: { action in
+                            guard app.activeTab?.id == tab.id else { return }
+                            guard pendingStudyDestination.enqueue(from: tab.id, visit: app.navigationGestureVisit,
+                                                                  action: action) else { return }
+                            updatePanel(false)
+                        })
+                        .presentationDetents([.medium, .large])
+                        .onDisappear {
+                            let destination = pendingStudyDestination.take(at: app.navigationGestureVisit)
+                            destination?()
+                        }
+                    }
+            case .lexicon:
+                LexiconTabHost(tab: tab)
+                    .environment(\.iosBrowserSearchDock, browserDock)
+            case .search:
+                SearchResultsView(tabId: tab.id).id(tab.id)
+            case .note:
+                if let id = tab.state["noteId"]?.stringValue?.string {
+                    NoteDetailView(noteId: id, sourceTabID: tab.id).id([tab.id, id])
+                } else {
+                    NotesHomeView(tabId: tab.id, model: app).id(tab.id)
+                        .environment(\.iosBrowserSearchDock, browserDock)
+                }
+            case .calendar:
+                DailyNoteCalendar(tabId: tab.id).id(tab.id)
+            case .history:
+                HistoryView(tabId: tab.id).id(tab.id)
+                    .environment(\.iosBrowserSearchDock, browserDock)
+            case .tags:
+                TagManagerView(tabID: tab.id).id(tab.id)
+            case .pdf:
+                PdfTabView(tabId: tab.id).id(tab.id)
+            case .youtube:
+                if #available(iOS 26.0, macOS 26.0, *) {
+                    let visit = app.youtubePageVisit(for: tab.id)
+                    YouTubeTabView(visit: visit, app: app).id(visit)
+                } else {
+                    ContentUnavailableView("YouTube Needs iOS 26", systemImage: "play.rectangle",
+                                           description: Text("Update to iOS 26 or later to watch YouTube in Berean."))
+                }
+            default:
+                ContentUnavailableView(tab.title, systemImage: "square.dashed", description: Text("This kind of tab arrives in a later native build."))
+            }
+        } else {
+            ContentUnavailableView("Tab Unavailable", systemImage: "rectangle.slash")
+        }
+    }
+
+    private func updatePanel(_ visible: Bool) {
+        guard app.activeTab?.id == tabID, app.activeTab?.tabType == .bible else { return }
+        app.update(tabID, recordHistory: false) { $0.state["rightPanelOpen"] = .bool(visible) }
+    }
 }
 
 /// The tab sheet (the existing iPhone TabCardsSheet, list view): the session row, a tab search, every tab of

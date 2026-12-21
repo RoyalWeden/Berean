@@ -710,6 +710,7 @@ struct NoteDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     let noteId: String
+    let sourceTabID: String
     var performDestination: ((@escaping () -> Void) -> Void)?
     /// The Scripture-owned sheet supplies its return route. Keep the save gate
     /// inside the editor, where the current native draft and baseline live.
@@ -894,7 +895,7 @@ struct NoteDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(returnFromSheet != nil)
         #endif
-        .toolbar { noteToolbar }
+        .toolbar { if ownsEditorCommands { noteToolbar } }
         .alert("Custom Note Icon", isPresented: $choosingNoteIcon) {
             TextField("Emoji", text: $noteIconInput)
             Button("Set Icon") {
@@ -1740,7 +1741,7 @@ struct NoteDetailView: View {
     }
 
     private func changeMetadata(for id: String, failure: String, _ change: (NotesService) throws -> Void) {
-        guard noteId == id, loadedId == id, mountedNoteId == id else { return }
+        guard ownsEditorCommands, noteId == id, loadedId == id, mountedNoteId == id else { return }
         guard let service = app.notes else {
             app.userMessage = "\(failure). The library is not open."
             return
@@ -1767,7 +1768,7 @@ struct NoteDetailView: View {
     }
 
     private func moveToTrash(_ id: String) {
-        guard noteId == id, loadedId == id, mountedNoteId == id else { return }
+        guard ownsEditorCommands, noteId == id, loadedId == id, mountedNoteId == id else { return }
         guard let service = app.notes else {
             app.userMessage = "Couldn’t move the note to Trash. The library is not open."
             return
@@ -1795,6 +1796,7 @@ struct NoteDetailView: View {
     }
 
     func openLink(_ url: URL) {
+        guard ownsEditorCommands, mountedNoteId == noteId else { return }
         if url.scheme == "berean-note" {
             guard saveDraftBeforeNavigation() else { return }
             let title = String(url.absoluteString.dropFirst("berean-note:".count)).removingPercentEncoding ?? ""
@@ -1867,8 +1869,16 @@ struct NoteDetailView: View {
         #endif
     }
 
+    /// Navigation and toolbar actions belong to the visible document. Saving on
+    /// departure is intentionally independent, even after focus changes.
+    private var ownsEditorCommands: Bool {
+        guard let tab = app.activeTab, tab.id == sourceTabID else { return false }
+        if performDestination != nil { return tab.tabType == .bible }
+        return tab.tabType == .note && tab.state["noteId"]?.stringValue?.string == noteId
+    }
+
     private var canPrintCurrentNote: Bool {
-        mountedNoteId == noteId && loadedId == noteId && note?.id == noteId && note?.deletedAt == nil
+        ownsEditorCommands && mountedNoteId == noteId && loadedId == noteId && note?.id == noteId && note?.deletedAt == nil
     }
 
     private var printableScriptureBlocks: [NoteScriptureBlock] {
@@ -1930,6 +1940,7 @@ struct NoteDetailView: View {
     }
 
     private func saveDraftBeforeNavigation() -> Bool {
+        guard ownsEditorCommands, mountedNoteId == noteId else { return false }
         guard let note, note.id == noteId, loadedId == noteId, mountedNoteId == noteId,
               hasDirtyDraft else { return true }
         guard app.notes != nil, note.deletedAt == nil else {

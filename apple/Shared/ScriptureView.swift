@@ -917,7 +917,7 @@ struct ScriptureView: View {
     }
     @State private var tappedTag: TappedTag?
     @State private var tappedVerse: TappedVerse?
-    @State private var afterVerseSheet: (() -> Void)?
+    @State private var afterVerseSheet = DeferredTabDestination()
     @State private var verseSheetCopyFeedback: UUID?
     private enum VerseSheetPage: Hashable { case notes, crossReferences, noteEditor(String) }
     private static let verseSheetCompactDetent = PresentationDetent.height(300)
@@ -2036,8 +2036,7 @@ struct ScriptureView: View {
             bookName: Reference.bookName(st.bookId)
         )
         .sheet(item: $tappedVerse, onDismiss: {
-            let action = afterVerseSheet
-            afterVerseSheet = nil
+            let action = afterVerseSheet.take(at: app.navigationGestureVisit)
             verseSheetCopyFeedback = nil
             verseSheetPath = []
             directVerseNoteID = nil
@@ -2081,7 +2080,7 @@ struct ScriptureView: View {
                             .navigationTitle("Cross References")
                             .navigationBarTitleDisplayMode(.inline)
                     case .noteEditor(let id):
-                        NoteDetailView(noteId: id, performDestination: finishVerseSheet,
+                        NoteDetailView(noteId: id, sourceTabID: tabId, performDestination: finishVerseSheet,
                                        returnFromSheet: {
                             // Only the currently displayed note owns this return route.
                             guard verseSheetPath.last == .noteEditor(id) else { return }
@@ -2472,7 +2471,8 @@ struct ScriptureView: View {
 
     #if os(iOS)
     private func finishVerseSheet(_ action: @escaping () -> Void) {
-        afterVerseSheet = action
+        guard tappedVerse != nil, app.activeTab?.tabType == .bible,
+              afterVerseSheet.enqueue(from: tabId, visit: app.navigationGestureVisit, action: action) else { return }
         tappedVerse = nil
     }
 

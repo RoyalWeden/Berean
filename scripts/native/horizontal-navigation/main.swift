@@ -65,3 +65,20 @@ for start in selections {
     }
 }
 print("64 chapter update cases passed: stable groups survive, changes and navigation cancel")
+
+var deferred = DeferredTabDestination()
+precondition(!deferred.enqueue(from: "wrong", visit: visitA) {})
+precondition(!deferred.enqueue(from: "tab", visit: .empty) {})
+precondition(deferred.enqueue(from: "tab", visit: visitA) {})
+precondition(!deferred.enqueue(from: "tab", visit: visitA) {})
+precondition(deferred.take(at: visitA) != nil)
+precondition(deferred.take(at: visitA) == nil)
+for changed in [visitB, revisitA, .empty,
+                .init(workspaceID: "other", tabID: "tab", kind: "note", location: "editor:one", generation: 1),
+                .init(workspaceID: "study", tabID: "tab", kind: "bible", location: "editor:one", generation: 1),
+                .init(workspaceID: "study", tabID: "other", kind: "note", location: "editor:one", generation: 1)] {
+    precondition(deferred.enqueue(from: "tab", visit: visitA) {})
+    precondition(deferred.take(at: changed) == nil)
+    precondition(deferred.take(at: visitA) == nil)
+}
+print("Deferred routes passed: single use, competing requests, tab, type, location, workspace and round-trip isolation")
