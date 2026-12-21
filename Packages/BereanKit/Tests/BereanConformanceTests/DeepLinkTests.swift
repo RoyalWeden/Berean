@@ -2,6 +2,15 @@ import Testing
 import BereanReference
 
 struct DeepLinkTests {
+    @Test(arguments: ["Faith & Works", "A+B = C", "100% #1", "שָׁלוֹם / שלום", "%2B&name=Study"])
+    func shortcutAndSpotlightValuesRoundTrip(_ title: String) throws {
+        let value = DeepLink.encodedQueryValue(title)
+        #expect(DeepLink.parse("berean-native-dev://workspace?name=\(value)") == .workspace(name: title))
+        #expect(DeepLink.parse("berean-native-dev://search?q=\(value)") == .search(query: title))
+        let link = try #require(DeepLink.nativeDevPassageURL(bookId: "JHN", chapter: 3, textId: title))
+        #expect(DeepLink.parse(link.absoluteString) == .verse(bookId: "JHN", chapter: 3, verse: nil, textId: title))
+    }
+
     @Test func parsesDedicatedNativeDevLinks() {
         #expect(DeepLink.parse("berean-native-dev://open?ref=John+3%3A16")
             == .verse(bookId: "JHN", chapter: 3, verse: 16))

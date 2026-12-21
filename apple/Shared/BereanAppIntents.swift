@@ -20,15 +20,13 @@ func openNativeBereanRoute(_ route: String) {
     #endif
 }
 
-private func encoded(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s }
-
 struct OpenScriptureIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Scripture"
     static let description = IntentDescription("Opens a passage in Berean, e.g. “Genesis 1:1” or “Exodus 20”.")
     static let openAppWhenRun = true
     @Parameter(title: "Reference", requestValueDialog: "Which passage?") var reference: String
     @MainActor func perform() async throws -> some IntentResult {
-        openNativeBereanRoute("open?ref=\(encoded(reference))")
+        openNativeBereanRoute("open?ref=\(DeepLink.encodedQueryValue(reference))")
         return .result()
     }
 }
@@ -39,7 +37,7 @@ struct SearchBereanIntent: AppIntent {
     static let openAppWhenRun = true
     @Parameter(title: "Search for", requestValueDialog: "What do you want to find?") var query: String
     @MainActor func perform() async throws -> some IntentResult {
-        openNativeBereanRoute("search?q=\(encoded(query))")
+        openNativeBereanRoute("search?q=\(DeepLink.encodedQueryValue(query))")
         return .result()
     }
 }
@@ -60,7 +58,7 @@ struct OpenWorkspaceIntent: AppIntent {
     static let openAppWhenRun = true
     @Parameter(title: "Workspace", requestValueDialog: "Which workspace?") var name: String
     @MainActor func perform() async throws -> some IntentResult {
-        openNativeBereanRoute("workspace?name=\(encoded(name))")
+        openNativeBereanRoute("workspace?name=\(DeepLink.encodedQueryValue(name))")
         return .result()
     }
 }

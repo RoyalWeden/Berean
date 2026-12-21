@@ -1,4 +1,7 @@
 import CoreSpotlight
+#if DEBUG
+import os
+#endif
 import UniformTypeIdentifiers
 import BereanReference
 import BereanNotes
@@ -11,6 +14,8 @@ import BereanNotes
     static let domainNotes = "notes", domainBooks = "books", domainWorkspaces = "workspaces", domainSessions = "sessions"
     private static var indexedBooksFor: String?
     private static var pending: Task<Void, Never>?
+    private static var catalogRefresh: Task<Void, Never>?
+    private static var catalogRequest = UUID()
     private static var noteRefresh: Task<Void, Never>?
     private static var noteFormatting: Task<[String]?, Never>?
     private static var noteRequest = UUID()
@@ -39,13 +44,35 @@ import BereanNotes
 
     static func refresh(_ app: AppModel) {
         guard CSSearchableIndex.isIndexingAvailable(), let notes = app.notes else { return }
-        let index = CSSearchableIndex.default()
         refreshNotes(notes, revision: app.notesRevision)
+        let previous = catalogRefresh
+        let request = UUID()
+        catalogRequest = request
+        catalogRefresh = Task { @MainActor [weak app] in
+            await previous?.value
+            guard request == catalogRequest, let app else { return }
+            await refreshCatalog(app)
+        }
+    }
+
+    private static func replace(_ domain: String, with items: [CSSearchableItem]) async -> Bool {
+        let index = CSSearchableIndex.default()
+        do {
+            try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
+            if !items.isEmpty { try await index.indexSearchableItems(items) }
+            return true
+        } catch {
+            NSLog("Berean could not refresh Spotlight domain %@", domain)
+            return false
+        }
+    }
+
+    private static func refreshCatalog(_ app: AppModel) async {
         let workspaces = app.savedWorkspaces.map { w in
-            item(link("workspace?name=\(w.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? w.name)"),
+            item(link("workspace?name=\(DeepLink.encodedQueryValue(w.name))"),
                  title: w.name, text: "Saved workspace", keywords: ["workspace", "layout"], domain: domainWorkspaces)
         }
-        index.deleteSearchableItems(withDomainIdentifiers: [domainWorkspaces]) { _ in index.indexSearchableItems(workspaces) { _ in } }
+        _ = await replace(domainWorkspaces, with: workspaces)
         // Tab sessions (original spotlight.ts indexSessions): name + the titles of its tabs.
         let sessions = app.sessions.map { s -> CSSearchableItem in
             let titles = Array(s.allTabs.map(\.title).filter { !$0.isEmpty }.prefix(12))
@@ -53,16 +80,15 @@ import BereanNotes
                         text: titles.isEmpty ? "Tab session" : "Tabs: " + titles.joined(separator: " · "),
                         keywords: ["Berean", "session", "tabs"] + titles, domain: domainSessions)
         }
-        index.deleteSearchableItems(withDomainIdentifiers: [domainSessions]) { _ in index.indexSearchableItems(sessions) { _ in } }
+        _ = await replace(domainSessions, with: sessions)
         let text = app.defaultText
         if indexedBooksFor != text {
-            indexedBooksFor = text
             let books = app.bookCatalog.filter { $0.textId == text }.map { b in
                 item(link("verse/\(b.book.id)/1?text=\(text)"), title: b.book.name,
                      text: "\(b.book.chaptersCount) chapter\(b.book.chaptersCount == 1 ? "" : "s") · \(textInfo(text).name)",
                      keywords: ["Bible", "Scripture", b.book.shortName], domain: domainBooks)
             }
-            index.deleteSearchableItems(withDomainIdentifiers: [domainBooks]) { _ in index.indexSearchableItems(books) { _ in } }
+            if !books.isEmpty, await replace(domainBooks, with: books) { indexedBooksFor = text }
         }
     }
 
@@ -98,16 +124,10 @@ import BereanNotes
                          [$0.replacingOccurrences(of: ".", with: " ")]
                      } ?? []), domain: domainNotes)
             }
-            let index = CSSearchableIndex.default()
             publishedRevision = nil
-            do {
-                try await index.deleteSearchableItems(withDomainIdentifiers: [domainNotes])
-                if !items.isEmpty { try await index.indexSearchableItems(items) }
+            if await replace(domainNotes, with: items) {
                 publishedLibrary = notes
                 publishedRevision = revision
-            } catch {
-                // A later refresh may retry. Do not log note content or titles.
-                NSLog("Berean could not refresh the Spotlight notes index.")
             }
         }
     }
@@ -119,17 +139,25 @@ import BereanNotes
     static func selfTestIfRequested() {
         guard ProcessInfo.processInfo.arguments.contains("--spotlight-selftest") else { return }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(5))
+            await noteRefresh?.value
+            await catalogRefresh?.value
             let context = CSSearchQueryContext()
-            context.fetchAttributes = ["title", "contentDescription", "domainIdentifier"]
+            context.fetchAttributes = ["domainIdentifier"]
             let query = CSSearchQuery(queryString: "domainIdentifier == \"sessions\" || domainIdentifier == \"notes\"", queryContext: context)
-            var found: [String] = []
-            query.foundItemsHandler = { items in
-                found += items.map { "\($0.domainIdentifier ?? "?") | \($0.attributeSet.title ?? "") | \($0.uniqueIdentifier)" }
+            // Spotlight invokes both callbacks on its own queue. Do not inherit
+            // MainActor isolation or capture note titles in diagnostics.
+            let counts = OSAllocatedUnfairLock(initialState: (notes: 0, sessions: 0))
+            query.foundItemsHandler = { @Sendable items in
+                counts.withLock { totals in
+                    for item in items {
+                        if item.domainIdentifier == "notes" { totals.notes += 1 }
+                        if item.domainIdentifier == "sessions" { totals.sessions += 1 }
+                    }
+                }
             }
-            query.completionHandler = { error in
-                NSLog("SPOTLIGHT-SELFTEST %d items %@", found.count, error.map { "\($0)" } ?? "ok")
-                for line in found { NSLog("SPOTLIGHT-SELFTEST %@", line) }
+            query.completionHandler = { @Sendable error in
+                let totals = counts.withLock { $0 }
+                NSLog("SPOTLIGHT-SELFTEST notes=%d sessions=%d %@", totals.notes, totals.sessions, error == nil ? "ok" : "failed")
             }
             query.start()
         }

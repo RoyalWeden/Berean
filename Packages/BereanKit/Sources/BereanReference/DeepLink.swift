@@ -24,6 +24,13 @@ public enum DeepLink {
     private static let verseSpec = JSRegex(#"^(\d+)(?:-(\d+))?$"#)
     private static let strongsID = JSRegex(#"^[HG]\d{1,5}[A-Z]?$"#)
 
+    /// Encode a single query value, including literal '+' (the reader treats it
+    /// as a space) and '&' (otherwise it starts another query parameter).
+    public static func encodedQueryValue(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(
+            CharacterSet(charactersIn: "+&="))) ?? ""
+    }
+
     /// Creates a native Dev passage link that includes its edition and optional verse range.
     public static func nativeDevPassageURL(bookId: String, chapter: Int, verse: Int? = nil,
                                            endVerse: Int? = nil, textId: String) -> URL? {
@@ -41,10 +48,7 @@ public enum DeepLink {
         components.scheme = nativeDevScheme
         components.host = "verse"
         components.path = path
-        // The route parser follows URLSearchParams, which interprets literal plus as space.
-        components.queryItems = [URLQueryItem(name: "text", value: textId)]
-        let query = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        components.percentEncodedQuery = query
+        components.percentEncodedQuery = "text=" + encodedQueryValue(textId)
         return components.url
     }
 
