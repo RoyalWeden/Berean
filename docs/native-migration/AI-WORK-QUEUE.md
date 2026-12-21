@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+December 21 · CC61 code complete for this slice. Claude can independently run the failure UI matrix in the audit. Codex owns CC57 host and command work. No external dispatch. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
+
 ## December 21 · CC58–61
 
 [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md) assigns selected-gesture QA, folder error checks, Spotlight and study annotation read failures. Codex owns the current implementation. Claude can independently reproduce remaining cases on isolated data after checking the latest build. Do not duplicate work or change signing. CC57 remains open.

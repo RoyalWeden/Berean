@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December 21 · CC61 recovery implemented. Outstanding work includes fault-state layout and interaction checks. Keep CC57 all-tab splits active. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md). Follow CC58–61 for physical gestures, long iPhone titles, folder integrity, Spotlight and annotation reliability. Keep CC57 all-tab splits active. PDF stays deferred.
 
 December15 — readyfd194fd0 preserves document-wide reference context across native Notes cards/Print and exact Unicode formatting offsets.581sharedtests/140suites, actual renderer/table checks,18iOSfunctions/19cases across two runs and actual iOSproduction-parser checks/all3signed builds/final hashes PASS. Raw projection/source/card offsets and original QA rows unchanged. c612eb86 is verification-only. UI/IME/Undo/latency breadth remainsCC56; generic split integration separatelyCC57. [Evidence](NOTES-REFERENCE-CONTEXT-2026-12-15.md).

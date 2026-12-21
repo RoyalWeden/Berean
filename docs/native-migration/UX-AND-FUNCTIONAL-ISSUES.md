@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 21 · CC61 had two misleading outcomes, empty marks after a failed read and a partially applied range. Core regressions pass. Visual warning, focus and scroll checks remain open. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Selected-verse chapter gestures reproduced in source and verified after repair on iOS 27. Hidden collapsed-folder destinations, partial moves, wiki targets older than 2,000 notes, tag failures and indexing risks are tracked in the [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md).
 
 December15 — reproduced/fixed phrase false hits across alternate forms and stale canonical-Unicode memory-index tokens (a9948be0). Separate per-form phrase rows and exact UTF-8/array snapshots preserve word modes/rollback/source.567shared/3iOS tests/all3builds PASS. NativeUI unavailable; pending owned phone tab cleanup unchanged. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).

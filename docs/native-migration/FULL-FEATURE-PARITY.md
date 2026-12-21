@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December 21 · Scripture, Compare and Advanced Search now distinguish unavailable annotations from empty results on both clients. Group highlight actions roll back on failure. UI acceptance remains open. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Both clients share full-library wiki targets, complete folder destinations and tag search coordinates. iOS chapter and history gestures work with selected verses on the QA simulator. See [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md) for outstanding device and visual checks.
 
 December15 — readyfd194fd0 preserves document-wide reference context across native Notes cards/Print and exact Unicode formatting offsets.581sharedtests/140suites, actual renderer/table checks,18iOSfunctions/19cases across two runs and actual iOSproduction-parser checks/all3signed builds/final hashes PASS. Raw projection/source/card offsets and original QA rows unchanged. c612eb86 is verification-only. UI/IME/Undo/latency breadth remainsCC56; generic split integration separatelyCC57. [Evidence](NOTES-REFERENCE-CONTEXT-2026-12-15.md).

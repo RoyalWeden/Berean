@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+December 21 · Ready source `af308269`. Mac, iPhone and simulator Dev builds signed and verified. 589 shared tests in 142 suites and seven targeted iOS tests passed. [Interaction audit](INTERACTION-AUDIT-2026-12-21.md) covers annotation recovery and earlier selected-verse gesture checks.
+
 December 21 · Ready source `1171e3c0`. Signed Mac, iPhone and simulator products passed verification. 587 shared tests and 66 targeted iOS cases passed. See the [interaction audit](INTERACTION-AUDIT-2026-12-21.md) for simulator gesture evidence, Spotlight retest, remaining visual and device coverage, and library checks.
 
 December15 — readyfd194fd0 preserves document-wide reference context across native Notes cards/Print and exact Unicode formatting offsets.581sharedtests/140suites, actual renderer/table checks,18iOSfunctions/19cases across two runs and actual iOSproduction-parser checks/all3signed builds/final hashes PASS. Raw projection/source/card offsets and original QA rows unchanged. c612eb86 is verification-only. UI/IME/Undo/latency breadth remainsCC56; generic split integration separatelyCC57. [Evidence](NOTES-REFERENCE-CONTEXT-2026-12-15.md).

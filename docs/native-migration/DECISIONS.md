@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 21 · Keep failure state scoped to the reader edition, Compare passage or search result context. Never reuse a mark across editions. Only publish per-verse change events after releasing the selection savepoint. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · A stable verse selection is passive during navigation. Native range handles, pinch and a change of visit invalidate a chapter gesture. Folder expansion only affects browsing. Move menus list all valid destinations. Group changes commit before notifications. Never interpret a failed tag or note lookup as an empty result. [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md).
 
 December15 — prepare one immutable whole-document reference context and render original UTF16 slices, applying only wholly contained edits. Preserve default raw card segments, original card ranges/currentness and Print cursor calculations; opt native read-only surfaces into rendered segments. Foundation Range conversion does not prove surrogate safety: validate high/low boundaries explicitly. Process-only formatting snapshots require exact UTF8 keys because canonical String equality can reuse different UTF16 offsets; retain bounded lock/eviction behavior without normalizing saved text. [Evidence](NOTES-REFERENCE-CONTEXT-2026-12-15.md).

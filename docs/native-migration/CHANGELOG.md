@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 21 · Keep the last known study marks when a read fails and retry from the current page. Apply or remove selected verse highlights together. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Swipe chapters with verses selected. Cancel to keep the selection. Move notes into collapsed folders without expanding them first. Older Notes links now open. A failed tagged search offers Retry. iPhone Spotlight formats note previews in the background. [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md).
 
 December15 — readyfd194fd0 preserves document-wide reference context across native Notes cards/Print and exact Unicode formatting offsets.581sharedtests/140suites, actual renderer/table checks,18iOSfunctions/19cases across two runs and actual iOSproduction-parser checks/all3signed builds/final hashes PASS. Raw projection/source/card offsets and original QA rows unchanged. c612eb86 is verification-only. UI/IME/Undo/latency breadth remainsCC56; generic split integration separatelyCC57. [Evidence](NOTES-REFERENCE-CONTEXT-2026-12-15.md).
