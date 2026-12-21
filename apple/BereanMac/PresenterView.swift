@@ -1096,7 +1096,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
             if let frame = measuredRows.frames[verse] {
                 let span = verseSpans[verse] ?? frame.height
                 let semantic = max(0, PresenterFollowSpan.offset(start: frame.minY, span: span, fraction: fraction) - Self.readingLine)
-                guard blend > 0, let viewport, viewport.layout == layout else { return .offset(semantic) }
+                guard blend > 0, let viewport, viewport.layout == measuredRows.layout else { return .offset(semantic) }
                 return .offset(PresenterFollowSpan.destination(semantic: semantic, end: viewport.end, blend: blend))
             }
             if let first = measuredRows.frames.keys.min(), verse < first { return .top }
