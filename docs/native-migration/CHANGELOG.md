@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 21 · Pin Presenter, follow text selections and ease toward the chapter end. Switch workspaces in one-line rows. Use verse actions while finding text on iPhone. New open-book icons support light and dark appearances. [CC62](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Keep the last known study marks when a read fails and retry from the current page. Apply or remove selected verse highlights together. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Swipe chapters with verses selected. Cancel to keep the selection. Move notes into collapsed folders without expanding them first. Older Notes links now open. A failed tagged search offers Retry. iPhone Spotlight formats note previews in the background. [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md).

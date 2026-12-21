@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December 21 · Regular Scripture Presenter mirrors native text ranges in addition to selected verses. Compare, Notes and Lexicon substring parity remains open. [CC62](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Scripture, Compare and Advanced Search now distinguish unavailable annotations from empty results on both clients. Group highlight actions roll back on failure. UI acceptance remains open. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Both clients share full-library wiki targets, complete folder destinations and tag search coordinates. iOS chapter and history gestures work with selected verses on the QA simulator. See [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md) for outstanding device and visual checks.

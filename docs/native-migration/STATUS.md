@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December 21 · Ready source `e7721b35`. Signed Mac, iPhone and simulator builds verified in ~/Berean-native. See [CC62 evidence](INTERACTION-AUDIT-2026-12-21.md) for remaining checks.
+
 December 21 · Ready source `af308269`. Mac, iPhone and simulator Dev builds signed and verified. 589 shared tests in 142 suites and seven targeted iOS tests passed. [Interaction audit](INTERACTION-AUDIT-2026-12-21.md) covers annotation recovery and earlier selected-verse gesture checks.
 
 December 21 · Ready source `1171e3c0`. Signed Mac, iPhone and simulator products passed verification. 587 shared tests and 66 targeted iOS cases passed. See the [interaction audit](INTERACTION-AUDIT-2026-12-21.md) for simulator gesture evidence, Spotlight retest, remaining visual and device coverage, and library checks.

@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 21 · CC62 resolves hidden Find actions in the simulator and addresses end snapping in code. Track live Mac validation and gaps in tag navigation. [CC62](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · CC61 had two misleading outcomes, empty marks after a failed read and a partially applied range. Core regressions pass. Visual warning, focus and scroll checks remain open. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Selected-verse chapter gestures reproduced in source and verified after repair on iOS 27. Hidden collapsed-folder destinations, partial moves, wiki targets older than 2,000 notes, tag failures and indexing risks are tracked in the [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md).

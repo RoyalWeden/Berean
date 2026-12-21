@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+December 21 · Claude can check the CC62 Mac Presenter and Workspace UI in a separate QA instance. Codex owns the CC57 tag and inspector routing follow-up. No external dispatch. [CC62](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · CC61 code complete for this slice. Claude can independently run the failure UI matrix in the audit. Codex owns CC57 host and command work. No external dispatch. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
 
 ## December 21 · CC58–61

@@ -1,5 +1,7 @@
 # Berean Native Migration — Persistent Execution Playbook
 
+December 21 · For appearance QA check the signed product Assets.car for actual light and dark renditions. For Presenter use isolated test windows and confirm the QA sidebar ID before any input. [CC62](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · For annotation QA use an in-memory migrated library. Cover successful empty, failed read, missing service, retry, stale visits and second-write failure. For local probes use the matching SwiftPM Objects.LinkFileList excluding tests. Wildcards can include stale duplicate objects. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
 
 **December 21 QA procedure.** After Xcode updates rebuild iOS package objects for the installed SDK. The standalone inline parser now waits for the exact target to boot. Inspect the actual xcresult test names and totals. For gesture checks keep Capture Keyboard off, use only an isolated owned tab and verify the initial tab count after UI cleanup. See [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md).

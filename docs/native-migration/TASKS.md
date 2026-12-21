@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December 21 · CC62 Presenter motion, selection, pinning, compact workspace rows, iPhone Find and two icon appearances are implemented. Live Mac checks, physical phone and CC57 remain. [CC62](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · CC61 recovery implemented. Outstanding work includes fault-state layout and interaction checks. Keep CC57 all-tab splits active. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md). Follow CC58–61 for physical gestures, long iPhone titles, folder integrity, Spotlight and annotation reliability. Keep CC57 all-tab splits active. PDF stays deferred.

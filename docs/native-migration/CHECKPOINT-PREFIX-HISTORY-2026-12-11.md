@@ -398,3 +398,23 @@ Historical working state; current summaries and focused reports supersede runtim
 **Safe state.** The previously pending phone Notes host was closed via Tabs. Nine original tabs and QA Alias Blocks restored. Confirmed Home, Capture Keyboard off and shutdown. Both prior QA libraries match every original note, tab, session and workspace row. Fresh Mac scratch instance closed. No input sent to the existing owner Dev window. No production changes, physical install or permission changes by the app. Xcode updated its simulator components on this host.
 
 **Next.** Keep CC57 generic all-tab splits active. CC58–61 cover gestures and UI breadth, folder integrity, Spotlight and annotation failures. Mac visual QA needs an unambiguous scratch window. Physical copy/back crash, real gesture timing, native selection handles, larger libraries, broader parity and neural Read Aloud remain open. Preserve CC51–56 and the existing queue. PDF deferred. PR24 remains draft. Owner-only merges 22 → 23 after retarget and green → 24. Every AI must keep HANDOFF and CURRENT-STATE updated, verify builds and restore any temporary input changes before handoff.
+
+## December 21 before CC62 · HANDOFF
+
+**Current checkpoint — migration ACTIVE.** December 21 · Ready source `af308269`. Mac, iPhone and simulator Dev builds signed and verified. 589 shared tests in 142 suites and seven targeted iOS tests passed. [Interaction audit](INTERACTION-AUDIT-2026-12-21.md) covers annotation recovery and earlier selected-verse gesture checks.
+
+**Latest work.** Both clients preserve study indicators on failed reads, show Retry and commit multi-verse highlight changes together. Exact code changes in `1fcc3a8e` and `af308269`. Temporary Mac method probes passed. No visual acceptance of failure UI yet. Previous iPhone gesture and Spotlight simulator evidence at earlier builds remains scoped to those builds.
+
+**Safe state.** Rechecked both isolated QA libraries against original rows and verified integrity, ten Mac tabs and nine iPhone tabs. Simulator shut down. No physical install, production access, sync or identity change, keyboard capture or input settings changes. Signed artifacts in ~/Berean-native/build/apple/DerivedData/Build/Products match build/apple/qa-evidence/20261212/owner-ready-artifacts.json. Quit the older Dev Mac instance manually before opening a new build.
+
+**Next.** Read the interaction audit, AI-WORK-QUEUE and TAB-SPLIT-DESIGN. Codex continues CC57. Claude can run the CC61 failure UI matrix in isolation. Preserve CC51–60, physical copy/Back investigation, real-device gestures, native text handles and neural Read Aloud. PDF deferred. Check hosted CI at the latest head. Only the owner merges 22 → 23 after retarget and green → 24. Keep PR24 draft. Every worker must update this checkpoint and its paired file, verify builds and restore temporary input changes before leaving.
+
+## December 21 before CC62 · CURRENT-STATE
+
+**Current checkpoint — migration ACTIVE.** December 21 · Ready source `af308269`. Mac, iPhone and simulator Dev builds signed and verified. 589 shared tests in 142 suites and seven targeted iOS tests passed. [Interaction audit](INTERACTION-AUDIT-2026-12-21.md) covers annotation recovery and earlier selected-verse gesture checks.
+
+**Latest work.** Both clients preserve study indicators on failed reads, show Retry and commit multi-verse highlight changes together. Exact code changes in `1fcc3a8e` and `af308269`. Temporary Mac method probes passed. No visual acceptance of failure UI yet. Previous iPhone gesture and Spotlight simulator evidence at earlier builds remains scoped to those builds.
+
+**Safe state.** Rechecked both isolated QA libraries against original rows and verified integrity, ten Mac tabs and nine iPhone tabs. Simulator shut down. No physical install, production access, sync or identity change, keyboard capture or input settings changes. Signed artifacts in ~/Berean-native/build/apple/DerivedData/Build/Products match build/apple/qa-evidence/20261212/owner-ready-artifacts.json. Quit the older Dev Mac instance manually before opening a new build.
+
+**Next.** Read the interaction audit, AI-WORK-QUEUE and TAB-SPLIT-DESIGN. Codex continues CC57. Claude can run the CC61 failure UI matrix in isolation. Preserve CC51–60, physical copy/Back investigation, real-device gestures, native text handles and neural Read Aloud. PDF deferred. Check hosted CI at the latest head. Only the owner merges 22 → 23 after retarget and green → 24. Keep PR24 draft. Every worker must update this checkpoint and its paired file, verify builds and restore temporary input changes before leaving.

@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 21 · Keep the Presenter pin local to its own window and text ranges ephemeral. Omit mismatched words. Keep the keyboard-adjacent Find surface and selected-verse actions simultaneously usable. [CC62](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Keep failure state scoped to the reader edition, Compare passage or search result context. Never reuse a mark across editions. Only publish per-verse change events after releasing the selection savepoint. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · A stable verse selection is passive during navigation. Native range handles, pinch and a change of visit invalidate a chapter gesture. Folder expansion only affects browsing. Move menus list all valid destinations. Group changes commit before notifications. Never interpret a failed tag or note lookup as an empty result. [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md).
