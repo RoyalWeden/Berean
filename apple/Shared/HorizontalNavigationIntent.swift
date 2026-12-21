@@ -8,6 +8,18 @@ struct NavigationSwipeProgress: Equatable {
 }
 
 enum HorizontalNavigationIntent {
+    // A dashed verse group is passive. Only text handles and zoom own the touch.
+    static func permitsChapterNavigation(nativeSelectionLength: Int, isPinching: Bool) -> Bool {
+        nativeSelectionLength == 0 && !isPinching
+    }
+
+    // Preview frames update the representable repeatedly. A stable selection
+    // must survive those updates, but a second action invalidates the touch.
+    static func invalidatesChapterTouch(newArrival: Bool, visitChanged: Bool,
+                                        previousSelection: Set<Int>, selection: Set<Int>) -> Bool {
+        newArrival || visitChanged || previousSelection != selection
+    }
+
     /// UIKit can report zero velocity at recognition after a coalesced/slow
     /// move. Once travel is meaningful it is the stable direction signal.
     static func initialDirection(translation: CGPoint, velocity: CGPoint) -> Int? {

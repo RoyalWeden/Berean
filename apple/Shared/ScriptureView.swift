@@ -1194,7 +1194,7 @@ struct ScriptureView: View {
         }
         #if os(iOS)
         .overlay {
-            if let swipe = chapterSwipe, selection.isEmpty {
+            if let swipe = chapterSwipe {
                 let target = chapterNeighbors?.source == ChapterEdition(st)
                     ? chapterNeighbors?.destination(swipe.direction) : nil
                 let title = target.map { Reference.readerChapterLabel($0.book, $0.chapter, textId: $0.text) }
@@ -1973,7 +1973,7 @@ struct ScriptureView: View {
                 guard ownsSwipe() else { return }
                 step(direction, feedbackOnCommit: false)
             },
-            canPullChapter: { pullDestination($0, from: st) != nil },
+            canPullChapter: { ownsSwipe() && pullDestination($0, from: st) != nil },
             onChapterPull: { pull in withAnimation(.easeOut(duration: 0.15)) { chapterPull = pull } },
             onChapterPullCommit: { step($0, fromPull: true) },
             onPinchPreview: { pinchFontSize = $0 },

@@ -43,3 +43,25 @@ let otherWorkspace = NavigationGestureVisit(workspaceID: "other", tabID: "tab", 
 lease.begin(visitA)
 precondition(!lease.validate(otherWorkspace))
 print("Navigation visit leases passed: exact owner, same-title destinations, irreversible invalidation, revisits and workspaces")
+
+for length in [0, 1, 120] {
+    for pinch in [true, false] {
+        precondition(HorizontalNavigationIntent.permitsChapterNavigation(nativeSelectionLength: length,
+            isPinching: pinch) == (length == 0 && !pinch))
+    }
+}
+print("Chapter navigation passed: native text handles and pinch retain ownership")
+
+let selections: [Set<Int>] = [[], [1], [1, 2], [1, 3]]
+for start in selections {
+    for end in selections {
+        for arrival in [false, true] {
+            for changed in [false, true] {
+                let cancel = HorizontalNavigationIntent.invalidatesChapterTouch(newArrival: arrival,
+                    visitChanged: changed, previousSelection: start, selection: end)
+                precondition(cancel == (arrival || changed || start != end))
+            }
+        }
+    }
+}
+print("64 chapter update cases passed: stable groups survive, changes and navigation cancel")

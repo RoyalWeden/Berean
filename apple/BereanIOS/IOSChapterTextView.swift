@@ -182,6 +182,7 @@ struct IOSChapterTextView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: ReaderTextView, coordinator: Coordinator) {
         coordinator.cancelChapterSwipe(deferFeedback: true)
+        coordinator.cancelChapterPull(deferFeedback: true)
         guard let position = coordinator.readingPosition(in: view) else { return }
         coordinator.parent.savePosition(position)
     }
@@ -201,8 +202,11 @@ struct IOSChapterTextView: UIViewRepresentable {
         let newHistory = historyRestore.map { $0.revision != coordinator.inboundHistory } ?? false
         let newTarget = incomingTarget.map { $0 != coordinator.inboundTarget } ?? false
         let newArrival = !samePassage || coordinator.inboundEpoch != positionEpoch || newHistory || newTarget
-        if newArrival || previous.navigationVisit != navigationVisit || !selectedVerses.isEmpty {
+        if HorizontalNavigationIntent.invalidatesChapterTouch(newArrival: newArrival,
+            visitChanged: previous.navigationVisit != navigationVisit,
+            previousSelection: previous.selectedVerses, selection: selectedVerses) {
             coordinator.cancelChapterSwipe(deferFeedback: true)
+            coordinator.cancelChapterPull(deferFeedback: true)
         }
         if newArrival {
             coordinator.viewportGeneration = UUID()
@@ -873,8 +877,7 @@ struct IOSChapterTextView: UIViewRepresentable {
 
         func beginChapterPull(_ scrollView: UIScrollView, at point: CGPoint) {
             cancelChapterPull()
-            guard let view = scrollView as? UITextView, view.selectedRange.length == 0,
-                  pinchStartSize == nil else { return }
+            guard let view = scrollView as? UITextView, permitsChapterNavigation(in: view) else { return }
             chapterPullActive = true
             chapterPullOrigin = point
             let top = -scrollView.adjustedContentInset.top
@@ -886,8 +889,7 @@ struct IOSChapterTextView: UIViewRepresentable {
 
         func trackChapterPull(_ scrollView: UIScrollView, at point: CGPoint) {
             guard chapterPullActive else { return }
-            guard let view = scrollView as? UITextView, view.selectedRange.length == 0,
-                  pinchStartSize == nil,
+            guard let view = scrollView as? UITextView, permitsChapterNavigation(in: view),
                   let origin = chapterPullOrigin else { cancelChapterPull(); return }
             // Window-space touch travel survives clamped short-page scrolling
             // and fast/coalesced input; UIScrollView may reset pan translation.
@@ -936,12 +938,20 @@ struct IOSChapterTextView: UIViewRepresentable {
             parent.onChapterPullCommit(direction)
         }
 
-        func cancelChapterPull() {
+        func cancelChapterPull(deferFeedback: Bool = false) {
             pendingChapterPullCommit = nil
             chapterPullActive = false
             chapterPullOrigin = nil
             chapterPullIntent.cancel()
-            publishChapterPull(nil)
+            if deferFeedback, chapterPull != nil {
+                chapterPull = nil
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, chapterPull == nil else { return }
+                    parent.onChapterPull(nil)
+                }
+            } else {
+                publishChapterPull(nil)
+            }
         }
 
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -1428,7 +1438,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             }
 
             // Keep navigation in the outer margin. Wider reading layouts leave less margin for this gesture.
-            guard parent.selectedVerses.isEmpty else { return nil }
+            guard permitsChapterNavigation(in: view) else { return nil }
             let x = point.x - view.bounds.minX
             let inset = view.textContainerInset
             let fragmentPadding = view.textContainer.lineFragmentPadding
@@ -1500,7 +1510,8 @@ struct IOSChapterTextView: UIViewRepresentable {
             case let .verse(verse, _):
                 bodyTapIntent.marker(verse: verse, point: gesture.location(in: view.window), time: pendingTapTimestamp)
                 toggleVerse(verse, in: view)
-            case let .chapterStep(step): parent.onStep(step)
+            case let .chapterStep(step):
+                if permitsChapterNavigation(in: view) { parent.onStep(step) }
             case let .strongs(id, verse):
                 lastStrongsTap = (id, ProcessInfo.processInfo.systemUptime)
                 parent.onStrongs(id, verse)
@@ -1552,7 +1563,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             guard let view = gesture.view as? UITextView else { return false }
             if gesture is UITapGestureRecognizer { traceTap("begin-tap", in: view); return true }
             if gesture is UIPinchGestureRecognizer { return view.selectedRange.length == 0 }
-            guard permitsChapterSwipe(in: view) else {
+            guard permitsChapterNavigation(in: view) else {
                 IOSNavigationGestureDiagnostics.mark("chapter-reject-selection-or-pinch")
                 IOSNavigationGestureDiagnostics.measure("chapter-native-selection-length", CGFloat(view.selectedRange.length))
                 IOSNavigationGestureDiagnostics.measure("chapter-selection-count", CGFloat(parent.selectedVerses.count))
@@ -1583,6 +1594,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             switch gesture.state {
             case .began:
                 cancelChapterSwipe()
+                cancelChapterPull()
                 pinchStartSize = parent.baseFontSize
             case .changed:
                 guard let start = pinchStartSize, gesture.scale.isFinite else { return }
@@ -1614,12 +1626,14 @@ struct IOSChapterTextView: UIViewRepresentable {
             return true
         }
 
-        private func permitsChapterSwipe(in view: UITextView) -> Bool {
-            parent.selectedVerses.isEmpty && view.selectedRange.length == 0 && pinchStartSize == nil
+        private func permitsChapterNavigation(in view: UITextView) -> Bool {
+            HorizontalNavigationIntent.permitsChapterNavigation(nativeSelectionLength: view.selectedRange.length,
+                                                                 isPinching: pinchStartSize != nil)
         }
 
         @objc func legacySwipe(_ gesture: UISwipeGestureRecognizer) {
-            guard gesture.state == .recognized, parent.selectedVerses.isEmpty, pinchStartSize == nil else { return }
+            guard gesture.state == .recognized, let view = gesture.view as? UITextView,
+                  permitsChapterNavigation(in: view) else { return }
             parent.onStep(gesture.direction == .left ? 1 : -1)
         }
 
@@ -1631,7 +1645,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             case .began:
                 guard let direction = HorizontalNavigationIntent.initialDirection(
                     translation: NavigationPanGestureRecognizer.travel(of: gesture), velocity: gesture.velocity(in: view)),
-                    permitsChapterSwipe(in: view), parent.canSwipeChapter(direction) else { return }
+                    permitsChapterNavigation(in: view), parent.canSwipeChapter(direction) else { return }
                 cancelChapterPull()
                 chapterSwipe = ChapterSwipe(direction: direction, passageID: parent.passageId, positionEpoch: parent.positionEpoch)
             case .changed, .ended:
@@ -1641,7 +1655,7 @@ struct IOSChapterTextView: UIViewRepresentable {
                 return
             }
             guard var swipe = chapterSwipe, swipe.passageID == parent.passageId,
-                  swipe.positionEpoch == parent.positionEpoch, permitsChapterSwipe(in: view),
+                  swipe.positionEpoch == parent.positionEpoch, permitsChapterNavigation(in: view),
                   parent.canSwipeChapter(swipe.direction) else {
                 cancelChapterSwipe()
                 return
