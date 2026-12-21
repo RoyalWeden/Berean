@@ -747,7 +747,12 @@ public final class NotesService: @unchecked Sendable {
             var children: [String?: [String]] = [:]
             for r in try db.query("SELECT id, parent_id FROM note_folders") { children[r["parent_id"]?.string, default: []].append(r["id"]?.string ?? "") }
             var stack = [id], toDelete: [String] = []
-            while let cur = stack.popLast() { toDelete.append(cur); stack += children[cur] ?? [] }
+            var seen = Set<String>()
+            while let cur = stack.popLast() {
+                guard seen.insert(cur).inserted else { throw FolderChangeError.invalidHierarchy }
+                toDelete.append(cur)
+                stack += children[cur] ?? []
+            }
             let n = now()
             for fid in toDelete {
                 trashed += try db.query("SELECT id FROM notes WHERE folder_id = ? AND deleted_at IS NULL", [.text(fid)]).compactMap { $0["id"]?.string }
@@ -763,12 +768,17 @@ public final class NotesService: @unchecked Sendable {
     /// Nests a folder; refuses a move that would create a cycle.
     @discardableResult
     public func setFolderParent(_ id: String, _ parentId: String?) throws -> Bool {
-        var cur = parentId
-        while let c = cur {
-            if c == id { return false }
-            cur = try db.query("SELECT parent_id FROM note_folders WHERE id = ?", [.text(c)]).first?["parent_id"]?.string
+        let moved = try tx {
+            var seen: Set<String> = [id]
+            var cur = parentId
+            while let c = cur {
+                guard seen.insert(c).inserted,
+                      let row = try db.query("SELECT parent_id FROM note_folders WHERE id = ?", [.text(c)]).first else { return false }
+                cur = row["parent_id"]?.string
+            }
+            return try db.run("UPDATE note_folders SET parent_id = ? WHERE id = ?", [Self.t(parentId), .text(id)]).changes == 1
         }
-        try db.run("UPDATE note_folders SET parent_id = ? WHERE id = ?", [Self.t(parentId), .text(id)])
+        guard moved else { return false }
         onChange("note_folder", id, "upsert")
         return true
     }

@@ -2883,7 +2883,7 @@ final class AppModel {
     /// Creates a note, optionally opening the Notes space instead of leaving navigation to the caller.
     @discardableResult
     func newNote(verseRef: String? = nil, textId: String = "kjva", title: String? = nil, content: String = "",
-                 openEditor: Bool = true) -> String? {
+                 openEditor: Bool = true, folderId: String? = nil) -> String? {
         guard let notes else { libraryError = "The library is not open."; return nil }
         do {
             let label = verseRef.flatMap { r -> String? in
@@ -2891,7 +2891,7 @@ final class AppModel {
                 guard p.count == 3, let c = Int(p[1]), let v = Int(p[2]) else { return nil }
                 return ResolvedPassage(textId: textId, bookId: p[0], chapter: c, verse: v).label
             }
-            let n = try notes.create(.init(type: verseRef == nil ? "general" : "verse", title: title ?? label ?? "", content: content, verseRef: verseRef, textId: textId)).note
+            let n = try notes.create(.init(type: verseRef == nil ? "general" : "verse", title: title ?? label ?? "", content: content, verseRef: verseRef, textId: textId, folderId: folderId)).note
             if openEditor { openNote(n.id) }
             return n.id
         } catch { libraryError = "Could not create the note: \(error)"; return nil }

@@ -475,12 +475,28 @@ struct NotesHomeView: View {
         .task(id: work) { await runSearch(work) }
         .alert("New Folder", isPresented: Binding(get: { newFolderParent != nil }, set: { if !$0 { newFolderParent = nil } })) {
             TextField("Name", text: $folderName)
-            Button("Create") { if let p = newFolderParent, !folderName.trimmingCharacters(in: .whitespaces).isEmpty { _ = try? app.notes?.createFolder(folderName, parentId: p) }; newFolderParent = nil }
+            Button("Create") {
+                guard let parent = newFolderParent else { return }
+                newFolderParent = nil
+                guard let notes = app.notes else { app.userMessage = "The notes library is unavailable."; return }
+                app.attempt("Couldn’t create the folder") {
+                    _ = try notes.createFolder(folderName.trimmingCharacters(in: .whitespacesAndNewlines), parentId: parent)
+                }
+            }
+            .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) { newFolderParent = nil }
         }
         .alert("Rename Folder", isPresented: Binding(get: { renamingFolder != nil }, set: { if !$0 { renamingFolder = nil } })) {
             TextField("Name", text: $folderName)
-            Button("Rename") { if let f = renamingFolder { try? app.notes?.renameFolder(f.id, to: folderName) }; renamingFolder = nil }
+            Button("Rename") {
+                guard let folder = renamingFolder else { return }
+                renamingFolder = nil
+                guard let notes = app.notes else { app.userMessage = "The notes library is unavailable."; return }
+                app.attempt("Couldn’t rename the folder") {
+                    try notes.renameFolder(folder.id, to: folderName.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+            .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) { renamingFolder = nil }
         }
         .confirmationDialog("Delete “\(deletingFolder?.name ?? "")”?", isPresented: Binding(get: { deletingFolder != nil }, set: { if !$0 { deletingFolder = nil } }), titleVisibility: .visible) {
@@ -608,8 +624,7 @@ struct NotesHomeView: View {
             choosingDailyDate = true
             return
         }
-        let id = app.newNote()
-        if let id, isUserFolder, let f = location { try? app.notes?.setFolder(id, f) }
+        _ = app.newNote(folderId: isUserFolder ? location : nil)
     }
 
     // MARK: search
@@ -859,7 +874,7 @@ struct NotesHomeView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("My Folders").font(.headline).accessibilityAddTraits(.isHeader)
                         VStack(alignment: .leading, spacing: 2) {
-                            ForEach(tree(parent: nil, depth: 0), id: \.0.id) { f, depth in
+                            ForEach(NoteFolder.rows(folders, expanded: expandedFolders), id: \.0.id) { f, depth in
                                 folderRow(f, depth: depth).id("folder:" + f.id)
                             }
                             if folders.isEmpty {
@@ -909,7 +924,7 @@ struct NotesHomeView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         #else
-        let folderTree = tree(parent: nil, depth: 0)
+        let folderTree = NoteFolder.rows(folders, expanded: expandedFolders)
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
@@ -1002,9 +1017,23 @@ struct NotesHomeView: View {
         restoredHomeVisit = visit
     }
 
-    func tree(parent: String?, depth: Int) -> [(NoteFolder, Int)] {
-        folders.filter { $0.parentId == parent }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            .flatMap { [($0, depth)] + (expandedFolders.contains($0.id) ? tree(parent: $0.id, depth: depth + 1) : []) }
+    private func moveNotes(_ ids: [String], to folder: String?) {
+        guard ownsNotesHome else { return }
+        guard let notes = app.notes else { app.userMessage = "The notes library is unavailable."; return }
+        app.attempt("Couldn’t move the notes") {
+            try notes.moveNotes(ids, to: folder)
+            selectedNotes.subtract(ids)
+        }
+    }
+
+    private func moveFolder(_ id: String, to parent: String?) {
+        guard ownsNotesHome else { return }
+        guard let notes = app.notes else { app.userMessage = "The notes library is unavailable."; return }
+        app.attempt("Couldn’t move the folder") {
+            if try !notes.setFolderParent(id, parent) {
+                app.userMessage = "This folder can’t be moved there. Choose another destination."
+            }
+        }
     }
 
     private var expandedFolders: Set<String> {
@@ -1080,12 +1109,15 @@ struct NotesHomeView: View {
         }
         .padding(.leading, CGFloat(depth) * 16)
         .contextMenu {
-            Button("New Note Here") { if let id = app.newNote() { try? app.notes?.setFolder(id, f.id) } }
+            Button("New Note Here") { _ = app.newNote(folderId: f.id) }
             Button("New Subfolder…") { folderName = ""; newFolderParent = .some(f.id) }
             Button("Rename…") { folderName = f.name; renamingFolder = f }
             Menu("Move to") {
-                Button("Top Level") { _ = try? app.notes?.setFolderParent(f.id, nil) }
-                ForEach(folders.filter { $0.id != f.id }) { o in Button(o.name) { _ = try? app.notes?.setFolderParent(f.id, o.id) } }
+                Button("Top Level") { moveFolder(f.id, to: nil) }.disabled(f.parentId == nil)
+                ForEach(NoteFolder.rows(folders, excluding: f.id), id: \.0.id) { o, depth in
+                    Button(String(repeating: "  ", count: min(depth, 8)) + o.name) { moveFolder(f.id, to: o.id) }
+                        .disabled(f.parentId == o.id)
+                }
             }
             Divider()
             Button("Delete…", role: .destructive) { deletingFolder = f }
@@ -1191,7 +1223,7 @@ struct NotesHomeView: View {
                     if !subs.isEmpty {
                         collapsibleSectionHeading("Folders", id: "subfolders", count: subs.count)
                         if !isSectionCollapsed("subfolders") {
-                            ForEach(tree(parent: location, depth: 0), id: \.0.id) { folder, depth in
+                            ForEach(NoteFolder.rows(folders, under: location, expanded: expandedFolders), id: \.0.id) { folder, depth in
                                 folderRow(folder, depth: depth).padding(.vertical, 6).id("folder:" + folder.id)
                             }
                         }
@@ -1411,12 +1443,9 @@ struct NotesHomeView: View {
             }
             .disabled(ids.isEmpty)
             Menu {
-                Button("No Folder") { app.attempt("Couldn’t move the notes") { for id in ids { try app.notes?.setFolder(id, nil) } }; selectedNotes = [] }
-                ForEach(tree(parent: nil, depth: 0), id: \.0.id) { f, d in
-                    Button(String(repeating: "  ", count: d) + f.name) {
-                        app.attempt("Couldn’t move the notes") { for id in ids { try app.notes?.setFolder(id, f.id) } }
-                        selectedNotes = []
-                    }
+                Button("No Folder") { moveNotes(ids, to: nil) }
+                ForEach(NoteFolder.rows(folders), id: \.0.id) { f, d in
+                    Button(String(repeating: "  ", count: min(d, 8)) + f.name) { moveNotes(ids, to: f.id) }
                 }
             } label: { Label("Move", systemImage: "folder") }
             .disabled(ids.isEmpty)
@@ -1706,8 +1735,11 @@ struct NotesHomeView: View {
         Button(n.pinned ? "Unpin" : "Pin") { try? app.notes?.setPinned(n.id, !n.pinned) }
         if NotesService.systemFolder(n) == nil || n.folderId != nil {
             Menu("Move to Folder") {
-                Button("No Folder") { try? app.notes?.setFolder(n.id, nil) }
-                ForEach(tree(parent: nil, depth: 0), id: \.0.id) { f, d in Button(String(repeating: "  ", count: d) + f.name) { try? app.notes?.setFolder(n.id, f.id) } }
+                Button("No Folder") { moveNotes([n.id], to: nil) }.disabled(n.folderId == nil)
+                ForEach(NoteFolder.rows(folders), id: \.0.id) { f, d in
+                    Button(String(repeating: "  ", count: min(d, 8)) + f.name) { moveNotes([n.id], to: f.id) }
+                        .disabled(n.folderId == f.id)
+                }
             }
         }
         Menu("Status") {
