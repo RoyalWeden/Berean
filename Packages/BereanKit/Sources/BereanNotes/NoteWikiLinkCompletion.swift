@@ -7,9 +7,21 @@ public struct NoteWikiLinkTarget: Equatable, Sendable, Identifiable {
 }
 
 extension NotesService {
+    // Completion and opening must agree on eligibility and duplicate precedence.
+    private static let wikiTitles = "SELECT id, title FROM notes WHERE deleted_at IS NULL AND title <> '' ORDER BY updated_at DESC, id"
+
+    /// Stop at the first matching title without decoding bodies or storing every candidate.
+    /// SQLite NOCASE alone would miss non-ASCII case pairs.
+    public func wikiLinkTargetID(for title: String) throws -> String? {
+        guard !title.isEmpty else { return nil }
+        return try db.query(Self.wikiTitles, matching: { row in
+            row["title"]?.string?.caseInsensitiveCompare(title) == .orderedSame
+        }, limit: 1).first?["id"]?.string
+    }
+
     /// Completion needs titles only, including older notes beyond the paged Notes list.
     public func wikiLinkTargets() throws -> [NoteWikiLinkTarget] {
-        try db.query("SELECT id, title FROM notes WHERE deleted_at IS NULL AND title <> '' ORDER BY updated_at DESC, id")
+        try db.query(Self.wikiTitles)
             .compactMap { row in
                 guard let id = row["id"]?.string, let title = row["title"]?.string else { return nil }
                 return NoteWikiLinkTarget(id: id, title: title)

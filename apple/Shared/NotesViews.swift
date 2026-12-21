@@ -1803,8 +1803,18 @@ struct NoteDetailView: View {
                 routeFromEditor { app.visitScripture(passage, fromNote: id, title: name) }
                 return
             }
-            if let n = (try? app.notes?.all(limit: 2000))?.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }) {
-                routeFromEditor { app.openNote(n.id) }
+            guard let notes = app.notes else {
+                app.userMessage = "The notes library is unavailable."
+                return
+            }
+            do {
+                guard let target = try notes.wikiLinkTargetID(for: title) else {
+                    app.userMessage = "No note matches “\(title)”. Check the title or look in Trash."
+                    return
+                }
+                routeFromEditor { app.openNote(target) }
+            } catch {
+                app.userMessage = "Couldn’t look up this note. Try opening the link again."
             }
             return
         }

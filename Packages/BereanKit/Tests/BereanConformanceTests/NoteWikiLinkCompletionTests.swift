@@ -12,6 +12,26 @@ struct NoteWikiLinkCompletionTests {
         #expect(targets.map(\.id) == ["newer", "older"])
         #expect(targets.map(\.title) == ["Study", "שָׁלוֹם"])
     }
+    @Test func openingMatchesCompletionBeyondTheFirstTwoThousandNotes() throws {
+        let db = try SQLiteConnection(readWritePath: ":memory:", create: true)
+        try db.exec("""
+            CREATE TABLE notes (id TEXT, title TEXT, deleted_at INTEGER, updated_at INTEGER);
+            WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2001)
+            INSERT INTO notes SELECT 'n'||i, 'Study '||i, NULL, i FROM n;
+            INSERT INTO notes VALUES ('b','Été',NULL,0), ('a','Été',NULL,0),
+                ('trash','Été',1,4000), ('old','Été',NULL,-1), ('blank','',NULL,5000);
+            """)
+        let service = NotesService(db: db)
+        let titles = try service.wikiLinkTargets()
+        #expect(titles.firstIndex { $0.title == "Été" } == 2001)
+        #expect(try service.wikiLinkTargetID(for: "ÉTÉ") == "a")
+        #expect(try service.wikiLinkTargetID(for: "study 1") == "n1")
+        #expect(try service.wikiLinkTargetID(for: "Study") == nil)
+        #expect(try service.wikiLinkTargetID(for: "") == nil)
+        try db.exec("DROP TABLE notes")
+        #expect(throws: SQLiteError.self) { try service.wikiLinkTargetID(for: "Été") }
+    }
+
     private func detect(_ text: String) -> NoteWikiLinkCompletion? {
         NoteWikiLinkCompletion.detect(in: text, selection: NSRange(location: (text as NSString).length, length: 0))
     }
