@@ -11,6 +11,11 @@ import BereanNotes
     static let domainNotes = "notes", domainBooks = "books", domainWorkspaces = "workspaces", domainSessions = "sessions"
     private static var indexedBooksFor: String?
     private static var pending: Task<Void, Never>?
+    private static var noteRefresh: Task<Void, Never>?
+    private static var noteFormatting: Task<[String]?, Never>?
+    private static var noteRequest = UUID()
+    private static weak var publishedLibrary: NotesService?
+    private static var publishedRevision: Int?
 
     static func link(_ route: String) -> String { "\(DeepLink.nativeDevScheme)://\(route)" }
 
@@ -35,16 +40,7 @@ import BereanNotes
     static func refresh(_ app: AppModel) {
         guard CSSearchableIndex.isIndexingAvailable(), let notes = app.notes else { return }
         let index = CSSearchableIndex.default()
-        let all = (try? notes.all(limit: 2000)) ?? []
-        let noteItems = all.filter { $0.deletedAt == nil }.map { n in
-            item(link("note/\(n.id)"), title: n.title.isEmpty ? "Untitled note" : n.title,
-                 text: String(MarkdownLiveSpans.plainText(n.content).split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(600)),
-                 keywords: ["note"] + n.tags + (n.verseRef.map { [$0.replacingOccurrences(of: ".", with: " ")] } ?? []), domain: domainNotes)
-        }
-        // Replace the whole notes domain so deleted notes disappear too.
-        index.deleteSearchableItems(withDomainIdentifiers: [domainNotes]) { _ in
-            index.indexSearchableItems(noteItems) { _ in }
-        }
+        refreshNotes(notes, revision: app.notesRevision)
         let workspaces = app.savedWorkspaces.map { w in
             item(link("workspace?name=\(w.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? w.name)"),
                  title: w.name, text: "Saved workspace", keywords: ["workspace", "layout"], domain: domainWorkspaces)
@@ -67,6 +63,52 @@ import BereanNotes
                      keywords: ["Bible", "Scripture", b.book.shortName], domain: domainBooks)
             }
             index.deleteSearchableItems(withDomainIdentifiers: [domainBooks]) { _ in index.indexSearchableItems(books) { _ in } }
+        }
+    }
+
+    /// Keep library reads on their owning actor. Formatting a large collection
+    /// of rich notes must not block launch, typing or the first reader gesture.
+    private static func refreshNotes(_ notes: NotesService, revision: Int) {
+        let request = UUID()
+        noteRequest = request
+        noteFormatting?.cancel()
+        let previous = noteRefresh
+        noteRefresh = Task { @MainActor in
+            // A replacement that already deleted its domain must finish indexing
+            // before the next one starts. A failed read never means an empty library.
+            await previous?.value
+            guard request == noteRequest,
+                  publishedLibrary !== notes || publishedRevision != revision,
+                  let snapshot = try? notes.all(limit: 2000) else { return }
+            let formatting = Task.detached(priority: .utility) { () -> [String]? in
+                var previews: [String] = []
+                for note in snapshot {
+                    guard !Task.isCancelled else { return nil }
+                    let text = MarkdownLiveSpans.plainText(note.content)
+                    previews.append(String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(600)))
+                }
+                return previews
+            }
+            noteFormatting = formatting
+            guard let previews = await formatting.value, request == noteRequest else { return }
+            noteFormatting = nil
+            let items = zip(snapshot, previews).map { n, preview in
+                item(link("note/\(n.id)"), title: n.title.isEmpty ? "Untitled note" : n.title,
+                     text: preview, keywords: ["note"] + n.tags + (n.verseRef.map {
+                         [$0.replacingOccurrences(of: ".", with: " ")]
+                     } ?? []), domain: domainNotes)
+            }
+            let index = CSSearchableIndex.default()
+            publishedRevision = nil
+            do {
+                try await index.deleteSearchableItems(withDomainIdentifiers: [domainNotes])
+                if !items.isEmpty { try await index.indexSearchableItems(items) }
+                publishedLibrary = notes
+                publishedRevision = revision
+            } catch {
+                // A later refresh may retry. Do not log note content or titles.
+                NSLog("Berean could not refresh the Spotlight notes index.")
+            }
         }
     }
 

@@ -45,7 +45,7 @@ struct BereanIOSApp: App {
                     #endif
                 }
                 .onChange(of: app.notesRevision) { SpotlightIndex.scheduleRefresh(app) }
-                .onChange(of: app.savedWorkspaces.count) { SpotlightIndex.scheduleRefresh(app) }
+                .onChange(of: app.savedWorkspaces.map(\.name)) { SpotlightIndex.scheduleRefresh(app) }
                 .onChange(of: app.defaultText) { SpotlightIndex.scheduleRefresh(app) }
                 .onChange(of: indexedWorkspaces) { SpotlightIndex.scheduleRefresh(app) }
         }
