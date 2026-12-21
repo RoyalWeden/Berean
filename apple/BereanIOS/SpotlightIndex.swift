@@ -148,11 +148,11 @@ import BereanNotes
             // MainActor isolation or capture note titles in diagnostics.
             let counts = OSAllocatedUnfairLock(initialState: (notes: 0, sessions: 0))
             query.foundItemsHandler = { @Sendable items in
+                let notes = items.count { $0.domainIdentifier == "notes" }
+                let sessions = items.count { $0.domainIdentifier == "sessions" }
                 counts.withLock { totals in
-                    for item in items {
-                        if item.domainIdentifier == "notes" { totals.notes += 1 }
-                        if item.domainIdentifier == "sessions" { totals.sessions += 1 }
-                    }
+                    totals.notes += notes
+                    totals.sessions += sessions
                 }
             }
             query.completionHandler = { @Sendable error in
