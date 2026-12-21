@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 21 · Prepared edge targeting, single-use drop validation and same-note exclusion for future split views. No visible split UI yet. [CC65](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Delayed verse and inspector actions no longer follow the user into another tab. Editors check their source document before navigation and toolbar actions. [CC64](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Tag matches now open in place. Sparse verse selections stay separate, graph edits report failures and tag lists fetch verse locations in bulk. [CC63](INTERACTION-AUDIT-2026-12-21.md).

@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 21 · Use current document identities on both preview and commit. Reject competing editors including hidden leaves, leaving ordinary duplicate tabs intact. [CC65](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Keep editor saves independent of active focus. Bind inspector requests to the host instance and consume each deferred action at most once. [CC64](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Keep missing-source tag merge behavior compatible with the original. Reject missing destinations and self-merges. Reposition pinned nodes in one database statement. [CC63](INTERACTION-AUDIT-2026-12-21.md).

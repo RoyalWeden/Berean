@@ -458,3 +458,23 @@ Historical working state; current summaries and focused reports supersede runtim
 **Safe state.** Original isolated QA rows intact, ten Mac and nine phone tabs. Simulator shut down. No production, signing, sync or input changes. Receipt in build/apple/qa-evidence/20261212/owner-ready-artifacts.json. Live tag UI, software keyboard overlap with Find, Mac Presenter motion and device appearance switching still need visual checks.
 
 **Next.** Read the interaction audit, AI-WORK-QUEUE and TAB-SPLIT-DESIGN. Codex owns CC57 explicit iOS host and editor command ownership. Claude can run the CC61–63 UI matrices independently. Keep copy/Back crash checks, gesture timing and neural Read Aloud open. PDF deferred. All workers continually refresh HANDOFF and CURRENT-STATE, verify owner builds and restore input. Check CI. Owner alone merges 22 → 23 after retarget and green → 24. Keep PR24 draft.
+
+## Before CC65 · HANDOFF
+
+**Migration ACTIVE.** December 21 · Ready source `5486e7f0` in ~/Berean-native. Mac, device and simulator signatures, development IDs, signing configuration, both icon appearances and isolated data verified. Quit the older Dev Mac app first. No phone install.
+
+**Latest.** Explicit iOS tab host, delayed sheet destinations scoped to the original visit, editor commands scoped to their tab on both systems. CC63 tag changes and CC62 Presenter, workspace, Find and icon changes included. [Evidence and open checks](INTERACTION-AUDIT-2026-12-21.md). 592 shared tests in 142 suites and 12 simulator tests at unchanged package source. The expanded horizontal navigation harness passed. New simulator app launched showing the existing formatted QA note and nine tabs. Formatting menu interaction remains unconfirmed.
+
+**Safe state.** Ten Mac and nine simulator tabs, original QA rows unchanged. Simulator Home confirmed, capture off, shut down. No physical install, production, signing configuration, input or sync changes. See build/apple/qa-evidence/20261212/owner-ready-artifacts.json. Recheck signatures and current CI before more work.
+
+**Next.** Read the interaction audit, AI-WORK-QUEUE and TAB-SPLIT-DESIGN. Codex owns CC57 command routing and duplicate-editor safeguards. No generic split UI yet. Claude can independently verify the CC61–64 visual matrices, especially live Mac Presenter, iPhone Find with the software keyboard and dismissal races. Preserve copy/Back crash investigation, gesture timing and neural Read Aloud. PDF deferred. Owner alone merges 22 → 23 after retarget and green → 24. Keep PR24 draft. Every worker continually updates HANDOFF and CURRENT-STATE, verifies ready products and restores input before stopping.
+
+## Before CC65 · CURRENT-STATE
+
+**Migration ACTIVE.** December 21 · Ready source `5486e7f0` in ~/Berean-native. Mac, device and simulator signatures, development IDs, signing configuration, both icon appearances and isolated data verified. Quit the older Dev Mac app first. No phone install.
+
+**Latest.** Explicit iOS tab host, delayed sheet destinations scoped to the original visit, editor commands scoped to their tab on both systems. CC63 tag changes and CC62 Presenter, workspace, Find and icon changes included. [Evidence and open checks](INTERACTION-AUDIT-2026-12-21.md). 592 shared tests in 142 suites and 12 simulator tests at unchanged package source. The expanded horizontal navigation harness passed. New simulator app launched showing the existing formatted QA note and nine tabs. Formatting menu interaction remains unconfirmed.
+
+**Safe state.** Ten Mac and nine simulator tabs, original QA rows unchanged. Simulator Home confirmed, capture off, shut down. No physical install, production, signing configuration, input or sync changes. See build/apple/qa-evidence/20261212/owner-ready-artifacts.json. Recheck signatures and current CI before more work.
+
+**Next.** Read the interaction audit, AI-WORK-QUEUE and TAB-SPLIT-DESIGN. Codex owns CC57 command routing and duplicate-editor safeguards. No generic split UI yet. Claude can independently verify the CC61–64 visual matrices, especially live Mac Presenter, iPhone Find with the software keyboard and dismissal races. Preserve copy/Back crash investigation, gesture timing and neural Read Aloud. PDF deferred. Owner alone merges 22 → 23 after retarget and green → 24. Keep PR24 draft. Every worker continually updates HANDOFF and CURRENT-STATE, verifies ready products and restores input before stopping.

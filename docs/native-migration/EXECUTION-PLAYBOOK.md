@@ -1,5 +1,7 @@
 # Berean Native Migration — Persistent Execution Playbook
 
+December 21 · Run PaneDocumentsTests and PaneLayoutTests together. Check editor conflicts on select, undo, redo and a tab changing content between preview and drop. [CC65](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Run the horizontal-navigation harness for deferred destinations as well as gestures. A → B → A must cancel the original action. [CC64](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Run python3 scripts/native/app-icon/verify.py from the ready checkout after building all three Debug products to confirm both appearances survived asset compilation. [CC63](INTERACTION-AUDIT-2026-12-21.md).

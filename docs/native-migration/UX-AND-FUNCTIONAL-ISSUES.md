@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 21 · Sidebar row drops still accept text and use remembered local state. Verify cancellation followed by an unrelated text drop cannot reorder or pin a tab. [CC65](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Verify the live formatting menu, dismissed inspector navigation, software keyboard clearance and Presenter end motion. Isolated launch alone does not verify interaction. [CC64](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Tag list and graph failures now surface. Verify Retry, interrupted edge-note edits, sparse passage selection and navigation with live UI. No durable failed edge-note recovery yet. [CC63](INTERACTION-AUDIT-2026-12-21.md).
