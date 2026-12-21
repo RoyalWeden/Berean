@@ -2274,7 +2274,7 @@ struct ScriptureView: View {
     private func passagePickerButton(_ st: BibleState) -> some View {
         Button { pickerShown.toggle() } label: {
             #if os(iOS)
-            let title = Text(Reference.readerChapterLabel(st.bookId, st.chapter, textId: st.translation))
+            let title = Text(Reference.phonePassageTitle(st.bookId, st.chapter, textId: st.translation))
                 .font(.subheadline.weight(.semibold))
             // The edition-switch button carries LXX when present, leaving the
             // full two-line title for the passage and its chapter number.

@@ -983,6 +983,18 @@ extension Reference {
         return bookChapterLabel(bookId, chapter: Double(chapter))
     }
 
+    #if os(iOS)
+    /// Keep the volume and chapter together in the narrow floating picker.
+    /// Only the presentation changes. Copy and navigation keep the full reference.
+    static func phonePassageTitle(_ bookId: String, _ chapter: Int, textId: String) -> String {
+        if textId == "recog_clement", bookId.hasPrefix("RCL"),
+           let book = Int(bookId.dropFirst(3)), (1...10).contains(book) {
+            return "Recognitions\nBook \(book) · Ch. \(displayChapterString(bookId, chapter))"
+        }
+        return readerChapterLabel(bookId, chapter, textId: textId)
+    }
+    #endif
+
     /// The chapter number as shown to readers (custom-numbered books such as Recognitions 3 differ from storage).
     static func displayChapterString(_ bookId: String, _ stored: Int) -> String {
         let d = displayChapter(bookId, Double(stored))

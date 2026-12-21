@@ -2751,7 +2751,8 @@ struct CompareView: View {
             #endif
         } label: {
             #if os(iOS)
-            let title = Text(chapter).font(.subheadline.weight(.semibold))
+            let title = Text(Reference.phonePassageTitle(column.book, column.chapter, textId: column.text))
+                .font(.subheadline.weight(.semibold))
             let qualifier = Text(edition.isEmpty ? "" : " LXX")
                 .font(.caption2.weight(.medium)).foregroundColor(.secondary)
             Text("\(title)\(qualifier)")
