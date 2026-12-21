@@ -110,3 +110,40 @@ struct VerseTagSearchIndexTests {
         }
     }
 }
+
+extension VerseTagSearchIndexTests {
+    @Test func openingMembersPreservesGapsAndChapterBoundaries() throws {
+        var sparse = member("start", book: "JHN", chapter: 3, verses: [17, 13, 14, 17, 20, 19])
+        sparse.verses += member("next", book: "JHN", chapter: 4, verses: [15]).verses
+        sparse.verses += member("other", book: "GEN", chapter: 3, verses: [18]).verses
+        #expect(sparse.firstChapterRuns == [13...14, 17...17, 19...20])
+        #expect(member("chapter", book: "SIR", chapter: 0, whole: true).firstChapterRuns.isEmpty)
+    }
+
+    @Test func mergingMissingOrSameTagsLeavesOriginalMembershipIntact() throws {
+        let db = try SQLiteConnection(readWritePath: ":memory:", create: true)
+        try Migrator.migrate(db)
+        let tags = VerseTagsService(db: db)
+        let list = try tags.addMembers(newTagNames: ["A", "B"], ranges: [
+            .init(bookId: "JHN", chapter: 3, spans: [(1, 1), (3, 5)]),
+            .init(bookId: "SIR", chapter: 0, whole: true)], label: "Example")
+        let a = try #require(list.first { $0.name == "A" }?.id)
+        let b = try #require(list.first { $0.name == "B" }?.id)
+        let original = try tags.members([a,b])
+        #expect(original.count == 2)
+        #expect(original.allSatisfy { $0.firstChapterRuns == [1...1, 3...5] && $0.wholeChapters.first?.chapter == 0 })
+        for (source, target) in [(a,a), (a,"missing")] {
+            #expect(throws: VerseTagsService.MergeError.self) { _ = try tags.merge(source, into: target) }
+            #expect(try tags.members([a,b]) == original)
+        }
+        try tags.merge("missing", into: b)
+        #expect(try tags.members([a,b]) == original)
+        try db.exec("CREATE TRIGGER fail_merge BEFORE DELETE ON verse_tags BEGIN SELECT RAISE(ABORT, 'blocked'); END")
+        #expect(throws: SQLiteError.self) { _ = try tags.merge(a, into: b) }
+        #expect(try tags.members([a,b]) == original)
+        try db.exec("DROP TRIGGER fail_merge")
+        try tags.merge(a, into: b)
+        #expect(try tags.members([a]).isEmpty)
+        #expect(try tags.members([b]).count == 2)
+    }
+}

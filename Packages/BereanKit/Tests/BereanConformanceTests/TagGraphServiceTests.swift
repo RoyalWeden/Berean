@@ -83,3 +83,26 @@ import BereanWorkspace
         } }
     }
 }
+
+extension TagGraphServiceTests {
+    @Test func rearrangePreservesPositionsOnFailureAndPublishesOnlyChangedPins() throws {
+        let (db, tags, graph, log) = try setup()
+        for name in ["A", "B", "C"] { try tags.create(name) }
+        try graph.setTagPosition("t1", x: 10, y: 12, pinned: true)
+        try graph.setTagPosition("t2", x: 20, y: 30, pinned: true)
+        try graph.setTagPosition("t3", x: 40, y: 50, pinned: false)
+        let before = try tags.list()
+        let count = log.items.count
+        try db.exec("CREATE TRIGGER fail_unpin BEFORE UPDATE ON verse_tags WHEN OLD.id = 't2' BEGIN SELECT RAISE(ABORT, 'blocked'); END")
+        #expect(throws: SQLiteError.self) { try graph.unpinAll() }
+        #expect(try tags.list() == before)
+        #expect(log.items.count == count)
+        try db.exec("DROP TRIGGER fail_unpin")
+        try graph.unpinAll()
+        try graph.unpinAll()
+        let after = try tags.list()
+        #expect(after.allSatisfy { !$0.graphPinned })
+        #expect(after.filter { $0.graphX != nil || $0.graphY != nil }.map(\.id) == ["t3"])
+        #expect(log.items.dropFirst(count).map(\.id).sorted() == ["t1", "t2"])
+    }
+}

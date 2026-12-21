@@ -7,6 +7,14 @@ import BereanNotes
 /// verses). Dragging a node pins it where dropped (saved to `verse_tags.graph_x/y/pinned`, as the
 /// original); dragging empty space pans; pinch / ⌘-scroll zooms. Same tables, no new keys.
 struct TagGraphView: View {
+    let tabID: String
+    @State private var graphFailed = false
+    @State private var membersFailed = false
+    @State private var loadedTag: String?
+    private struct MemberRequest: Equatable {
+        let tag: String?
+        let revision: Int
+    }
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -45,7 +53,11 @@ struct TagGraphView: View {
                     .onChange(of: geo.size) { _, size in viewSize = size }
                 controls
                     .padding(12)
-                if graph.tags.isEmpty {
+                if graphFailed {
+                    ReaderAnnotationWarning(unavailable: ["Tag graph"], retry: reload)
+                        .background(.regularMaterial, in: .rect(cornerRadius: 12))
+                        .padding(.horizontal, 12).padding(.top, 72)
+                } else if graph.tags.isEmpty {
                     ContentUnavailableView("No tags yet", systemImage: "point.3.connected.trianglepath.dotted",
                                            description: Text("Tag verses to see how your topics connect."))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -62,7 +74,7 @@ struct TagGraphView: View {
         }
         .clipped()
         .task(id: app.tagsRevision) { reload() }
-        .task(id: selectedTag) { members = selectedTag.flatMap { try? app.verseTags?.members([$0]) } ?? [] }
+        .task(id: MemberRequest(tag: selectedTag, revision: app.tagsRevision)) { reloadMembers() }
         .onDisappear { settleTask?.cancel() }
     }
 
@@ -92,8 +104,19 @@ struct TagGraphView: View {
 
     // MARK: data + simulation
 
+    private func reloadMembers() {
+        guard !Task.isCancelled else { return }
+        if loadedTag != selectedTag { members = []; loadedTag = selectedTag }
+        membersFailed = false
+        guard let selectedTag else { return }
+        guard let values = try? app.verseTags?.members([selectedTag]) else { membersFailed = true; return }
+        members = values
+    }
+
     private func reload() {
-        guard let loaded = try? app.tagGraph?.graph() else { return }
+        guard !Task.isCancelled else { return }
+        guard let loaded = try? app.tagGraph?.graph() else { graphFailed = true; return }
+        graphFailed = false
         let previous = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var seeded = TagForceLayout.seed(loaded.tags, edges: loaded.edges, center: (0, 0))
         for i in seeded.indices {
@@ -298,7 +321,7 @@ struct TagGraphView: View {
             }
             .onEnded { _ in
                 if let drag = dragNode, let n = nodes.first(where: { $0.id == drag.id }) {
-                    try? app.tagGraph?.setTagPosition(n.id, x: n.x, y: n.y, pinned: true)
+                    editGraph { try $0.setTagPosition(n.id, x: n.x, y: n.y, pinned: true) }
                     selectedTag = n.id
                 }
                 dragNode = nil
@@ -359,11 +382,11 @@ struct TagGraphView: View {
     }
 
     private func unpinAll() {
-        for t in graph.tags where t.graphPinned { try? app.tagGraph?.setTagPosition(t.id, x: nil, y: nil, pinned: false) }
-        nodes = []   // re-seed on the reload this triggers
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(260))
-            withAnimation(.smooth) { fit() }
+        editGraph { graph in
+            try graph.unpinAll()
+            nodes = []
+            reload()
+            fit()
         }
     }
 
@@ -393,7 +416,10 @@ struct TagGraphView: View {
             }
             Text(summary(tag)).font(.caption).foregroundStyle(.secondary)
             HStack(spacing: 8) {
-                Button("Show Verses", systemImage: "magnifyingglass") { app.openSearch("#\(tag.name)", reuseTab: false) }
+                Button("Show Verses", systemImage: "magnifyingglass") {
+                    guard ownsGraph else { return }
+                    app.openSearch("#" + tag.name, intent: .currentTab)
+                }
                 Menu("Connect", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
                     ForEach(graph.tags.filter { $0.id != tag.id && !connected.contains($0.id) }) { other in
                         Button("#\(other.name)") { connect(tag.id, other.id) }
@@ -401,7 +427,7 @@ struct TagGraphView: View {
                 }
                 .menuIndicator(.hidden)
                 if tag.graphPinned {
-                    Button("Unpin", systemImage: "pin.slash") { try? app.tagGraph?.setTagPosition(tag.id, x: nil, y: nil, pinned: false) }
+                    Button("Unpin", systemImage: "pin.slash") { editGraph { try $0.setTagPosition(tag.id, x: nil, y: nil, pinned: false) } }
                 }
             }
             .buttonStyle(.bordered).controlSize(.small).lineLimit(1)
@@ -451,7 +477,10 @@ struct TagGraphView: View {
                             }
                         }
                     }
-                    if !members.isEmpty {
+                    if membersFailed && loadedTag == tag.id {
+                        ReaderAnnotationWarning(unavailable: ["Tagged passages"], retry: reloadMembers)
+                    }
+                    if loadedTag == tag.id && !members.isEmpty {
                         section("Tagged") {
                             ForEach(members.prefix(40)) { m in
                                 Button { openMember(m) } label: {
@@ -490,26 +519,26 @@ struct TagGraphView: View {
                 Spacer()
                 Menu("Edit Connection", systemImage: "ellipsis.circle") {
                     Picker("Arrows", selection: Binding(get: { edge.arrows },
-                                                        set: { try? app.tagGraph?.updateEdge(edge.id, .init(arrows: $0)) })) {
+                                                        set: { updateConnection(edge.id, .init(arrows: $0)) })) {
                         Text("No Arrows").tag(TagEdgeArrows.none)
                         Text(outgoing ? "Toward #\(other?.name ?? "")" : "Toward #\(tagsById[id]?.name ?? "")").tag(TagEdgeArrows.forward)
                         Text(outgoing ? "From #\(other?.name ?? "")" : "From #\(tagsById[id]?.name ?? "")").tag(TagEdgeArrows.backward)
                         Text("Both Ways").tag(TagEdgeArrows.both)
                     }
                     Toggle("Dashed", isOn: Binding(get: { edge.dashed },
-                                                   set: { try? app.tagGraph?.updateEdge(edge.id, .init(dashed: $0)) }))
+                                                   set: { updateConnection(edge.id, .init(dashed: $0)) }))
                     Menu("Colour") {
-                        Button("Default") { try? app.tagGraph?.updateEdge(edge.id, .init(color: .some(nil))) }
+                        Button("Default") { updateConnection(edge.id, .init(color: .some(nil))) }
                         ForEach(["yellow", "red", "green", "blue", "purple"], id: \.self) { c in
-                            Button(c.capitalized) { try? app.tagGraph?.updateEdge(edge.id, .init(color: .some(c))) }
+                            Button(c.capitalized) { updateConnection(edge.id, .init(color: .some(c))) }
                         }
                     }
                     Divider()
-                    Button("Remove Connection", systemImage: "trash", role: .destructive) { try? app.tagGraph?.deleteEdge(edge.id) }
+                    Button("Remove Connection", systemImage: "trash", role: .destructive) { editGraph { try $0.deleteEdge(edge.id) } }
                 }
                 .labelStyle(.iconOnly).menuIndicator(.hidden).buttonStyle(.interactivePlain)
             }
-            EdgeNoteField(edgeID: edge.id, saved: edge.note)
+            EdgeNoteField(edgeID: edge.id, saved: edge.note).id(edge.id)
                 .padding(.leading, 22)
         }
         .padding(6)
@@ -525,22 +554,39 @@ struct TagGraphView: View {
         }
     }
 
-    private func connect(_ a: String, _ b: String) {
-        guard let result = try? app.tagGraph?.createEdge(a, b) else { return }
-        switch result {
-        case .created(let e): selectedEdge = e.id
-        case .conflict(let existing): selectedEdge = existing.id
-        case .invalid: break
+    private func editGraph(_ operation: (TagGraphService) throws -> Void) {
+        guard ownsGraph else { return }
+        guard let service = app.tagGraph else { graphFailed = true; return }
+        app.attempt("Couldn’t update the tag graph") { try operation(service) }
+    }
+
+    private func updateConnection(_ id: String, _ patch: TagGraphService.EdgePatch) {
+        editGraph { service in
+            if try service.updateEdge(id, patch) == nil { reload() }
         }
     }
 
+    private func connect(_ a: String, _ b: String) {
+        editGraph { service in
+            switch try service.createEdge(a, b) {
+            case .created(let edge): selectedEdge = edge.id
+            case .conflict(let existing): selectedEdge = existing.id
+            case .invalid: break
+            }
+        }
+    }
+
+    private var ownsGraph: Bool { app.activeTab?.id == tabID && app.activeTab?.tabType == .tags }
+
     private func openMember(_ m: TagMemberDetail) {
-        if let v = m.verses.first {
-            let sameChapter = m.verses.filter { $0.bookId == v.bookId && $0.chapter == v.chapter }.map(\.verse)
-            let end = sameChapter.max().flatMap { $0 > v.verse ? $0 : nil }
-            app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verse, endVerse: end)
+        guard ownsGraph, selectedTag == m.tagId else { return }
+        let runs = m.firstChapterRuns
+        if let v = m.verses.first, let first = runs.first {
+            let end = runs.count == 1 && first.upperBound > first.lowerBound ? first.upperBound : nil
+            app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: first.lowerBound, endVerse: end,
+                              verseGroups: runs.count > 1 ? runs : [], intent: .currentTab)
         } else if let c = m.wholeChapters.first {
-            app.openScripture(bookId: c.bookId, chapter: c.chapter)
+            app.openScripture(bookId: c.bookId, chapter: c.chapter, intent: .currentTab)
         }
     }
 }
@@ -557,14 +603,23 @@ private struct EdgeNoteField: View {
         TextField("Why are these connected?", text: $text, axis: .vertical)
             .font(.caption).textFieldStyle(.plain).lineLimit(1...3)
             .onAppear { if !loaded { text = saved; loaded = true } }
-            .onChange(of: saved) { _, new in if new != text { text = new } }
+            .onChange(of: saved) { old, new in if text == old { text = new } }
             .task(id: text) {
                 guard loaded, text != saved else { return }
                 try? await Task.sleep(for: .milliseconds(600))
                 guard !Task.isCancelled else { return }
-                try? app.tagGraph?.updateEdge(edgeID, .init(note: text))
+                save()
             }
-            .onDisappear { if loaded, text != saved { try? app.tagGraph?.updateEdge(edgeID, .init(note: text)) } }
+            .onDisappear { if loaded, text != saved { save() } }
+    }
+
+    private func save() {
+        guard let service = app.tagGraph else { app.userMessage = "Couldn’t save the connection note."; return }
+        app.attempt("Couldn’t save the connection note") {
+            if try service.updateEdge(edgeID, .init(note: text)) == nil {
+                app.userMessage = "The connection no longer exists. Its note could not be saved."
+            }
+        }
     }
 }
 

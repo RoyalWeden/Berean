@@ -130,6 +130,17 @@ public final class TagGraphService: @unchecked Sendable {
         return try edges()
     }
 
+    /// A failed rearrangement must leave every pinned position intact.
+    public func unpinAll() throws {
+        let changed = try db.query("""
+            UPDATE verse_tags SET graph_x = NULL, graph_y = NULL, graph_pinned = 0
+            WHERE graph_pinned <> 0 RETURNING id
+            """)
+        for row in changed {
+            if let id = row["id"]?.string { onChange("verse_tag", id, "upsert") }
+        }
+    }
+
     public func setTagPosition(_ tagId: String, x: Double?, y: Double?, pinned: Bool) throws {
         try db.run("UPDATE verse_tags SET graph_x = ?, graph_y = ?, graph_pinned = ? WHERE id = ?",
                    [x.map { .real($0) } ?? .null, y.map { .real($0) } ?? .null, .integer(pinned ? 1 : 0), .text(tagId)])

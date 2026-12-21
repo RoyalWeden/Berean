@@ -1879,65 +1879,16 @@ private struct CrossReferencePreview: View {
 struct SearchResultsView: View {
     @Environment(AppModel.self) private var app
     let tabId: String
-    @State private var results: [VerseSearchRow] = []
-    @State private var textId = "kjva"
-    @State private var mode: WordMode = .all
-    @State private var loading = false
-
     var query: String { app.findTab(tabId)?.state["query"]?.stringValue?.string ?? "" }
 
     var body: some View {
         if query.hasPrefix("#"), query.count > 1 {
-            TagResultsView(tagName: String(query.dropFirst()).trimmingCharacters(in: .whitespaces)).navigationTitle(query)
+            TagResultsView(tabID: tabId, tagName: String(query.dropFirst()).trimmingCharacters(in: .whitespaces))
+                .id(query)
+                .navigationTitle(query)
         } else { ScriptureSearchView(tabId: tabId) }
     }
 
-    var wordResults: some View {
-        List {
-            Section {
-                HStack {
-                    Picker("Text", selection: $textId) { ForEach(availableTexts) { Text($0.name).tag($0.id) } }.frame(maxWidth: 260)
-                    Picker("Match", selection: $mode) { Text("All words").tag(WordMode.all); Text("Any word").tag(WordMode.any); Text("Phrase").tag(WordMode.phrase) }
-                        .pickerStyle(.segmented).frame(maxWidth: 280).clickableCursor()
-                    Spacer()
-                    Text(loading ? "Searching…" : "\(results.count) verses").foregroundStyle(.secondary)
-                }
-            }
-            ForEach(grouped, id: \.0) { book, rows in
-                Section(Reference.bookName(book)) {
-                    ForEach(rows, id: \.self) { r in
-                        Button { app.openScripture(bookId: r.bookId, chapter: r.chapter, verse: r.verseNum, textId: textId) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ResolvedPassage(textId: textId, bookId: r.bookId, chapter: r.chapter, verse: r.verseNum).label).font(.subheadline.weight(.semibold))
-                                Text(VerseDisplay.text(r.text, tagged: r.textTagged, textId: textId, replacerEnabled: true, rules: app.wordReplacerRules))
-                                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                            }
-                        }.buttonStyle(.interactivePlain)
-                    }
-                }
-            }
-        }
-        .navigationTitle("Search: \(query)")
-        .task(id: "\(query)|\(textId)|\(mode.rawValue)") {
-            loading = true
-            var rows: [VerseSearchRow] = []
-            var seen = Set<String>()
-            for variant in WordReplacer.searchVariants(query, rules: app.wordReplacerRules) {
-                for r in await app.bible.searchText(variant, textId: textId, mode: mode) where seen.insert("\(r.bookId)|\(r.chapter)|\(r.verseNum)").inserted { rows.append(r) }
-            }
-            results = rows
-            loading = false
-        }
-    }
-
-    var grouped: [(String, [VerseSearchRow])] {
-        var order: [String] = [], map: [String: [VerseSearchRow]] = [:]
-        for r in results.sorted(by: { (Reference.bookOrder($0.bookId), $0.chapter, $0.verseNum) < (Reference.bookOrder($1.bookId), $1.chapter, $1.verseNum) }) {
-            if map[r.bookId] == nil { order.append(r.bookId) }
-            map[r.bookId, default: []].append(r)
-        }
-        return order.map { ($0, map[$0]!) }
-    }
 }
 
 extension VerseSearchRow: @retroactive Hashable {
@@ -1948,7 +1899,10 @@ extension VerseSearchRow: @retroactive Hashable {
 /// "#name" search: every verse and chapter tagged with that tag, grouped by tag member, with the verse text.
 struct TagResultsView: View {
     @Environment(AppModel.self) private var app
+    let tabID: String
     let tagName: String
+    @State private var failed = false
+    @State private var retry = 0
     @State private var loadedTagName: String?
     @State private var tag: VerseTagSummary?
     @State private var members: [TagMemberDetail] = []
@@ -1956,9 +1910,13 @@ struct TagResultsView: View {
 
     var body: some View {
         let edition = app.defaultText
+        let visit = app.navigationGestureVisit
         List {
+            if failed {
+                ReaderAnnotationWarning(unavailable: ["Tagged passages"]) { retry += 1 }
+            }
             if loadedTagName != tagName {
-                ProgressView()
+                if !failed { ProgressView() }
             } else if let tag {
                 Section {
                     HStack { TagChip(name: tag.name, color: tag.color, slot: tag.colorSlot); Spacer()
@@ -1970,28 +1928,62 @@ struct TagResultsView: View {
                 ForEach(members) { m in
                     Section(m.label) {
                         ForEach(Array(m.wholeChapters.enumerated()), id: \.offset) { _, c in
-                            Button { app.openScripture(bookId: c.bookId, chapter: c.chapter, textId: edition, reuseTab: false) } label: { Label(Reference.readerChapterLabel(c.bookId, c.chapter, textId: edition), systemImage: "book") }
+                            Button {
+                                guard visit.tabID == tabID, app.navigationGestureVisit == visit else { return }
+                                app.openScripture(bookId: c.bookId, chapter: c.chapter, textId: edition, intent: .currentTab)
+                            } label: {
+                                Label(Reference.readerChapterLabel(c.bookId, c.chapter, textId: edition), systemImage: "book")
+                                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                            }.buttonStyle(.interactivePlain)
                         }
                         ForEach(Array(m.verses.enumerated()), id: \.offset) { _, v in
-                            Button { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verse, textId: edition, reuseTab: false) } label: {
+                            Button {
+                                guard visit.tabID == tabID, app.navigationGestureVisit == visit else { return }
+                                app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verse,
+                                                  textId: edition, intent: .currentTab)
+                            } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(ResolvedPassage(textId: edition, bookId: v.bookId, chapter: v.chapter, verse: v.verse).label).font(.headline)
                                     Text(texts["\(v.bookId).\(v.chapter).\(v.verse)"] ?? "").foregroundStyle(.secondary).lineLimit(3)
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                             }.buttonStyle(.interactivePlain)
                         }
                     }
                 }
-            } else {
+            } else if !failed {
                 ContentUnavailableView("No tag named #\(tagName)", systemImage: "tag", description: Text("Tag verses from the verse menu (Tag Verse…)."))
             }
         }
-        .task(id: "\(tagName)|\(app.tagsRevision)|\(app.defaultText)|\(app.wordReplacerKey)") {
+        #if os(iOS)
+        .toolbar {
+            if visit.tabID == tabID, app.canGoBack {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Back", systemImage: "chevron.backward") {
+                        guard app.navigationGestureVisit == visit else { return }
+                        app.goBack()
+                    }
+                    .labelStyle(.iconOnly)
+                }
+            }
+        }
+        #endif
+        .task(id: "\(tagName)|\(app.tagsRevision)|\(app.defaultText)|\(app.wordReplacerKey)|\(retry)") {
+            guard !Task.isCancelled else { return }
             let replaceWords = app.wordReplacerEnabled
+            guard let service = app.verseTags else { failed = true; return }
+            do {
+                let match = try service.list().first { $0.name.caseInsensitiveCompare(tagName) == .orderedSame }
+                let result = try match.map { try service.members([$0.id]) } ?? []
+                tag = match
+                members = result
+                loadedTagName = tagName
+                failed = false
+            } catch {
+                failed = true
+                return
+            }
             texts = [:]
-            tag = (try? app.verseTags?.list())?.first { $0.name.caseInsensitiveCompare(tagName) == .orderedSame }
-            members = tag.flatMap { try? app.verseTags?.members([$0.id]) } ?? []
-            loadedTagName = tagName
             let refs = members.flatMap { $0.verses.map { ($0.bookId, $0.chapter, $0.verse) } }
             let rows = await app.bible.queryReaderVerses(refs.map { (bookId: $0.0, chapter: $0.1, verse: $0.2) }, textId: edition)
             guard !Task.isCancelled else { return }

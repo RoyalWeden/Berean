@@ -166,7 +166,7 @@ struct IOSRootView: View {
         let tabID: String
         let workspaceID: String
     }
-    @State private var pendingStudyDestination: (tabID: String, action: () -> Void)?
+    @State private var pendingStudyDestination: (visit: NavigationGestureVisit, action: () -> Void)?
     @State private var showTabs = false
     @State private var tabSheetDetent = PresentationDetent.large
     private struct GoRequest: Identifiable {
@@ -589,7 +589,8 @@ struct IOSRootView: View {
                         setStudyPanel(isPresented, in: tab.id)
                     })) {
                         StudyInspector(tabId: tab.id, performCrossReferenceDestination: { action in
-                            pendingStudyDestination = (tab.id, action)
+                            guard app.activeTab?.id == tab.id else { return }
+                            pendingStudyDestination = (app.navigationGestureVisit, action)
                             setStudyPanel(false, in: tab.id)
                         })
                         .presentationDetents([.medium, .large])
@@ -613,7 +614,7 @@ struct IOSRootView: View {
                 HistoryView(tabId: tab.id).id(tab.id)
                     .environment(\.iosBrowserSearchDock, browserDockContext(for: tab.id))
             case .tags:
-                TagManagerView().id(tab.id)
+                TagManagerView(tabID: tab.id).id(tab.id)
             case .pdf:
                 PdfTabView(tabId: tab.id).id(tab.id)
             case .youtube:
@@ -803,9 +804,9 @@ struct IOSRootView: View {
     }
 
     private func finishStudyDestination(from tabID: String) {
-        guard let pendingStudyDestination, pendingStudyDestination.tabID == tabID else { return }
+        guard let pendingStudyDestination, pendingStudyDestination.visit.tabID == tabID else { return }
         self.pendingStudyDestination = nil
-        guard app.activeTab?.id == tabID else { return }
+        guard app.navigationGestureVisit == pendingStudyDestination.visit else { return }
         pendingStudyDestination.action()
     }
 

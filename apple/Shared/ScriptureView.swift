@@ -2563,7 +2563,7 @@ struct ScriptureView: View {
         ForEach(tagMembers(tag.id, bookId: bookId, chapter: chapter, verse: verse)) { m in
             Button("Remove “\(m.label)” from #\(tag.name)", role: .destructive) { app.attempt("Couldn’t remove the verse from the tag") { try app.verseTags?.removeMember(m.memberId) } }
         }
-        Button("Search #\(tag.name)") { app.openSearch("#\(tag.name)", reuseTab: true) }
+        Button("Search #\(tag.name)") { app.openSearch("#\(tag.name)", intent: .currentTab) }
     }
 
     private func tagMembers(_ id: String, bookId: String, chapter: Int, verse: Int?) -> [TagMemberDetail] {
@@ -3414,7 +3414,7 @@ extension ScriptureView {
             let members = tagMembers(tag.id, bookId: st.bookId, chapter: st.chapter, verse: verse)
             for mem in members { m.addItem(ClosureMenuItem("Remove “\(mem.label)” from #\(name)") { app.attempt("Couldn’t remove the verse from the tag") { try app.verseTags?.removeMember(mem.memberId) } }) }
         }
-        m.addItem(ClosureMenuItem("Search #\(name)", image: "magnifyingglass") { app.openSearch("#\(name)", reuseTab: true) })
+        m.addItem(ClosureMenuItem("Search #\(name)", image: "magnifyingglass") { app.openSearch("#\(name)", intent: .currentTab) })
         return m
     }
 }

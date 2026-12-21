@@ -57,7 +57,7 @@ struct MacTabContentHost: View {
             case .history:
                 HistoryView(tabId: tab.id).id(tab.id)
             case .tags:
-                TagManagerView().id(tab.id)
+                TagManagerView(tabID: tab.id).id(tab.id)
             case .pdf:
                 PdfTabView(tabId: tab.id).id(tab.id)
             case .youtube:

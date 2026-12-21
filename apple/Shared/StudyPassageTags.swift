@@ -15,10 +15,11 @@ struct StudyPassageTags: View {
     @State private var passageTags: [TagLite] = []
     @State private var members: [TagMemberDetail] = []
     @State private var loadedKey: String?
+    @State private var failedKey: String?
     @State private var tagging = false
 
     private var selection: Set<Int> { selectedVerses.isEmpty ? Set(verse.map { [$0] } ?? []) : selectedVerses }
-    private var loadKey: String { "\(bookId)|\(chapter)|\(selection.sorted())|\(app.tagsRevision)" }
+    private var loadKey: String { "\(textId)|\(bookId)|\(chapter)|\(selection.sorted())" }
     private var label: String {
         let chapterLabel = Reference.readerChapterLabel(bookId, chapter, textId: textId)
         guard !selection.isEmpty else { return chapterLabel }
@@ -30,6 +31,9 @@ struct StudyPassageTags: View {
     var body: some View {
         Group {
             StudyPanelSection("Tags") {
+                if failedKey == loadKey {
+                    ReaderAnnotationWarning(unavailable: ["Tags"], retry: refreshTags)
+                }
                 if loadedKey == loadKey, !passageTags.isEmpty {
                     tagChips(passageTags, chapterOnly: false)
                 }
@@ -42,20 +46,7 @@ struct StudyPassageTags: View {
                 StudyPanelSection("Chapter Tags") { tagChips(chapterTags, chapterOnly: true) }
             }
         }
-        .task(id: loadKey) {
-            let key = loadKey
-            let result = try? app.verseTags?.forReaderChapter(bookId, chapter)
-            let relevant = result?.verseTags.filter { selection.isEmpty || selection.contains($0.key) }.values.flatMap { $0 } ?? []
-            var seen = Set<String>()
-            let tags = relevant.filter { seen.insert($0.id).inserted }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            let chapterLabels = result?.chapterTags ?? []
-            let locations = (try? app.verseTags?.members(Array(Set((tags + chapterLabels).map(\.id))))) ?? []
-            guard !Task.isCancelled, key == loadKey else { return }
-            passageTags = tags
-            chapterTags = chapterLabels
-            members = locations
-            loadedKey = key
-        }
+        .task(id: "\(loadKey)|\(app.tagsRevision)") { refreshTags() }
         .sheet(isPresented: $tagging) {
             TagPickerView(ranges: [TagRange(bookId: bookId, chapter: Double(chapter),
                                           spans: selection.isEmpty ? nil : consecutiveVerseRuns(selection).map { (Double($0.lowerBound), Double($0.upperBound)) },
@@ -64,10 +55,28 @@ struct StudyPassageTags: View {
         }
     }
 
+    private func refreshTags() {
+        guard !Task.isCancelled else { return }
+        let key = loadKey
+        guard let service = app.verseTags else { failedKey = key; return }
+        do {
+            let result = try service.forReaderChapter(bookId, chapter)
+            let relevant = result.verseTags.filter { selection.isEmpty || selection.contains($0.key) }.values.flatMap { $0 }
+            var seen = Set<String>()
+            let tags = relevant.filter { seen.insert($0.id).inserted }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            let locations = try service.members(Array(Set((tags + result.chapterTags).map(\.id))))
+            passageTags = tags
+            chapterTags = result.chapterTags
+            members = locations
+            loadedKey = key
+            failedKey = nil
+        } catch { failedKey = key }
+    }
+
     private func tagChips(_ tags: [TagLite], chapterOnly: Bool) -> some View {
         FlowLayout {
             ForEach(tags) { tag in
-                Button { app.openSearch("#\(tag.name)", reuseTab: true) } label: {
+                Button { app.openSearch("#\(tag.name)", intent: .currentTab) } label: {
                     TagChip(name: tag.name, color: tag.color, slot: tag.colorSlot)
                         .padding(.vertical, 5)
                         .contentShape(.rect)
@@ -76,7 +85,7 @@ struct StudyPassageTags: View {
                 .accessibilityLabel("Search tag \(tag.name)")
                 .contextMenu {
                     Button("Search #\(tag.name)", systemImage: "magnifyingglass") {
-                        app.openSearch("#\(tag.name)", reuseTab: true)
+                        app.openSearch("#\(tag.name)", intent: .currentTab)
                     }
                     ForEach(members.filter { member in
                         guard member.tagId == tag.id else { return false }
