@@ -6,22 +6,36 @@ import BereanReference
 import BereanNotes
 import BereanWorkspace
 
-@MainActor
-private final class SearchHighlightCache {
-    private var revision: Int?
-    private var chapters: [ChapterEdition: [Int: [Highlight]]] = [:]
+private struct SearchHighlightVisit: Equatable {
+    let context: String
+    let revision: Int
+    let retry: Int
+}
 
-    func marks(book: String, chapter: Int, text: String, verse: Int, revision: Int,
-               load: () throws -> [Int: [Highlight]]) -> [Highlight] {
-        if self.revision != revision {
+@MainActor @Observable
+private final class SearchHighlightCache {
+    private(set) var failedVisit: SearchHighlightVisit?
+    @ObservationIgnored private var visit: SearchHighlightVisit?
+    @ObservationIgnored private var chapters: [ChapterEdition: [Int: [Highlight]]] = [:]
+    @ObservationIgnored private var failedChapters: Set<ChapterEdition> = []
+
+    func marks(_ hit: ScriptureHit, visit: SearchHighlightVisit, service: HighlightsService?) -> [Highlight]? {
+        if self.visit != visit {
             chapters.removeAll(keepingCapacity: true)
-            self.revision = revision
+            failedChapters.removeAll(keepingCapacity: true)
+            failedVisit = nil
+            self.visit = visit
         }
-        let key = ChapterEdition(book: book, chapter: chapter, text: text)
-        if let cached = chapters[key] { return cached[verse] ?? [] }
-        guard let loaded = try? load() else { return [] }
+        let key = ChapterEdition(book: hit.bookId, chapter: hit.chapter, text: hit.textId)
+        if let cached = chapters[key] { return cached[hit.verseNum] ?? [] }
+        guard !failedChapters.contains(key) else { return nil }
+        guard let loaded = try? service?.readerChapter(hit.bookId, hit.chapter, textId: hit.textId) else {
+            failedChapters.insert(key)
+            if failedVisit == nil { failedVisit = visit }
+            return nil
+        }
         chapters[key] = loaded
-        return loaded[verse] ?? []
+        return loaded[hit.verseNum] ?? []
     }
 }
 
@@ -33,16 +47,20 @@ private struct SearchResultHighlights<Content: View>: View {
     @Environment(AppModel.self) private var app
     let hit: ScriptureHit
     let cache: SearchHighlightCache
+    let visit: SearchHighlightVisit
     @ViewBuilder let content: ([Highlight]) -> Content
-    @State private var marks: [Highlight] = []
+    private struct Request: Equatable {
+        let visit: SearchHighlightVisit
+        let hit: ScriptureHit
+    }
+    @State private var lastRead: (hit: ScriptureHit, marks: [Highlight])?
 
     var body: some View {
-        content(marks)
-            .task(id: app.highlightsRevision) {
-                guard let highlights = app.highlights else { marks = []; return }
-                marks = cache.marks(book: hit.bookId, chapter: hit.chapter, text: hit.textId,
-                                    verse: hit.verseNum, revision: app.highlightsRevision) {
-                    try highlights.readerChapter(hit.bookId, hit.chapter, textId: hit.textId)
+        content(lastRead?.hit == hit ? lastRead?.marks ?? [] : [])
+            .task(id: Request(visit: visit, hit: hit)) {
+                guard !Task.isCancelled, app.highlightsRevision == visit.revision else { return }
+                if let marks = cache.marks(hit, visit: visit, service: app.highlights) {
+                    lastRead = (hit, marks)
                 }
             }
     }
@@ -270,6 +288,7 @@ struct ScriptureSearchView: View {
         return p
     }
     @State private var highlightCache = SearchHighlightCache()
+    @State private var highlightRetry = 0
     @State private var contextChapterCache = ScriptureSearchChapterCache()
     @State private var snippetCache = ScriptureSearchSnippetCache()
     @State private var localResult = ScriptureSearchResult(hits: [], truncatedTexts: [])
@@ -532,7 +551,7 @@ struct ScriptureSearchView: View {
             }
             else if query.utf16.count < 2, !tagSelection.ids.isEmpty { taggedResults }
             else if query.isEmpty { historyView }
-            else { resultsView }
+            else { VStack(spacing: 0) { resultsView } }
         }
     }
 
@@ -1184,6 +1203,11 @@ struct ScriptureSearchView: View {
                 return header + (collapsed.contains(group.title) ? [] : group.hits.map(ResultListRow.hit))
             }
             let rowIDs = Set(rows.map(\.id))
+            let visit = SearchHighlightVisit(context: scrollContext.persistenceKey,
+                                             revision: app.highlightsRevision, retry: highlightRetry)
+            if highlightCache.failedVisit == visit {
+                ReaderAnnotationWarning(unavailable: ["Highlights"]) { highlightRetry += 1 }
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -1199,7 +1223,7 @@ struct ScriptureSearchView: View {
                                 groupHeader(group, collapsed: collapsed, context: scrollContext)
                                     .id(item.id)
                             case .hit(let hit):
-                                row(hit, matchingWords: matchingWords)
+                                row(hit, matchingWords: matchingWords, visit: visit)
                                     .padding(.horizontal, 16).padding(.vertical, 6)
                                     .overlay(alignment: .bottom) { Divider().padding(.leading, 16) }
                                     .id(item.id)
@@ -1372,10 +1396,10 @@ struct ScriptureSearchView: View {
         app.visitScripture(passage, reuseTab: reuseTab, returningTo: tabId, intent: intent)
     }
 
-    private func row(_ h: ScriptureHit, matchingWords: Set<String>) -> some View {
+    private func row(_ h: ScriptureHit, matchingWords: Set<String>, visit: SearchHighlightVisit) -> some View {
         let passage = ResolvedPassage(textId: h.textId, bookId: h.bookId, chapter: h.chapter, verse: h.verseNum)
         let edition = textInfo(h.textId)
-        return SearchResultHighlights(hit: h, cache: highlightCache) { marks in
+        return SearchResultHighlights(hit: h, cache: highlightCache, visit: visit) { marks in
             HStack(alignment: .top, spacing: 8) {
                 Button {
                     openResult(h, passage: passage)
