@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December 21 · Test inspector dismissal and switching workspaces, verse-note Back and editor print and trash commands with isolated fixtures. CC57 duplicate editor gate remains. [CC64](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Verify sparse tag selection, Back, delayed inspector dismiss and failure recovery visually. CC57 host and editor ownership next. [CC63](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · CC62 Presenter motion, selection, pinning, compact workspace rows, iPhone Find and two icon appearances are implemented. Live Mac checks, physical phone and CC57 remain. [CC62](INTERACTION-AUDIT-2026-12-21.md).

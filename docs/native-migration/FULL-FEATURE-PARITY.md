@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December 21 · Both native hosts now resolve the supplied tab ID. Multi-pane command routing, editor coordination and split drag UI remain open. [CC64](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Mac tag results reuse the current tab. iPhone already used this default for automatic routes. Both now explicitly preserve sparse verse ranges in the first chapter. [CC63](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Regular Scripture Presenter mirrors native text ranges in addition to selected verses. Compare, Notes and Lexicon substring parity remains open. [CC62](INTERACTION-AUDIT-2026-12-21.md).

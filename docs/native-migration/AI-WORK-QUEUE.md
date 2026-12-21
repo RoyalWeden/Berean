@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+December 21 · Codex owns duplicate editor safeguards and remaining command routing. Claude can run isolated delayed sheet, note toolbar and Presenter tests. No external dispatch. [CC64](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Codex owns iOS host and editor command ownership. Claude can test tag UI with temporary fixtures and CC62 Presenter and Find on isolated instances. No external dispatch. [CC63](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Claude can check the CC62 Mac Presenter and Workspace UI in a separate QA instance. Codex owns the CC57 tag and inspector routing follow-up. No external dispatch. [CC62](INTERACTION-AUDIT-2026-12-21.md).

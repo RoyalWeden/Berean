@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 21 · Keep editor saves independent of active focus. Bind inspector requests to the host instance and consume each deferred action at most once. [CC64](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Keep missing-source tag merge behavior compatible with the original. Reject missing destinations and self-merges. Reposition pinned nodes in one database statement. [CC63](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Keep the Presenter pin local to its own window and text ranges ephemeral. Omit mismatched words. Keep the keyboard-adjacent Find surface and selected-verse actions simultaneously usable. [CC62](INTERACTION-AUDIT-2026-12-21.md).

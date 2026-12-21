@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 21 · Delayed verse and inspector actions no longer follow the user into another tab. Editors check their source document before navigation and toolbar actions. [CC64](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Tag matches now open in place. Sparse verse selections stay separate, graph edits report failures and tag lists fetch verse locations in bulk. [CC63](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Pin Presenter, follow text selections and ease toward the chapter end. Switch workspaces in one-line rows. Use verse actions while finding text on iPhone. New open-book icons support light and dark appearances. [CC62](INTERACTION-AUDIT-2026-12-21.md).

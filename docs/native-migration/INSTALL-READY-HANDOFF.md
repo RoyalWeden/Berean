@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+December 21 · Use signed source `5486e7f0` in ~/Berean-native on Mac or iPhone. Both artwork appearances confirmed in all three products. Quit the old Dev app before opening. [CC64](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Use signed source `102d4830` in ~/Berean-native. Device, simulator and Mac verified, both icon appearances present. Quit the previous Dev Mac app first. [CC63](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Ready source `e7721b35`. Signed Mac, iPhone and simulator builds verified in ~/Berean-native. See [CC62 evidence](INTERACTION-AUDIT-2026-12-21.md) for remaining checks.

@@ -438,3 +438,23 @@ Historical working state; current summaries and focused reports supersede runtim
 **Safe state.** Both isolated QA libraries match original rows. Ten Mac tabs, nine phone tabs. Simulator Home verified, capture off, shutdown. Existing owner Dev instance left running, quit it manually before opening the new build. No physical install, production data, signing config or sync changes. Signed receipt in build/apple/qa-evidence/20261212/owner-ready-artifacts.json. Avoid intermediate 5363c74f and 56ef7e24.
 
 **Next.** Read the interaction audit, AI-WORK-QUEUE and TAB-SPLIT-DESIGN. Codex continues CC57 command ownership, tag routing and inspector visit checks. Claude can independently check the CC61–62 visual matrices. Preserve CC51–60, copy/Back crash investigation, gesture timing and neural Read Aloud. PDF deferred. Verify CI at the current head. Owner alone merges 22 → 23 after retarget and green → 24. Keep PR24 draft. All workers must continually update HANDOFF and CURRENT-STATE, verify owner builds and restore any input changes.
+
+## Before CC64 · HANDOFF
+
+**Migration ACTIVE.** December 21 · Signed source `102d4830` in ~/Berean-native. Mac, iPhone and simulator signatures, identities, light/dark icons and signing settings verified. See [CC63](INTERACTION-AUDIT-2026-12-21.md). Quit the older Dev Mac instance before opening the new one. No physical install.
+
+**Latest.** Tag routes use the current tab, preserve gaps in verse selections and reject stale destinations. Graph edits and reads now surface errors. 592 shared tests in 142 suites and 12 simulator tests passed. CC62 includes Mac Presenter pin, text selection and end blend, compact workspaces, iPhone Find with visible verse actions and light/dark book icons.
+
+**Safe state.** Original isolated QA rows intact, ten Mac and nine phone tabs. Simulator shut down. No production, signing, sync or input changes. Receipt in build/apple/qa-evidence/20261212/owner-ready-artifacts.json. Live tag UI, software keyboard overlap with Find, Mac Presenter motion and device appearance switching still need visual checks.
+
+**Next.** Read the interaction audit, AI-WORK-QUEUE and TAB-SPLIT-DESIGN. Codex owns CC57 explicit iOS host and editor command ownership. Claude can run the CC61–63 UI matrices independently. Keep copy/Back crash checks, gesture timing and neural Read Aloud open. PDF deferred. All workers continually refresh HANDOFF and CURRENT-STATE, verify owner builds and restore input. Check CI. Owner alone merges 22 → 23 after retarget and green → 24. Keep PR24 draft.
+
+## Before CC64 · CURRENT-STATE
+
+**Migration ACTIVE.** December 21 · Signed source `102d4830` in ~/Berean-native. Mac, iPhone and simulator signatures, identities, light/dark icons and signing settings verified. See [CC63](INTERACTION-AUDIT-2026-12-21.md). Quit the older Dev Mac instance before opening the new one. No physical install.
+
+**Latest.** Tag routes use the current tab, preserve gaps in verse selections and reject stale destinations. Graph edits and reads now surface errors. 592 shared tests in 142 suites and 12 simulator tests passed. CC62 includes Mac Presenter pin, text selection and end blend, compact workspaces, iPhone Find with visible verse actions and light/dark book icons.
+
+**Safe state.** Original isolated QA rows intact, ten Mac and nine phone tabs. Simulator shut down. No production, signing, sync or input changes. Receipt in build/apple/qa-evidence/20261212/owner-ready-artifacts.json. Live tag UI, software keyboard overlap with Find, Mac Presenter motion and device appearance switching still need visual checks.
+
+**Next.** Read the interaction audit, AI-WORK-QUEUE and TAB-SPLIT-DESIGN. Codex owns CC57 explicit iOS host and editor command ownership. Claude can run the CC61–63 UI matrices independently. Keep copy/Back crash checks, gesture timing and neural Read Aloud open. PDF deferred. All workers continually refresh HANDOFF and CURRENT-STATE, verify owner builds and restore input. Check CI. Owner alone merges 22 → 23 after retarget and green → 24. Keep PR24 draft.
