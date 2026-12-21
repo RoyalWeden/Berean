@@ -1,5 +1,9 @@
 # Shared Codex and Claude Code work queue
 
+## December 21 · CC58–61
+
+[December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md) assigns selected-gesture QA, folder error checks, Spotlight and study annotation read failures. Codex owns the current implementation. Claude can independently reproduce remaining cases on isolated data after checking the latest build. Do not duplicate work or change signing. CC57 remains open.
+
 ## December15 — CC57 generic split focus/host integration (ready, not dispatched)
 
 Read TAB-SPLIT-DESIGN and current HANDOFF/OWNER-PRINCIPLES first. Source audit atfd194fd0: MacRoot.detail still hosts one MacTabContentHost(activeID); iOSRoot.content still switches on global activeTab. Existing PaneLayout/select/history/commandTarget/accepts/focused-pane model is implemented/tested; do not reimplement it or claim it is live split UI. Explicit Mac host exists, background command/inspector/save ownership and iOS host extraction remain open.

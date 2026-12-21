@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+The [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md) records the selected-verse swipe sequence, QA cleanup, Notes integrity tests, CI simulator startup issue and outstanding CC58–61 work.
+
 December15 latest: [whole-document Notes reference context and Unicode offset ownership](NOTES-REFERENCE-CONTEXT-2026-12-15.md), [generic split design/CC57](TAB-SPLIT-DESIGN.md). Start at paired HANDOFF/CURRENT for ready source/products and exact limits.
 
 December15 latest: [Notes read failures/Retry](NOTES-SEARCH-FAILURE-2026-12-15.md), [imported reference links and rich label rendering](NOTES-REFERENCE-IMPORT-2026-12-15.md). Start at paired HANDOFF/CURRENT for current source/products/limits; detailed reports preserve before/after failures and actual runtime evidence.

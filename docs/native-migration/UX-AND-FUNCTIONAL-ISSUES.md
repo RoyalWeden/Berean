@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 21 · Selected-verse chapter gestures reproduced in source and verified after repair on iOS 27. Hidden collapsed-folder destinations, partial moves, wiki targets older than 2,000 notes, tag failures and indexing risks are tracked in the [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md).
+
 December15 — reproduced/fixed phrase false hits across alternate forms and stale canonical-Unicode memory-index tokens (a9948be0). Separate per-form phrase rows and exact UTF-8/array snapshots preserve word modes/rollback/source.567shared/3iOS tests/all3builds PASS. NativeUI unavailable; pending owned phone tab cleanup unchanged. [Evidence](IDIOM-PHRASE-SEARCH-2026-12-15.md).
 
 December15 — independent IdiomHeader silent writes/stale baselines replaced by parent-owned metadata drafts/CAS/recovery. Real Mac failures caught/fixed: missing sheet formatting controls and short meaning card occupying160pt. Mac/iPhone scoped editing/failure/retry accepted; final matching-term recovery line visual check/CC53breadth open. Phone ownedNotes6a960350cleanup pending due unavailable CUA; no original data changes. [Evidence](IDIOM-EDITING-2026-12-14.md).

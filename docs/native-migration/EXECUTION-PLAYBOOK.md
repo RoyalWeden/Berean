@@ -1,5 +1,7 @@
 # Berean Native Migration — Persistent Execution Playbook
 
+**December 21 QA procedure.** After Xcode updates rebuild iOS package objects for the installed SDK. The standalone inline parser now waits for the exact target to boot. Inspect the actual xcresult test names and totals. For gesture checks keep Capture Keyboard off, use only an isolated owned tab and verify the initial tab count after UI cleanup. See [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md).
+
 > **Purpose:** The durable, repository-resident operational reference for Claude Code implementing the macOS and iOS transition to native Swift. Designed to survive context compaction, model changes, session restarts, and long project timelines.
 >
 > **Status:** Prepared from the 18 uploaded audit documents and the user's reported 2026-11-07 cleanup preflight. **This is not evidence that implementation has begun.** When installed in the repository, the agent must reconcile every recorded baseline and decision with actual code, `origin/main`, and the separately supplied **Berean Native Migration Master Specification** DOCX. That DOCX was *not included in the materials supplied for creating this playbook*. Read it and incorporate any additional binding requirements before implementation; do not pretend it was inspected here.
