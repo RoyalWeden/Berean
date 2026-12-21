@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December 21 · Verify sparse tag selection, Back, delayed inspector dismiss and failure recovery visually. CC57 host and editor ownership next. [CC63](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · CC62 Presenter motion, selection, pinning, compact workspace rows, iPhone Find and two icon appearances are implemented. Live Mac checks, physical phone and CC57 remain. [CC62](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · CC61 recovery implemented. Outstanding work includes fault-state layout and interaction checks. Keep CC57 all-tab splits active. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).

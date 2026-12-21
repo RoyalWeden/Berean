@@ -1,5 +1,7 @@
 # Berean Native Migration — Persistent Execution Playbook
 
+December 21 · Run python3 scripts/native/app-icon/verify.py from the ready checkout after building all three Debug products to confirm both appearances survived asset compilation. [CC63](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · For appearance QA check the signed product Assets.car for actual light and dark renditions. For Presenter use isolated test windows and confirm the QA sidebar ID before any input. [CC62](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · For annotation QA use an in-memory migrated library. Cover successful empty, failed read, missing service, retry, stale visits and second-write failure. For local probes use the matching SwiftPM Objects.LinkFileList excluding tests. Wildcards can include stale duplicate objects. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).

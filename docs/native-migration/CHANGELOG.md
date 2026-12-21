@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 21 · Tag matches now open in place. Sparse verse selections stay separate, graph edits report failures and tag lists fetch verse locations in bulk. [CC63](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Pin Presenter, follow text selections and ease toward the chapter end. Switch workspaces in one-line rows. Use verse actions while finding text on iPhone. New open-book icons support light and dark appearances. [CC62](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Keep the last known study marks when a read fails and retry from the current page. Apply or remove selected verse highlights together. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).

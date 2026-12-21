@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 21 · Tag list and graph failures now surface. Verify Retry, interrupted edge-note edits, sparse passage selection and navigation with live UI. No durable failed edge-note recovery yet. [CC63](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · CC62 resolves hidden Find actions in the simulator and addresses end snapping in code. Track live Mac validation and gaps in tag navigation. [CC62](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · CC61 had two misleading outcomes, empty marks after a failed read and a partially applied range. Core regressions pass. Visual warning, focus and scroll checks remain open. [Evidence and follow-ups](INTERACTION-AUDIT-2026-12-21.md).
