@@ -1,4 +1,5 @@
 import BereanReference
+import BereanSQLite
 
 /// Read-only, edition-independent membership for native tagged searches. Stored
 /// members retain their original IDs, ranges and spelling; only lookup keys are
@@ -19,7 +20,7 @@ public struct VerseTagSearchIndex: Sendable {
         fileprivate var wholeChapter: Self { Self(bookId: bookId, chapter: chapter) }
     }
 
-    private var membership: [String: Set<Location>] = [:]
+    fileprivate var membership: [String: Set<Location>] = [:]
 
     public init(members: [TagMemberDetail] = []) {
         for member in members {
@@ -55,5 +56,28 @@ public struct VerseTagSearchIndex: Sendable {
             (Reference.bookOrder($0.bookId), $0.bookId, $0.chapter, $0.verse ?? 0)
                 < (Reference.bookOrder($1.bookId), $1.bookId, $1.chapter, $1.verse ?? 0)
         }
+    }
+}
+
+extension VerseTagsService {
+    /// Search only needs coordinates. Avoid loading labels, ranges and a separate
+    /// list of verses for every member. Exclude orphan rows just like members().
+    public func searchIndex(for ids: [String]) throws -> VerseTagSearchIndex {
+        var index = VerseTagSearchIndex()
+        guard !ids.isEmpty else { return index }
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        let rows = try db.query("""
+            SELECT DISTINCT v.tag_id, v.book_id, v.chapter, v.verse
+            FROM verse_tag_verse v
+            JOIN verse_tag_members m ON m.id = v.member_id AND m.tag_id = v.tag_id
+            JOIN verse_tags t ON t.id = m.tag_id
+            WHERE v.tag_id IN (\(placeholders))
+            """, ids.map { .text($0) })
+        for row in rows {
+            guard let tag = row["tag_id"]?.string, let book = row["book_id"]?.string,
+                  let chapter = Self.i(row["chapter"]), let verse = Self.i(row["verse"]), verse >= 0 else { continue }
+            index.membership[tag, default: []].insert(.init(bookId: book, chapter: chapter, verse: verse == 0 ? nil : verse))
+        }
+        return index
     }
 }

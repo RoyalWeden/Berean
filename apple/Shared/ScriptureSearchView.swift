@@ -297,8 +297,13 @@ struct ScriptureSearchView: View {
     private enum ChapterStatus: Equatable { case ready, checking, unavailable }
 
     @State private var verseTags: [VerseTagSummary] = []
-    @State private var loadedTagIDs: [String] = []
-    @State private var loadedTagRevision = 0
+    private struct TagRead: Equatable {
+        let ids: [String]
+        let revision: Int
+    }
+    private var tagRead: TagRead { TagRead(ids: tagSelection.ids, revision: app.tagsRevision) }
+    @State private var loadedTags: TagRead?
+    @State private var failedTags: TagRead?
     @State private var tagIndex = VerseTagSearchIndex()
 
     private var tagSelection: ScriptureTagSelection {
@@ -309,12 +314,26 @@ struct ScriptureSearchView: View {
     }
 
     private func refreshTags() {
-        let ids = tagSelection.ids
-        verseTags = (try? app.verseTags?.list()) ?? []
-        let tagMembers = ids.isEmpty ? [] : ((try? app.verseTags?.members(ids)) ?? [])
-        tagIndex = VerseTagSearchIndex(members: tagMembers)
-        loadedTagIDs = ids
-        loadedTagRevision = app.tagsRevision
+        let read = tagRead
+        do {
+            guard let tags = app.verseTags else {
+                failedTags = read
+                return
+            }
+            let summaries = try tags.list()
+            let index = try tags.searchIndex(for: read.ids)
+            verseTags = summaries
+            tagIndex = index
+            loadedTags = read
+            failedTags = nil
+        } catch {
+            // Do not publish a failed read as a successful empty membership.
+            failedTags = read
+        }
+    }
+
+    private var tagMembershipReady: Bool {
+        tagSelection.ids.isEmpty || (loadedTags == tagRead && failedTags != tagRead)
     }
 
     private var request: ScriptureSearchRequest {
@@ -322,7 +341,7 @@ struct ScriptureSearchView: View {
         return ScriptureSearchRequest(query: query, texts: targets, mode: mode, books: bookFilter, testament: testament, chapter: chapterScope,
                                      replacer: app.wordReplacerEnabled, rules: app.wordReplacerRules, tagIDs: filter.ids, matchAllTags: filter.all,
                                      tagRevision: filter.ids.isEmpty ? nil : app.tagsRevision,
-                                     tagMembershipReady: filter.ids.isEmpty || (loadedTagIDs == filter.ids && loadedTagRevision == app.tagsRevision))
+                                     tagMembershipReady: tagMembershipReady)
     }
 
     // MARK: tab state
@@ -475,11 +494,13 @@ struct ScriptureSearchView: View {
         .task(id: activeSearchRequest) { [activeSearchRequest] in
             if let activeSearchRequest { await runSearch(activeSearchRequest) }
         }
-        .task(id: tagSelection.ids) { refreshTags() }
-        .onChange(of: app.tagsRevision) { refreshTags() }
+        .task(id: tagRead) {
+            guard !Task.isCancelled else { return }
+            refreshTags()
+        }
     }
 
-    private var activeSearchRequest: ScriptureSearchRequest? { chapterStatus == .ready ? request : nil }
+    private var activeSearchRequest: ScriptureSearchRequest? { chapterStatus == .ready && tagMembershipReady ? request : nil }
 
     @ViewBuilder private var searchContent: some View {
         switch chapterStatus {
@@ -495,6 +516,20 @@ struct ScriptureSearchView: View {
             }
         case .ready:
             if let target = crossRefTarget { crossRefMode(target) }
+            else if !tagMembershipReady {
+                if failedTags == tagRead {
+                    ContentUnavailableView {
+                        Label("Couldn’t Load Verse Tags", systemImage: "tag")
+                    } description: {
+                        Text("Your search and filters are still here.")
+                    } actions: {
+                        Button("Retry", action: refreshTags)
+                        Button("Clear Tags") { setTagIDs([]) }
+                    }
+                } else {
+                    ProgressView("Loading Verse Tags…").padding()
+                }
+            }
             else if query.utf16.count < 2, !tagSelection.ids.isEmpty { taggedResults }
             else if query.isEmpty { historyView }
             else { resultsView }
@@ -767,8 +802,14 @@ struct ScriptureSearchView: View {
             }.modifier(SearchOptionsPickerStyle(title: "Match"))
             }
             optionsGroup("Verse Tags", symbol: "tag") {
+            if failedTags == tagRead {
+                HStack {
+                    Text("Tags unavailable").foregroundStyle(.secondary)
+                    Button("Retry", action: refreshTags)
+                }
+            }
             Menu {
-                ForEach(verseTags) { tag in
+                ForEach(failedTags == tagRead ? [] : verseTags) { tag in
                     Button {
                         var ids = tagSelection.ids
                         if ids.contains(tag.id) { ids.removeAll { $0 == tag.id } } else { ids.append(tag.id) }
@@ -785,7 +826,7 @@ struct ScriptureSearchView: View {
                 Label(selected.isEmpty ? "Choose Tags" : selected.map(\.name).joined(separator: ", "), systemImage: "tag")
                     .lineLimit(1)
             }
-            .disabled(verseTags.isEmpty && tagSelection.ids.isEmpty)
+            .disabled((verseTags.isEmpty || loadedTags != tagRead || failedTags == tagRead) && tagSelection.ids.isEmpty)
             .clickableCursor().optionHover()
             if tagSelection.ids.count > 1 {
                 Picker("Match Tags", selection: Binding(get: { tagSelection.all }, set: { set("tagFilterAll", $0 ? .bool(true) : nil) })) {
@@ -866,9 +907,7 @@ struct ScriptureSearchView: View {
             ? scrollContext : nil
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if loadedTagIDs != filter.ids {
-                    ProgressView().frame(maxWidth: .infinity).padding()
-                } else if rowsToShow.isEmpty {
+                if rowsToShow.isEmpty {
                     ContentUnavailableView("No tagged passages", systemImage: "tag")
                 }
                 ForEach(rowsToShow, id: \.id) { result in
@@ -1079,7 +1118,7 @@ struct ScriptureSearchView: View {
 
     // Pending belongs to this exact request. A previous task's loading flag
     // must not hide a completed cached request or detach its scroll context.
-    private var searchPending: Bool { completedRequest != request || loadedTagIDs != tagSelection.ids }
+    private var searchPending: Bool { completedRequest != request || !tagMembershipReady }
 
     @ViewBuilder private func crossRefMode(_ target: ResolvedPassage) -> some View {
         VStack(alignment: .leading, spacing: 0) {

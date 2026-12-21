@@ -1,9 +1,34 @@
 import BereanBible
 import BereanCore
 import Testing
+import BereanSQLite
+import BereanStore
 @testable import BereanNotes
 
 struct VerseTagSearchIndexTests {
+    @Test func coordinateReadMatchesDetailedMembersAndSurfacesFailure() throws {
+        let db = try SQLiteConnection(readWritePath: ":memory:", create: true)
+        try Migrator.migrate(db)
+        let tags = VerseTagsService(db: db)
+        try tags.addMembers(newTagNames: ["Chapter"], ranges: [.init(bookId: "BAR", chapter: 6, whole: true)], label: "Chapter")
+        let all = try tags.addMembers(newTagNames: ["Verses"], ranges: [
+            .init(bookId: "LJE", chapter: 1, spans: [(3, 5)]),
+            .init(bookId: "JHN", chapter: 3, spans: [(16, 16)])], label: "Verses")
+        let ids = all.map(\.id)
+        #expect(ids.count == 2)
+        try db.run("INSERT INTO verse_tag_verse VALUES (?, 'orphan', 'GEN', 1, 1)", [.text(ids[0])])
+        for selected in [ids, [ids[0]], [ids[1]], [], ["missing"]] {
+            let fast = try tags.searchIndex(for: selected)
+            let detail = VerseTagSearchIndex(members: try tags.members(selected))
+            for every in [true, false] {
+                #expect(fast.locations(tagIds: selected, requireAll: every) == detail.locations(tagIds: selected, requireAll: every))
+            }
+        }
+        try db.exec("DROP TABLE verse_tag_verse")
+        #expect(throws: SQLiteError.self) { try tags.searchIndex(for: ids) }
+        #expect(try tags.searchIndex(for: []).locations(tagIds: [], requireAll: false).isEmpty)
+    }
+
     private func member(_ id: String, tag: String = "a", book: String, chapter: Int, verses: [Int] = [], whole: Bool = false) -> TagMemberDetail {
         TagMemberDetail(memberId: id, tagId: tag, tagName: tag, tagColor: nil, tagColorSlot: nil,
                         kind: whole ? "chapter" : "verse", label: id, ranges: .array([]),
