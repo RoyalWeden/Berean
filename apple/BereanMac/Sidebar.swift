@@ -445,17 +445,16 @@ struct BereanSidebar: View {
         let currentLabel = current?.displayName ?? app.session.name
         return Button { showsWorkspaceSwitcher.toggle() } label: {
             HStack(spacing: 6) {
-                Label(currentLabel, systemImage: WorkspaceIcon.symbol(app.session.icon))
-                    .lineLimit(1)
+                Image(systemName: WorkspaceIcon.symbol(app.session.icon))
+                Text(currentLabel).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
             }
             .fontWeight(.semibold)
-            .frame(maxWidth: 156, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(.quaternary.opacity(0.35), in: .capsule)
             .contentShape(.capsule)
         }
         .buttonStyle(.interactivePlain)
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(.quaternary.opacity(0.35), in: .capsule)
         .help("Workspace: \(current?.menuLabel ?? app.session.name) — right-click a workspace to manage it")
         .accessibilityLabel("Workspace \(currentLabel), \(current?.displayDetail ?? "")")
         .popover(isPresented: $showsWorkspaceSwitcher, arrowEdge: .trailing) {
@@ -478,38 +477,31 @@ struct BereanSidebar: View {
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         ForEach(app.workspaceItems) { workspace in
-                            HStack(spacing: 4) {
-                                Button {
-                                    showsWorkspaceSwitcher = false
-                                    app.open(workspace)
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: app.isCurrent(workspace) ? "checkmark" : WorkspaceIcon.symbol(workspace.icon))
-                                            .frame(width: 20)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(workspace.displayName).lineLimit(1)
-                                            Text(workspace.displayDetail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                            if let preview = workspace.preview {
-                                                Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                            }
-                                        }
-                                        Spacer(minLength: 0)
+                            Button {
+                                showsWorkspaceSwitcher = false
+                                app.open(workspace)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: app.isCurrent(workspace) ? "checkmark" : WorkspaceIcon.symbol(workspace.icon))
+                                        .frame(width: 18)
+                                    Text(workspace.displayName)
+                                    if let duplicate = workspace.matchingNameLabel {
+                                        Text(duplicate).font(.caption).foregroundStyle(.secondary).fixedSize()
                                     }
-                                    .padding(.vertical, 6)
-                                    .contentShape(.rect)
+                                    Spacer(minLength: 0)
+                                    if workspace.isSaved {
+                                        Image(systemName: "bookmark").foregroundStyle(.secondary).help("Saved workspace")
+                                    }
+                                    Text(workspace.tabCountLabel)
+                                        .font(.callout).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                                 }
-                                .buttonStyle(SidebarRowButtonStyle())
-                                .contextMenu { workspaceActions(workspace) }
-                                .accessibilityLabel("\(workspace.menuLabel)\(app.isCurrent(workspace) ? ", current workspace" : "")")
-                                Menu {
-                                    workspaceActions(workspace)
-                                } label: {
-                                    Image(systemName: "ellipsis").frame(width: 26, height: 30).contentShape(.rect)
-                                }
-                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                                .accessibilityLabel("Manage \(workspace.menuLabel)")
-                                .help("Manage \(workspace.displayName)")
+                                .lineLimit(1)
+                                .padding(.horizontal, 6).frame(minHeight: 32)
+                                .contentShape(.rect)
                             }
+                            .buttonStyle(SidebarRowButtonStyle())
+                            .help(workspace.menuLabel + " — Right-click to manage")
+                            .accessibilityLabel("\(workspace.displayName), \(workspace.displayDetail)\(app.isCurrent(workspace) ? ", current workspace" : "")")
                             .contextMenu { workspaceActions(workspace) }
                             .accessibilityActions {
                                 Button("Rename Workspace") { beginRename(workspace) }

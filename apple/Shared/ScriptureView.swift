@@ -896,6 +896,9 @@ struct ScriptureView: View {
     #endif
     @State private var chapterFindQuery = ""
     @State private var chapterFindVisible = false
+    #if os(iOS)
+    @State private var chapterFindHeight: CGFloat = 52
+    #endif
     @State private var chapterFindAutomatic = false
     @State private var chapterFindActivity = UUID()
     @State private var chapterFindResult = (current: 0, total: 0)
@@ -1122,13 +1125,13 @@ struct ScriptureView: View {
         let showActions = loadedChapter == chapter && !verses.isEmpty && (!selection.isEmpty || editionNotice != nil)
         let actionSpace = showActions ? ReaderFloatingControls.selectionHeight : 0
         #if os(iOS)
-        let shareBottomRow = sideBySideReaderControls && dockClearance > 0
-        let bottomClearance = shareBottomRow ? max(actionSpace, dockClearance) : actionSpace + dockClearance
+        // Find replaces the dock, not the selection. Keep it next to the
+        // keyboard and float actions just above its actual Dynamic Type height.
+        let shareBottomRow = !chapterFindVisible && sideBySideReaderControls && dockClearance > 0
+        let controlsHeight = chapterFindVisible ? chapterFindHeight + 8 : dockClearance
+        let bottomClearance = shareBottomRow ? max(actionSpace, controlsHeight) : actionSpace + controlsHeight
         let actionAlignment: Alignment = shareBottomRow ? .bottomLeading : .bottom
-        // Find owns the keyboard-adjacent surface while editing its query.
-        // Keep selection and native clearance intact so hiding its actions does
-        // not introduce another viewport/inset change.
-        let showFloatingActions = showActions && !chapterFindVisible
+        let showFloatingActions = showActions
         #else
         let bottomClearance = actionSpace
         let actionAlignment: Alignment = .bottom
@@ -1189,6 +1192,9 @@ struct ScriptureView: View {
                 if chapterFindVisible {
                     GeometryReader { viewport in
                         chapterFindBar(availableWidth: viewport.size.width - 28)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                if height > 0 { chapterFindHeight = height }
+                            }
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             .padding(.horizontal, 14)
                             .padding(.bottom, 8)
@@ -1266,7 +1272,7 @@ struct ScriptureView: View {
                     AnyView(selectionBar(st, editionNotice: editionNotice))
                 }
                     #if os(iOS)
-                    .padding(.bottom, shareBottomRow ? 0 : dockClearance)
+                    .padding(.bottom, shareBottomRow ? 0 : controlsHeight)
                     .padding(.leading, shareBottomRow ? 6 : 0)
                     #endif
             }
@@ -3280,6 +3286,12 @@ extension ScriptureView {
                 guard !current.compareMode, ChapterEdition(current) == edition else { return }
                 let next = AppModel.PresenterAnchor(tabId: tabId, edition: edition, position: position)
                 if app.presenterAnchor != next { app.presenterAnchor = next }
+            } : nil,
+            onPresenterTextSelection: app.presenterOpen && app.activeTab?.id == tabId ? { ranges in
+                guard app.presenterOpen, let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible,
+                      !BibleState(tab.state).compareMode, ChapterEdition(BibleState(tab.state)) == edition else { return }
+                let next = ranges.isEmpty ? nil : AppModel.PresenterTextSelection(tabID: tabId, edition: edition, ranges: ranges)
+                if app.presenterTextSelection != next { app.presenterTextSelection = next }
             } : nil,
             presenterScrollVisit: presenterScrollVisit,
             onPresenterScroll: { input in

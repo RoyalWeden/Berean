@@ -30,6 +30,9 @@ struct PresenterView: View {
     @State private var paused = false
     @State private var outputHidden = false
     @State private var mirrorsSelection = true
+    @State private var pinned = false
+    @State private var windowHost = PresenterWindowHost()
+    @State private var frozenText: [Int: PresenterTextRange] = [:]
     @State private var snapshot: Snapshot = .idle
     @State private var loadedSource: Source = .idle
     @State private var loading = false
@@ -224,9 +227,17 @@ struct PresenterView: View {
     @State private var frozenSelection: Set<Int> = []
     @State private var frozenCompareSelection: [UUID: Set<Int>] = [:]
 
+    private var selectedText: [Int: PresenterTextRange] {
+        guard case .scripture(let tabID, let edition) = source,
+              let selection = app.presenterTextSelection, selection.tabID == tabID,
+              selection.edition == edition else { return [:] }
+        return selection.ranges
+    }
+
     private func freezeSelection() {
         guard loadedSource == source else { return }
         frozenSelection = selected
+        frozenText = selectedText
         frozenCompareSelection = Dictionary(uniqueKeysWithValues:
             (comparison?.panes ?? []).map { ($0.column.id, $0.verses) })
     }
@@ -271,6 +282,7 @@ struct PresenterView: View {
                 .ignoresSafeArea(edges: .top)
                 .accessibilityHidden(true)
         }
+        .background(PresenterWindowProbe(host: windowHost, pinned: pinned).frame(width: 0, height: 0))
         .overlay(alignment: .bottomTrailing) {
             presenterControls.padding(16)
         }
@@ -287,6 +299,7 @@ struct PresenterView: View {
             app.presenterAnchor = nil
             app.presenterNoteViewport = nil
             app.presenterSelection = nil
+            app.presenterTextSelection = nil
         }
         .task(id: request) { await load(request) }
         // Follow the latest interaction: selection focuses its first verse;
@@ -379,11 +392,24 @@ struct PresenterView: View {
             .disabled(!paused && (loading || loadedSource != source))
             .help(paused ? "Follow the main window again" : "Keep this document and reading position on screen")
 
+            Button { pinned.toggle() } label: {
+                Image(systemName: pinned ? "pin.fill" : "pin")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(pinned ? Color.accentColor : Color.primary)
+                    .frame(width: Self.controlSize, height: Self.controlSize)
+                    .contentShape(.circle)
+                    .modifier(PresenterCircularGlass(interactive: true))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Keep Presenter on Top")
+            .accessibilityValue(pinned ? "On" : "Off")
+            .help(pinned ? "Stop keeping Presenter on top" : "Keep Presenter on top")
+
             Menu {
-                Toggle("Mirror selected verses", isOn: $mirrorsSelection)
+                Toggle("Mirror selected verses and text", isOn: $mirrorsSelection)
                 Divider()
                 Button("Enter or Exit Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
-                    NSApp.keyWindow?.toggleFullScreen(nil)
+                    windowHost.window?.toggleFullScreen(nil)
                 }
             } label: {
                 Image(systemName: "slider.horizontal.3")
@@ -414,7 +440,8 @@ struct PresenterView: View {
             let renderedSource = loadedSource
             let tabID: String? = { if case .scripture(let tab, _) = renderedSource { return tab }; return nil }()
             scripture(edition, verses: verses, highlights: highlights, follow: scriptureFollow,
-                      readerTabID: tabID, label: nil) { publishCoverage($0, source: renderedSource) }
+                      readerTabID: tabID, label: nil,
+                      textSelection: mirrorsSelection ? (paused || outputHidden ? frozenText : selectedText) : [:]) { publishCoverage($0, source: renderedSource) }
         case .comparison(let visit, let panes):
             comparisonAudience(visit, panes: panes)
         case .note(let note, let configuration, let segments):
@@ -491,8 +518,18 @@ struct PresenterView: View {
         }
     }
 
+    private func audienceText(_ verse: PresentedVerse, selection: PresenterTextRange?) -> Text {
+        guard let range = selection?.range(in: verse.text) else { return Text(verbatim: verse.text) }
+        var value = AttributedString(verse.text)
+        guard let start = AttributedString.Index(range.lowerBound, within: value),
+              let end = AttributedString.Index(range.upperBound, within: value) else { return Text(verbatim: verse.text) }
+        value[start..<end].backgroundColor = pageAccent.opacity(0.24)
+        return Text(value)
+    }
+
     private func scripture(_ edition: ChapterEdition, verses: [PresentedVerse], highlights: Set<Int>,
                            follow: PresenterScriptureFollow?, readerTabID: String?, label: String?,
+                           textSelection: [Int: PresenterTextRange] = [:],
                            coverageContext: PresenterCoverageContext? = nil,
                            onCoverage: @escaping (PresenterVisibleRange?) -> Void) -> some View {
         let typography = PresenterScriptureTypography(scale: scale, family: renderedAppearance.family,
@@ -511,7 +548,7 @@ struct PresenterView: View {
                             if let title = verse.title, !title.isEmpty {
                                 Text(title).font(ScriptureFont.font(renderedAppearance.family, size: 15 * scale)).italic().foregroundStyle(.secondary)
                             }
-                            Text(verse.text).font(ScriptureFont.font(renderedAppearance.family, size: 20 * scale))
+                            audienceText(verse, selection: textSelection[verse.id]).font(ScriptureFont.font(renderedAppearance.family, size: 20 * scale))
                                 .lineSpacing(CGFloat(renderedAppearance.spacing) * scale).fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -849,7 +886,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
             viewport = next
             if isPaused || localOwnership {
                 placeLocalReflow(in: layout)
-            } else if old.layout.size != next.layout.size {
+            } else if old.layout.size != next.layout.size || old.end != next.end {
                 apply(follow, interpolate: false)
             }
             let atOpening = next.offset <= 1
@@ -1055,10 +1092,12 @@ private struct PresenterScriptureViewport<Content: View>: View {
         switch anchor {
         case .opening: return .top
         case .end: return .bottom
-        case .verse(let verse, let fraction):
+        case .verse(let verse, let fraction, let blend):
             if let frame = measuredRows.frames[verse] {
                 let span = verseSpans[verse] ?? frame.height
-                return .offset(max(0, PresenterFollowSpan.offset(start: frame.minY, span: span, fraction: fraction) - Self.readingLine))
+                let semantic = max(0, PresenterFollowSpan.offset(start: frame.minY, span: span, fraction: fraction) - Self.readingLine)
+                guard blend > 0, let viewport, viewport.layout == layout else { return .offset(semantic) }
+                return .offset(PresenterFollowSpan.destination(semantic: semantic, end: viewport.end, blend: blend))
             }
             if let first = measuredRows.frames.keys.min(), verse < first { return .top }
             return nil
@@ -1366,5 +1405,53 @@ private struct PiPCommand: View {
         Button("Toggle Picture in Picture") { app.pipToggleRequest += 1 }
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(app.activeTab?.tabType != .youtube)
+    }
+}
+
+
+/// Keep window operations bound to the audience window even when the reader is key.
+@MainActor private final class PresenterWindowHost {
+    weak var window: NSWindow?
+}
+
+private struct PresenterWindowProbe: NSViewRepresentable {
+    let host: PresenterWindowHost
+    let pinned: Bool
+
+    final class Probe: NSView {
+        weak var host: PresenterWindowHost?
+        var pinned = false
+        private var original: NSWindow.Level?
+
+        override func viewWillMove(toWindow next: NSWindow?) {
+            if let original { window?.level = original }
+            original = nil
+            super.viewWillMove(toWindow: next)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            host?.window = window
+            original = window?.level
+            apply()
+        }
+
+        func apply() {
+            guard let window, let original else { return }
+            let desired = pinned ? NSWindow.Level.floating : original
+            if window.level != desired { window.level = desired }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        view.host = host
+        view.pinned = pinned
+        return view
+    }
+
+    func updateNSView(_ view: Probe, context: Context) {
+        view.pinned = pinned
+        view.apply()
     }
 }

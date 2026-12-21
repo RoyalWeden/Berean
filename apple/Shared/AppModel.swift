@@ -497,7 +497,7 @@ final class AppModel {
     struct PresenterAnchor: Equatable {
         enum Position: Equatable {
             case opening
-            case verse(Int, fraction: CGFloat)
+            case verse(Int, fraction: CGFloat, endBlend: CGFloat = 0)
             case end
         }
 
@@ -516,6 +516,13 @@ final class AppModel {
     /// The main reader's selected verses, published only while the presenter is open.
     var presenterSelection: PresenterSelection?
     #if os(macOS)
+    struct PresenterTextSelection: Equatable {
+        let tabID: String
+        let edition: ChapterEdition
+        let ranges: [Int: PresenterTextRange]
+    }
+    var presenterTextSelection: PresenterTextSelection?
+
     struct ComparePresentationVisit: Hashable {
         let workspaceID: String
         let owner: UUID

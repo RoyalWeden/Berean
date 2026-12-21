@@ -138,3 +138,31 @@ close(PresenterRelativeScroll(delta: -3, unit: .lines).distance(lineHeight: 20, 
 close(PresenterRelativeScroll(delta: 1, unit: .pages).distance(lineHeight: 20, pageHeight: 500), 500)
 close(PresenterRelativeScroll(delta: .infinity, unit: .points).distance(lineHeight: 20, pageHeight: 500), 0)
 print("Presenter relative scrolling passed: short-source eligibility, precise/line/page units, reverse and invalid input")
+
+// A final pixel should not advance the audience by the unread part of a page.
+// Check long and just-overflowing chapters and large differences in font size.
+for extent: CGFloat in [12, 120, 800, 6000] {
+    for audience: CGFloat in [0, 360, 4800, 18300] {
+        var previous: CGFloat = 0
+        for step in 0...2000 {
+            let progress = CGFloat(step) / 2000
+            let blend = PresenterFollowSpan.endBlend(offset: extent * progress, extent: extent, readableHeight: 720)
+            let target = PresenterFollowSpan.destination(semantic: 0.65 * audience * progress, end: audience, blend: blend)
+            precondition(target >= previous && target <= audience)
+            if step == 2000 { precondition(target - previous < 0.01) }
+            previous = target
+        }
+        close(previous, audience)
+    }
+}
+close(PresenterFollowSpan.endBlend(offset: 10, extent: 0, readableHeight: 300), 0)
+close(PresenterFollowSpan.endBlend(offset: 100, extent: 5000, readableHeight: 700), 0)
+let sourceText = "In the beginning"
+let selection = PresenterTextRange(source: sourceText, start: 3, end: 6)
+let spaced = "In  the beginning"
+precondition(selection.range(in: spaced).map { String(spaced[$0]) } == "the")
+precondition(selection.range(in: sourceText).map { String(sourceText[$0]) } == "the")
+precondition(selection.range(in: "In his beginning") == nil)
+precondition(PresenterTextRange(source: "🕊️ love", start: 1, end: 4).range(in: "🕊️ love") == nil)
+precondition(PresenterTextRange(source: "λόγος", start: 0, end: 5).range(in: "λόγος") != nil)
+print("Presenter end blend and UTF-16 selection projection passed")

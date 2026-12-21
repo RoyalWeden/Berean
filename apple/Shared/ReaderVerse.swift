@@ -650,6 +650,21 @@ struct ReaderStudyPreview: Identifiable, Sendable {
 /// Follow positions include the whitespace before the next verse, so a source
 /// and audience with different wrapping still move continuously across rows.
 enum PresenterFollowSpan {
+    /// Blend the semantic verse target toward the audience's own last offset.
+    /// Both ends have zero slope so entering or reversing the blend has no step.
+    static func endBlend(offset: CGFloat, extent: CGFloat, readableHeight: CGFloat) -> CGFloat {
+        guard offset.isFinite, extent.isFinite, readableHeight.isFinite,
+              extent > 1, readableHeight > 0 else { return 0 }
+        let span = min(extent, readableHeight)
+        let progress = min(1, max(0, 1 - (extent - offset) / span))
+        return min(1, progress * progress * progress * (10 + progress * (6 * progress - 15)))
+    }
+
+    static func destination(semantic: CGFloat, end: CGFloat, blend: CGFloat) -> CGFloat {
+        let start = min(end, max(0, semantic))
+        return start + (end - start) * min(1, max(0, blend))
+    }
+
     static func fraction(at y: CGFloat, start: CGFloat, end: CGFloat) -> CGFloat {
         guard y.isFinite, start.isFinite, end.isFinite, end > start else { return 0 }
         return min(1, max(0, (y - start) / (end - start)))
@@ -688,5 +703,30 @@ struct PresenterRelativeScroll: Equatable {
     static func canRelay(sourceHeight: CGFloat, viewportHeight: CGFloat) -> Bool {
         sourceHeight.isFinite && viewportHeight.isFinite && sourceHeight > 0
             && viewportHeight > 0 && sourceHeight <= viewportHeight + 1
+    }
+}
+
+/// TextKit offsets use UTF-16. Project only onto the same displayed words,
+/// even if the audience edition uses different whitespace between words.
+struct PresenterTextRange: Equatable {
+    let source: String
+    let start: Int
+    let end: Int
+
+    func range(in text: String) -> Range<String.Index>? {
+        guard start >= 0, end > start, end <= source.utf16.count,
+              let selected = Range(NSRange(location: start, length: end - start), in: source),
+              selected.lowerBound.samePosition(in: source) != nil,
+              selected.upperBound.samePosition(in: source) != nil else { return nil }
+        if source.utf8.elementsEqual(text.utf8) {
+            return Range(NSRange(location: start, length: end - start), in: text)
+        }
+        let original = source.indices.filter { !source[$0].isWhitespace }
+        let target = text.indices.filter { !text[$0].isWhitespace }
+        guard original.count == target.count,
+              zip(original, target).allSatisfy({ source[$0.0] == text[$0.1] }),
+              let first = original.firstIndex(where: selected.contains),
+              let last = original.lastIndex(where: selected.contains) else { return nil }
+        return target[first]..<text.index(after: target[last])
     }
 }

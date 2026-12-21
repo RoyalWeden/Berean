@@ -417,6 +417,7 @@ struct ChapterTextView: NSViewRepresentable {
     var positionEpoch: UInt64 = 0
     var isPositionCurrent: () -> Bool = { true }
     var onPresenterViewport: ((AppModel.PresenterAnchor.Position) -> Void)?
+    var onPresenterTextSelection: (([Int: PresenterTextRange]) -> Void)?
     var presenterScrollVisit: NavigationGestureVisit?
     var onPresenterScroll: ((PresenterRelativeScroll) -> Bool)?
     var selectedVerseCopyText: (Bool) -> String?
@@ -488,10 +489,14 @@ struct ChapterTextView: NSViewRepresentable {
         return scroll
     }
 
-    private static func isAtChapterEnd(_ clip: NSClipView) -> Bool {
+    private static func chapterBottom(_ clip: NSClipView) -> CGFloat {
         var end = clip.bounds
         end.origin.y = clip.documentRect.maxY
-        let bottom = clip.constrainBoundsRect(end).minY
+        return clip.constrainBoundsRect(end).minY
+    }
+
+    private static func isAtChapterEnd(_ clip: NSClipView) -> Bool {
+        let bottom = chapterBottom(clip)
         return bottom > clip.documentRect.minY + 1 && clip.bounds.minY >= bottom - 1
     }
 
@@ -529,6 +534,7 @@ struct ChapterTextView: NSViewRepresentable {
         let passageChanged = c.lastPassage != passageId
         let visitChanged = passageChanged || c.lastPositionEpoch != positionEpoch
         c.lastPositionEpoch = positionEpoch
+        if startedPresenting || visitChanged { c.scheduleSelectionMirror() }
         if visitChanged {
             (scroll as? ChapterPullScrollView)?.cancelViewportAction()
             c.editionArrival = nil
@@ -1182,7 +1188,8 @@ struct ChapterTextView: NSViewRepresentable {
                   view.frame.width > 0, !scroll.contentView.bounds.isEmpty else { return nil }
             if scroll.isAtChapterOpening { return .opening }
             let clip = scroll.contentView
-            if ChapterTextView.isAtChapterEnd(clip) { return .end }
+            let bottom = ChapterTextView.chapterBottom(clip)
+            if bottom > clip.documentRect.minY + 1 && clip.bounds.minY >= bottom { return .end }
             // Follow a point inside the study viewport, leaving the audience outline
             // near its center instead of pinning every visible range to its top edge.
             let readableHeight = max(0, clip.bounds.height - view.visibleTitleBarClearance - parent.actionClearance)
@@ -1206,7 +1213,10 @@ struct ChapterTextView: NSViewRepresentable {
                 self.verseRanges[row.verse].flatMap { view.firstVerseLineTop(in: $0) }
             }.first
             let end = nextTop ?? verseRanges[verse].flatMap { view.lastVerseLineBottom(in: $0) } ?? first
-            return .verse(verse, fraction: PresenterFollowSpan.fraction(at: readableTop, start: first, end: end))
+            let blend = PresenterFollowSpan.endBlend(offset: openingOffset,
+                extent: bottom - clip.documentRect.minY, readableHeight: readableHeight)
+            return .verse(verse, fraction: PresenterFollowSpan.fraction(at: readableTop, start: first, end: end),
+                          endBlend: blend)
         }
 
         func verse(at index: Int) -> Int? {
@@ -1230,6 +1240,31 @@ struct ChapterTextView: NSViewRepresentable {
             var n = 0
             ts.enumerateAttribute(Self.skipKey, in: NSRange(location: start, length: end - start)) { skip, sub, _ in if skip == nil { n += sub.length } }
             return n
+        }
+
+        private var mirrorPending = false
+
+        @MainActor func textViewDidChangeSelection(_ notification: Notification) {
+            scheduleSelectionMirror()
+        }
+
+        @MainActor func scheduleSelectionMirror() {
+            guard parent?.onPresenterTextSelection != nil, !mirrorPending else { return }
+            mirrorPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.mirrorPending = false
+                guard let parent = self.parent, let send = parent.onPresenterTextSelection,
+                      parent.isPositionCurrent(), self.lastPassage == parent.passageId,
+                      self.textView?.window != nil else { return }
+                var ranges: [Int: PresenterTextRange] = [:]
+                for piece in self.selectedPieces() {
+                    guard let row = parent.verses.first(where: { $0.verse == piece.verse }) else { continue }
+                    ranges[piece.verse] = PresenterTextRange(source: row.words.map(\.text).joined(separator: " "),
+                                                           start: piece.start, end: piece.end)
+                }
+                send(ranges)
+            }
         }
 
         /// The selection split per verse into display ranges (empty pieces dropped).
