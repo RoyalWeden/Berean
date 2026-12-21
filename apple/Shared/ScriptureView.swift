@@ -163,9 +163,30 @@ struct PreparedReaderChapter: Sendable {
     let hasStrongs: Bool
 }
 
+struct ReaderAnnotationWarning: View {
+    let unavailable: [String]
+    let retry: () -> Void
+
+    var body: some View {
+        if !unavailable.isEmpty {
+            HStack {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                Text("Couldn’t refresh " + unavailable.formatted(.list(type: .and)))
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button("Retry", action: retry)
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Retry loading annotations")
+            }
+            .padding(.horizontal, 12).padding(.vertical, 4)
+        }
+    }
+}
+
 /// A complete, revision-scoped reader input. No annotation work arrives a frame
 /// after the chapter, and warm navigation can render without a loading branch.
 struct ScriptureChapterPresentation {
+    let unavailable: Set<String>
     let rows: [ChapterVerseRow]
     let notesRevision: Int
     let tagsRevision: Int
@@ -247,52 +268,73 @@ extension AppModel {
         readerChapterOrder.append(edition)
     }
 
-    func readerPresentation(_ edition: ChapterEdition) -> ScriptureChapterPresentation? {
+    func readerPresentation(_ edition: ChapterEdition, retry: Bool = false) -> ScriptureChapterPresentation? {
         _ = readerChapterRevision // Observe completed asynchronous preparation.
         guard let chapter = readerChapterCache[edition] else { return nil }
         let rows = chapter.rows
         touchReaderChapter(edition)
         let cached = readerPresentations[edition]
-        if let cached, cached.notesRevision == notesRevision, cached.tagsRevision == tagsRevision,
+        if !retry, let cached, cached.notesRevision == notesRevision, cached.tagsRevision == tagsRevision,
            cached.highlightsRevision == highlightsRevision { return cached }
 
         // Annotation writes are independent. A highlight or tag change must not
         // synchronously rerun the chapter's Notes/citation queries on the main
         // actor, particularly while the native reader is updating its selection.
+        var unavailable = cached?.unavailable ?? []
+        func read<T>(_ category: String, previous: T, _ fetch: () throws -> T?) -> T {
+            guard let result = try? fetch() else {
+                unavailable.insert(category)
+                return previous
+            }
+            unavailable.remove(category)
+            return result
+        }
         let noteCounts: [Int: Int]
         let chapterCitations: [Note]
         let verseCitations: [Int: [NoteCrossReferences.Link]]
         let indirectMentions: [Int: [Note]]
-        if let cached, cached.notesRevision == notesRevision {
+        if !retry, let cached, cached.notesRevision == notesRevision {
             noteCounts = cached.noteCounts
             chapterCitations = cached.chapterCitations
             verseCitations = cached.verseCitations
             indirectMentions = cached.indirectMentions
         } else {
-            noteCounts = (try? notes?.coveringVerseCounts(edition.book, edition.chapter,
-                verses: Set(rows.map(\.verseNum)), textId: edition.text)) ?? [:]
-            chapterCitations = (try? notes?.notesCitingChapter(edition.book, edition.chapter, textId: edition.text)) ?? []
-            let references = try? notes?.crossReferences(bookId: edition.book, chapter: edition.chapter, textId: edition.text)
-            verseCitations = references?.byVerse ?? [:]
-            indirectMentions = references?.indirectByVerse ?? [:]
+            noteCounts = read("Notes", previous: cached?.noteCounts ?? [:]) {
+                try notes?.coveringVerseCounts(edition.book, edition.chapter,
+                    verses: Set(rows.map(\.verseNum)), textId: edition.text)
+            }
+            chapterCitations = read("Citations", previous: cached?.chapterCitations ?? []) {
+                try notes?.notesCitingChapter(edition.book, edition.chapter, textId: edition.text)
+            }
+            let previous = (cached?.verseCitations ?? [:], cached?.indirectMentions ?? [:])
+            (verseCitations, indirectMentions) = read("References", previous: previous) {
+                guard let refs = try notes?.crossReferences(bookId: edition.book, chapter: edition.chapter, textId: edition.text)
+                else { return nil }
+                return (refs.byVerse, refs.indirectByVerse)
+            }
         }
         let chapterVerseTags: [Int: [TagLite]]
         let chapterTags: [TagLite]
-        if let cached, cached.tagsRevision == tagsRevision {
+        if !retry, let cached, cached.tagsRevision == tagsRevision {
             chapterVerseTags = cached.verseTags
             chapterTags = cached.chapterTags
         } else {
-            let tags = try? verseTags?.forReaderChapter(edition.book, edition.chapter)
-            chapterVerseTags = tags?.verseTags ?? [:]
-            chapterTags = tags?.chapterTags ?? []
+            let previous = (verseTags: cached?.verseTags ?? [:], chapterTags: cached?.chapterTags ?? [])
+            let tags = read("Tags", previous: previous) {
+                try verseTags?.forReaderChapter(edition.book, edition.chapter)
+            }
+            chapterVerseTags = tags.verseTags
+            chapterTags = tags.chapterTags
         }
         let chapterHighlights: [Int: [Highlight]]
-        if let cached, cached.highlightsRevision == highlightsRevision {
+        if !retry, let cached, cached.highlightsRevision == highlightsRevision {
             chapterHighlights = cached.highlights
         } else {
-            chapterHighlights = (try? highlights?.readerChapter(edition.book, edition.chapter, textId: edition.text)) ?? [:]
+            chapterHighlights = read("Highlights", previous: cached?.highlights ?? [:]) {
+                try highlights?.readerChapter(edition.book, edition.chapter, textId: edition.text)
+            }
         }
-        let presentation = ScriptureChapterPresentation(rows: rows,
+        let presentation = ScriptureChapterPresentation(unavailable: unavailable, rows: rows,
             notesRevision: notesRevision, tagsRevision: tagsRevision, highlightsRevision: highlightsRevision,
             noteCounts: noteCounts, chapterCitations: chapterCitations, verseCitations: verseCitations, indirectMentions: indirectMentions,
             verseTags: chapterVerseTags, chapterTags: chapterTags, highlights: chapterHighlights)
@@ -1093,6 +1135,12 @@ struct ScriptureView: View {
         let showFloatingActions = showActions
         #endif
         VStack(spacing: 0) {
+            ReaderAnnotationWarning(unavailable: presentation?.unavailable.sorted() ?? []) {
+                let edition = ChapterEdition(st)
+                guard !state.compareMode, ChapterEdition(state) == edition else { return }
+                _ = app.readerPresentation(edition, retry: true)
+                app.readerChapterRevision += 1
+            }
             Group {
                 if loadedChapter != chapter {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1874,12 +1922,7 @@ struct ScriptureView: View {
             Divider()
             Button("Remove Highlights", systemImage: "eraser") {
                 onComplete()
-                for row in selectedRows {
-                    app.attempt("Couldn’t remove the verse highlights") {
-                        try app.highlights?.readerRemove(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum,
-                                                   textId: st.translation)
-                    }
-                }
+                app.removeVerseHighlights(selectedRows, textID: st.translation)
             }
         }
     }
@@ -2464,10 +2507,7 @@ struct ScriptureView: View {
                 .accessibilityAddTraits(current == color ? .isSelected : [])
             }
             Button {
-                app.attempt("Couldn’t remove the verse highlights") {
-                    try app.highlights?.readerRemove(bookId: verse.bookId, chapter: verse.chapter,
-                                               verse: verse.verseNum, textId: state.translation)
-                }
+                app.removeVerseHighlights([verse], textID: state.translation)
             } label: {
                 Image(systemName: "eraser")
                     .frame(minWidth: 44, minHeight: 44)
@@ -3338,7 +3378,7 @@ extension ScriptureView {
             })
         }
         sub.addItem(.separator())
-        sub.addItem(ClosureMenuItem("Remove Highlights") { try? app.highlights?.readerRemove(bookId: v.bookId, chapter: v.chapter, verse: v.verseNum, textId: st.translation) })
+        sub.addItem(ClosureMenuItem("Remove Highlights") { app.removeVerseHighlights([v], textID: st.translation) })
         hl.submenu = sub; m.addItem(hl)
         m.addItem(ClosureMenuItem("Tag Verse…", image: "tag") {
             tagging = ([TagRange(bookId: v.bookId, chapter: Double(v.chapter), spans: [(Double(v.verseNum), Double(v.verseNum))])], label, "verses")

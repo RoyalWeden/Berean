@@ -866,10 +866,10 @@ struct CompareView: View {
         }
     }
 
-    @State private var chapterTags: [TagChapter: [Int: [TagLite]]] = [:]
-    @State private var chapterNoteCounts: [EditionChapter: [Int: Int]] = [:]
-    @State private var chapterPersonalLinks: [EditionChapter: Set<Int>] = [:]
-    @State private var chapterHighlights: [EditionChapter: [Int: [Highlight]]] = [:]
+    @State private var chapterTags = ChapterAnnotationSnapshot<TagChapter, [Int: [TagLite]]>()
+    @State private var chapterNoteCounts = ChapterAnnotationSnapshot<EditionChapter, [Int: Int]>()
+    @State private var chapterPersonalLinks = ChapterAnnotationSnapshot<EditionChapter, Set<Int>>()
+    @State private var chapterHighlights = ChapterAnnotationSnapshot<EditionChapter, [Int: [Highlight]]>()
     @State private var loadedPassage: String?
     @State private var eligibleComparisonEditions = Set<String>()
     @State private var compareWidth: CGFloat = 0
@@ -1166,9 +1166,18 @@ struct CompareView: View {
         let passage = passageKey(st, cols)
         comparisonPresentation(st, cols, passage: passage)
             .task(id: passage) { await load(st, cols, passage: passage) }
-            .task(id: "\(loadedPassage ?? "")|\(app.highlightsRevision)") { refreshChapterHighlights(cols) }
-            .task(id: "\(loadedPassage ?? "")|\(app.notesRevision)") { refreshChapterNotes(cols) }
-            .task(id: "\(loadedPassage ?? "")|\(app.tagsRevision)") { refreshChapterTags() }
+            .task(id: "\(passage)|\(loadedPassage ?? "")|\(app.highlightsRevision)") {
+                guard !Task.isCancelled, isLoadedComparison(passage) else { return }
+                refreshChapterHighlights(cols)
+            }
+            .task(id: "\(passage)|\(loadedPassage ?? "")|\(app.notesRevision)") {
+                guard !Task.isCancelled, isLoadedComparison(passage) else { return }
+                refreshChapterNotes(cols)
+            }
+            .task(id: "\(passage)|\(loadedPassage ?? "")|\(app.tagsRevision)") {
+                guard !Task.isCancelled, isLoadedComparison(passage) else { return }
+                refreshChapterTags()
+            }
     }
 
     // Separate inference of the canvas and its modifier groups for supported Swift compilers.
@@ -1181,6 +1190,7 @@ struct CompareView: View {
                 VStack(spacing: 0) {
                     TipView(CompareTip()).padding(.horizontal, 12).padding(.top, 8)
                     unavailableColumns(cols)
+                    annotationWarning(cols, passage: passage)
                     if visible.isEmpty {
                         ContentUnavailableView("Choose a Passage", systemImage: "book",
                                                description: Text("These saved chapters are unavailable in their editions."))
@@ -1426,37 +1436,55 @@ struct CompareView: View {
         if arrivingStackedAnchor?.passage != passage { arrivingStackedAnchor = nil }
     }
 
-    private func refreshChapterHighlights(_ columns: [CompareColumn]) {
-        var result: [EditionChapter: [Int: [Highlight]]] = [:]
-        for key in displayedVersesByChapter(columns).keys {
-            result[key] = (try? app.highlights?.readerChapter(key.book, key.chapter, textId: key.text)) ?? [:]
+    private func isLoadedComparison(_ passage: String) -> Bool {
+        let current = state
+        return current.compareMode && loadedPassage == passage && passageKey(current, columns) == passage
+    }
+
+    @ViewBuilder private func annotationWarning(_ cols: [CompareColumn], passage: String) -> some View {
+        let unavailable = [
+            chapterHighlights.unavailable.isEmpty ? nil : "Highlights",
+            chapterNoteCounts.unavailable.isEmpty ? nil : "Notes",
+            chapterPersonalLinks.unavailable.isEmpty ? nil : "References",
+            chapterTags.unavailable.isEmpty ? nil : "Tags"
+        ].compactMap { $0 }
+        ReaderAnnotationWarning(unavailable: unavailable) {
+            guard isLoadedComparison(passage) else { return }
+            refreshChapterHighlights(cols)
+            refreshChapterNotes(cols)
+            refreshChapterTags()
         }
-        chapterHighlights = result
+    }
+
+    private func refreshChapterHighlights(_ columns: [CompareColumn]) {
+        let service = app.highlights
+        chapterHighlights.refresh(Set(displayedVersesByChapter(columns).keys)) { key in
+            try service?.readerChapter(key.book, key.chapter, textId: key.text)
+        }
     }
 
     private func refreshChapterNotes(_ columns: [CompareColumn]) {
-        var counts: [EditionChapter: [Int: Int]] = [:]
-        var links: [EditionChapter: Set<Int>] = [:]
-        for (key, verses) in displayedVersesByChapter(columns) {
-            counts[key] = (try? app.notes?.coveringVerseCounts(key.book, key.chapter, verses: verses, textId: key.text)) ?? [:]
-            let references = try? app.notes?.crossReferences(bookId: key.book, chapter: key.chapter, textId: key.text)
-            let linked: [Int] = references?.byVerse.filter { !$0.value.isEmpty }.keys.map { $0 } ?? []
-            let mentioned: [Int] = references?.indirectByVerse.keys.map { $0 } ?? []
-            links[key] = Set(linked + mentioned)
+        let service = app.notes
+        let displayed = displayedVersesByChapter(columns)
+        let keys = Set(displayed.keys)
+        chapterNoteCounts.refresh(keys) { key in
+            try service?.coveringVerseCounts(key.book, key.chapter, verses: displayed[key] ?? [], textId: key.text)
         }
-        chapterNoteCounts = counts
-        chapterPersonalLinks = links
+        chapterPersonalLinks.refresh(keys) { key in
+            guard let references = try service?.crossReferences(bookId: key.book, chapter: key.chapter, textId: key.text)
+            else { return nil }
+            return Set(references.byVerse.filter { !$0.value.isEmpty }.keys).union(references.indirectByVerse.keys)
+        }
     }
 
     private func refreshChapterTags() {
         let aligned: [ChapterVerseRow] = rows.values.flatMap { $0.values }
         let independent: [ChapterVerseRow] = independentRows.values.flatMap { $0 }
-        let chapters: Set<TagChapter> = Set((aligned + independent).map(TagChapter.init))
-        var result: [TagChapter: [Int: [TagLite]]] = [:]
-        for key in chapters {
-            result[key] = (try? app.verseTags?.forReaderChapter(key.book, key.chapter).verseTags) ?? [:]
+        let chapters = Set((aligned + independent).map(TagChapter.init))
+        let service = app.verseTags
+        chapterTags.refresh(chapters) { key in
+            try service?.forReaderChapter(key.book, key.chapter).verseTags
         }
-        chapterTags = result
     }
 
     private func displayedVersesByChapter(_ columns: [CompareColumn]) -> [EditionChapter: Set<Int>] {
@@ -3056,8 +3084,7 @@ struct CompareView: View {
         }
         if chapterHighlights[EditionChapter(row, text: column.text)]?[row.verseNum]?.isEmpty == false {
             Button("Remove Highlights", systemImage: "eraser", role: .destructive) {
-                try? app.highlights?.readerRemove(bookId: row.bookId, chapter: row.chapter,
-                                            verse: row.verseNum, textId: column.text)
+                app.removeVerseHighlights([row], textID: column.text)
             }
         }
         Divider()
@@ -3499,11 +3526,7 @@ struct CompareView: View {
                    comparisonSelectedRows.contains(where: { chapterHighlights[EditionChapter($0, text: target.edition.text)]?[$0.verseNum]?.isEmpty == false }) {
                     Divider()
                     Button("Remove Highlights", systemImage: "eraser") {
-                        for row in comparisonSelectedRows {
-                            app.attempt("Couldn’t remove the verse highlights") {
-                                try app.highlights?.readerRemove(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum, textId: target.edition.text)
-                            }
-                        }
+                        app.removeVerseHighlights(comparisonSelectedRows, textID: target.edition.text)
                     }
                 }
             } label: {
@@ -3723,10 +3746,12 @@ struct CompareView: View {
         // Read the current selection intent instead of the task's old capture.
         let arrival = state
         guard !Task.isCancelled, arrival.compareMode, passageKey(arrival, columns) == passage else { return }
-        chapterHighlights = [:]
-        chapterNoteCounts = [:]
-        chapterPersonalLinks = [:]
-        chapterTags = [:]
+        if loadedPassage != passage {
+            chapterHighlights = .init()
+            chapterNoteCounts = .init()
+            chapterPersonalLinks = .init()
+            chapterTags = .init()
+        }
         rows = out
         independentRows = independent
         eligibleComparisonEditions = Set(eligible)

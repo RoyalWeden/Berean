@@ -788,13 +788,20 @@ final class AppModel {
     }
 
     func highlightVerses(_ rows: [ChapterVerseRow], color: String, textID: String, copy: () -> Void) {
-        guard let highlights, !rows.isEmpty else { return }
+        guard !rows.isEmpty else { return }
+        guard let highlights else { userMessage = "Highlights are unavailable."; return }
         attempt("Couldn’t highlight the verses") {
-            for row in rows {
-                try highlights.readerSetVerseColor(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum,
-                                                   color: color, textId: textID)
-            }
+            try highlights.editReaderHighlights(rows.map { ($0.bookId, $0.chapter, $0.verseNum) },
+                                                textId: textID, edit: .color(color))
             if autoCopyOnHighlight { copy() }
+        }
+    }
+
+    func removeVerseHighlights(_ rows: [ChapterVerseRow], textID: String) {
+        guard let highlights else { userMessage = "Highlights are unavailable."; return }
+        attempt("Couldn’t remove the verse highlights") {
+            try highlights.editReaderHighlights(rows.map { ($0.bookId, $0.chapter, $0.verseNum) },
+                                                textId: textID, edit: .remove)
         }
     }
 

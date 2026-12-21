@@ -51,9 +51,44 @@ extension HighlightsService {
     }
 
     public func readerRemove(bookId: String, chapter: Int, verse: Int, textId: String = "kjva") throws {
-        for address in readerAddresses(bookId, chapter, textId: textId) {
-            try remove(bookId: address.bookId, chapter: address.chapter, verse: verse, textId: textId)
+        try editReaderHighlights([(bookId, chapter, verse)], textId: textId, edit: .remove)
+    }
+
+    public enum ReaderEdit { case color(String), remove }
+
+    /// One user action can cover multiple verses and both historical names of a chapter.
+    /// Emit the same individual sync events as before, only after the entire edit succeeds.
+    public func editReaderHighlights(_ rows: [(book: String, chapter: Int, verse: Int)],
+                                     textId: String, edit: ReaderEdit) throws {
+        guard !rows.isEmpty else { return }
+        let name = "hl_\(UInt32.random(in: 0...UInt32.max))"
+        var events: [(String, String?, String, String?)] = []
+        try db.exec("SAVEPOINT \(name)")
+        do {
+            for (book, chapter, verse) in rows {
+                switch edit {
+                case .color(let color):
+                    let address = try existingReaderAddress(book, chapter, verse: verse, textId: textId,
+                                                            startWord: nil, endWord: nil, startChar: nil, endChar: nil)
+                    _ = try changeColor(bookId: address.bookId, chapter: address.chapter, verse: verse,
+                                        color: color, textId: textId, startWord: nil, endWord: nil,
+                                        startChar: nil, endChar: nil, removeIfSameColor: false) {
+                        events.append(($0, $1, $2, $3))
+                    }
+                case .remove:
+                    for address in readerAddresses(book, chapter, textId: textId) {
+                        try deleteMarks(bookId: address.bookId, chapter: address.chapter, verse: verse, textId: textId)
+                        events.append(("highlight", nil, "bulk", "\(textId):\(address.bookId):\(address.chapter):\(verse)"))
+                    }
+                }
+            }
+            try db.exec("RELEASE \(name)")
+        } catch {
+            try? db.exec("ROLLBACK TO \(name)")
+            try? db.exec("RELEASE \(name)")
+            throw error
         }
+        for (entity, id, op, scope) in events { onChange(entity, id, op, scope) }
     }
 }
 
