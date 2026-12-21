@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the real rich-preview inline parser on an already booted isolated Simulator.
+"""Run the real rich-preview inline parser on the specified isolated Simulator.
 
 Run native:test:ios first. Uses only its compiled package objects; no app install,
 UI automation, production library, model download, or saved note is involved.
@@ -12,7 +12,7 @@ import tempfile
 
 root = pathlib.Path(__file__).resolve().parents[3]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--device', required=True, help='An already booted isolated Simulator UUID')
+parser.add_argument('--device', required=True, help='Isolated Simulator UUID (booted if necessary)')
 parser.add_argument('--products', type=pathlib.Path,
                     default=root / 'build/apple/DerivedData-ios-tests/Build/Products/Release-iphonesimulator')
 args = parser.parse_args()
@@ -36,4 +36,7 @@ with tempfile.TemporaryDirectory(prefix='berean-note-inline-ios-') as folder:
     subprocess.run(['xcrun', 'swiftc', '-target', target, '-sdk', sdk, '-profile-generate',
                     '-I', str(args.products), str(main), *map(str, objects), '-lsqlite3', '-o', str(output)], check=True, env=environment)
     subprocess.run(['codesign', '--force', '--sign', '-', str(output)], check=True)
+    # xcodebuild may test on a clone and leave the requested device shut down.
+    # Wait for the specific destination rather than spawning on an arbitrary booted phone.
+    subprocess.run(['xcrun', 'simctl', 'bootstatus', args.device, '-b'], check=True, timeout=240)
     subprocess.run(['xcrun', 'simctl', 'spawn', args.device, str(output)], check=True, env=environment)
