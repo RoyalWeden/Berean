@@ -11,8 +11,9 @@ struct BereanSidebar: View {
     @AppStorage("sidebarArchiveExpanded") private var archiveExpanded = false
     let browseArchive: () -> Void
     @State private var undoArchiveID: String?
-    @State private var dragWindowID = UUID().uuidString
-    @State private var dragging: SidebarTabDrag?
+    let panes: MacStudyPanes
+    private var dragWindowID: String { panes.window }
+    @Binding var dragging: SidebarTabDrag?
     @State private var dragSessionID: DragSession.ID?
     @State private var tabRowsHeight: CGFloat = 0
     @State private var renaming: WorkspaceItem?
@@ -644,14 +645,11 @@ struct BereanSidebar: View {
 
     @ViewBuilder func row(_ tab: BereanWorkspace.Tab, sameTitleIndex: Int?) -> some View {
         let row = SidebarTabRow(tab: tab, isActive: app.activeTab?.id == tab.id, isDragging: dragging?.payload.tabID == tab.id,
-                               onSelect: { app.select(tab.id, in: tab.spaceId) }, onClose: { app.close(tab.id) },
+                               onSelect: { if app.mayChangePane() { app.select(tab.id, in: tab.spaceId) } }, onClose: { app.close(tab.id) },
                                onUnpin: { app.togglePin(tab.id) },
                                sameTitleIndex: sameTitleIndex)
             .contextMenu { tabMenu(tab) }
-        if isFilteringTabs {
-            row
-        } else {
-            row.onDrag {
+        let source = row.onDrag {
                 let drag = SidebarTabDrag(payload: .init(windowID: dragWindowID, workspaceID: app.currentSessionId, tabID: tab.id),
                                           order: .init(rows: app.orderedTabs.sidebarRows(grouped: groupBySpace), source: tab.id))
                 dragging = drag
@@ -661,11 +659,20 @@ struct BereanSidebar: View {
             } preview: {
                 SidebarTabRow(tab: tab, isActive: true, isDragging: false, onSelect: {}, onClose: {}).frame(width: 220)
             }
-            .onDrop(of: [SidebarTabDrag.type], delegate: TabDropDelegate(target: tab, app: app, windowID: dragWindowID, grouped: groupBySpace, dragging: $dragging))
+        if isFilteringTabs {
+            source
+        } else {
+            source.onDrop(of: [SidebarTabDrag.type], delegate: TabDropDelegate(target: tab, app: app, windowID: dragWindowID, grouped: groupBySpace, dragging: $dragging))
         }
     }
 
     @ViewBuilder func tabMenu(_ tab: BereanWorkspace.Tab) -> some View {
+        if tab.id != app.activeTab?.id {
+            Button("Split Right", systemImage: "rectangle.righthalf.inset.filled") { panes.split(tab.id, .right, app) }
+                .disabled(!panes.canSplit(tab.id, .right, app))
+            Button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") { panes.split(tab.id, .bottom, app) }
+                .disabled(!panes.canSplit(tab.id, .bottom, app))
+        }
         Button("Duplicate Tab") { app.duplicate(tab.id) }
         Button("Close Other Tabs") { app.closeOthers(tab.id) }
         Menu("Change Tab To") {

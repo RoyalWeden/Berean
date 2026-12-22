@@ -12,12 +12,14 @@ struct MacRootView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var showsArchive = false
     @State private var inspectorWidth: CGFloat = 340
+    @State private var panes = MacStudyPanes()
+    @State private var dragging: SidebarTabDrag?
     private let paletteDimOpacity = 0.12
 
     var body: some View {
         @Bindable var app = app
         NavigationSplitView(columnVisibility: $columns) {
-            BereanSidebar(browseArchive: { showsArchive = true })
+            BereanSidebar(browseArchive: { showsArchive = true }, panes: panes, dragging: $dragging)
                 .frame(minWidth: MacLayoutLimits.sidebarMinimum)
                 .navigationSplitViewColumnWidth(min: MacLayoutLimits.sidebarMinimum, ideal: 260, max: 360)
                 // Browser-style: [sidebar] [‹] [›] together in the sidebar's title bar (Yab / Safari / Arc).
@@ -166,7 +168,7 @@ struct MacRootView: View {
 
     @ViewBuilder var detail: some View {
         if let tab = app.activeTab {
-            MacTabContentHost(tabID: tab.id)
+            MacPaneCanvas(active: tab.id, panes: panes, dragging: $dragging)
         } else {
             ContentUnavailableView {
                 Label("No tab open", systemImage: app.activeSpace.symbol)

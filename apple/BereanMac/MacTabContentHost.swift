@@ -3,8 +3,7 @@ import BereanReference
 import BereanWorkspace
 
 /// Renders the requested document identity rather than choosing a document from
-/// global focus. Currently used only for the single active tab. Background panes
-/// still require command/inspector routing and duplicate-note editing coordination.
+/// global focus. The canvas isolates secondary panes from window commands.
 struct MacTabContentHost: View {
     @Environment(AppModel.self) private var app
     let tabID: String
@@ -54,6 +53,8 @@ struct MacTabContentHost: View {
                 }
             case .calendar:
                 DailyNoteCalendar(tabId: tab.id).id(tab.id)
+            case .settings:
+                ScrollView([.horizontal, .vertical]) { SettingsView() }
             case .history:
                 HistoryView(tabId: tab.id).id(tab.id)
             case .tags:

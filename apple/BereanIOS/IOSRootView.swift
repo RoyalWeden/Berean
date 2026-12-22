@@ -167,6 +167,7 @@ struct IOSRootView: View {
         let workspaceID: String
     }
     @State private var showTabs = false
+    @State private var paired: WindowPanes?
     @State private var tabSheetDetent = PresentationDetent.large
     private struct GoRequest: Identifiable {
         let id = UUID()
@@ -224,17 +225,7 @@ struct IOSRootView: View {
                         // Reuse the unmoved source image, never snapshot the retracting overlay.
                         historySwipe = nil
                     },
-                    onProgress: { forward, progress in
-                        if let progress {
-                            if historySwipe == nil, let target = app.historyPagePreview(forward: forward) {
-                                let outgoing = historySnapshotSource.frozenOutgoing ?? historySnapshotSource.capture()
-                                historySnapshotSource.frozenOutgoing = outgoing
-                                historySwipe = HistorySwipePreview(forward: forward, progress: progress,
-                                    title: target.title, outgoing: outgoing, destination: target.image)
-                            } else if !completingHistorySwipe { historySwipe?.progress = progress }
-                            app.exerciseNavigationGestureRaceIfRequested("history")
-                        } else { cancelHistorySwipe() }
-                    }
+                    onProgress: updateHistoryPreview
                 ))
                 .onChange(of: historyGestureIdentity) {
                     if !completingHistorySwipe { clearHistorySwipe() }
@@ -262,6 +253,8 @@ struct IOSRootView: View {
                     withAnimation(.snappy(duration: 0.2)) { keyboardUp = false }
                 }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { pairedTabs }
+        .onChange(of: livePair?.layout) { paired = livePair }
         .background { IOSHistorySnapshotSource(controller: historySnapshotSource) }
         .onAppear {
             app.navigationPageCapture = (historySnapshotSource.id, { [weak historySnapshotSource] in
@@ -361,7 +354,7 @@ struct IOSRootView: View {
             TabCardsSheet(onNewTab: {
                 pendingNewTab = true
                 showTabs = false
-            })
+            }, onPair: pair)
             // Compact height shows only the large detent, including when rotating an open sheet.
             .presentationDetents(verticalSizeClass == .compact ? [.large] : [.medium, .large],
                                  selection: verticalSizeClass == .compact ? .constant(.large) : $tabSheetDetent)
@@ -565,6 +558,70 @@ struct IOSRootView: View {
             }
         .frame(maxWidth: .infinity, minHeight: ReaderFloatingControls.dockButtonHeight)
         .contentShape(.rect)
+    }
+
+    // A phone keeps one live document. Switching sides doesn't create a new
+    // tab, load an invisible editor or leave a second web player running.
+    private var livePair: WindowPanes? {
+        guard let paired, let active = app.activeTab?.id,
+              let state = try? WindowPanes(workspace: app.currentSessionId, tabs: app.session.allTabs,
+                                           active: active, previous: paired),
+              state.layout.panes.count == 2 else { return nil }
+        return state
+    }
+
+    private func updateHistoryPreview(_ forward: Bool, _ progress: CGFloat?) {
+        if let progress {
+            if historySwipe == nil, let target = app.historyPagePreview(forward: forward) {
+                let outgoing = historySnapshotSource.frozenOutgoing ?? historySnapshotSource.capture()
+                historySnapshotSource.frozenOutgoing = outgoing
+                historySwipe = HistorySwipePreview(forward: forward, progress: progress,
+                    title: target.title, outgoing: outgoing, destination: target.image)
+            } else if !completingHistorySwipe { historySwipe?.progress = progress }
+            app.exerciseNavigationGestureRaceIfRequested("history")
+        } else { cancelHistorySwipe() }
+    }
+
+    private func pair(_ tab: BereanWorkspace.Tab) {
+        guard app.mayChangePane(), let active = app.activeTab?.id,
+              var state = try? WindowPanes(workspace: app.currentSessionId, tabs: app.session.allTabs,
+                                           active: active, previous: nil),
+              let target = state.layout.focusedPaneID else { return }
+        let sizes = state.minimums
+        do {
+            try state.history.transition(in: state.documents) { trial, live in
+                try trial.perform(.insert(tabID: tab.id, paneID: "second", splitID: "pair", beside: target, edge: .right),
+                                  liveTabIDs: live, in: WindowPanes.minimum, minimums: sizes, presentation: .focused)
+            }
+        } catch { return }
+        paired = state
+        app.select(tab.id, in: tab.spaceId)
+        showTabs = false
+    }
+
+    @ViewBuilder private var pairedTabs: some View {
+        if let state = livePair {
+            HStack(spacing: 4) {
+                ForEach(state.layout.panes, id: \.id) { item in
+                    if let tab = app.findTab(item.tabID) {
+                        let selected = app.activeTab?.id == tab.id
+                        Button {
+                            if !selected && app.mayChangePane() { app.select(tab.id, in: tab.spaceId) }
+                        } label: {
+                            Label(tab.title, systemImage: tab.symbol)
+                                .font(.subheadline.weight(.medium)).lineLimit(1)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(.tint.opacity(selected ? 0.15 : 0), in: Capsule())
+                                .contentShape(.rect)
+                        }
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                Button { paired = nil } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Unpair tabs")
+            }
+            .buttonStyle(.plain).background(.regularMaterial, in: Capsule()).padding(.horizontal, 10)
+        }
     }
 
     @ViewBuilder var content: some View {
@@ -817,6 +874,8 @@ private struct IOSTabContentHost: View {
                     NotesHomeView(tabId: tab.id, model: app).id(tab.id)
                         .environment(\.iosBrowserSearchDock, browserDock)
                 }
+            case .settings:
+                SettingsView()
             case .calendar:
                 DailyNoteCalendar(tabId: tab.id).id(tab.id)
             case .history:
@@ -852,6 +911,7 @@ private struct IOSTabContentHost: View {
 /// the session in the user's order (pinned first), swipe / long-press actions, reorder, New Tab and Archived.
 struct TabCardsSheet: View {
     let onNewTab: () -> Void
+    let onPair: (BereanWorkspace.Tab) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -873,7 +933,8 @@ struct TabCardsSheet: View {
     /// "custom" = workspace order (drag in list mode); "recent" = most recently used first (original Recent/Custom sort).
     @AppStorage("tabCardsSort") private var tabSort = "custom"
 
-    init(onNewTab: @escaping () -> Void) {
+    init(onNewTab: @escaping () -> Void, onPair: @escaping (BereanWorkspace.Tab) -> Void) {
+        self.onPair = onPair
         self.onNewTab = onNewTab
     }
 
@@ -1460,6 +1521,11 @@ struct TabCardsSheet: View {
     }
 
     @ViewBuilder func tabMenu(_ tab: BereanWorkspace.Tab) -> some View {
+            if let active = app.activeTab, active.id != tab.id,
+               !(tab.tabType == .note && active.tabType == .note && active.state["noteId"]?.stringValue != nil &&
+                 active.state["noteId"]?.stringValue == tab.state["noteId"]?.stringValue) {
+                Button("Pair with Current Tab", systemImage: "rectangle.split.2x1") { onPair(tab) }
+            }
             Button("Duplicate Tab", systemImage: "plus.square.on.square") { app.duplicate(tab.id) }
             Button(tab.isPinned ? "Unpin Tab" : "Pin Tab", systemImage: "pin") { app.togglePin(tab.id) }
             let destinations = app.tabMoveDestinations
