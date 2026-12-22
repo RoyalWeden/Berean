@@ -1534,7 +1534,7 @@ final class AppModel {
     #if os(iOS)
     /// Read-only page images belong to this process, never the library or sync payload.
     @ObservationIgnored weak var chapterSwipePreview: ChapterSwipeDeck?
-    @ObservationIgnored var navigationPageCapture: (owner: UUID, capture: () -> UIImage?)?
+    @ObservationIgnored var navigationPageCapture: (owner: UUID, capture: () -> UIImage?, beginChapter: () -> Bool)?
     @ObservationIgnored private var navigationPageImages: [(location: TabHistoryLocation, data: Data)] = []
 
     func historyPagePreview(forward: Bool) -> (title: String, image: UIImage?)? {

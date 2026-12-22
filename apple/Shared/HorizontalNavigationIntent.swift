@@ -4,7 +4,14 @@ struct NavigationSwipeProgress: Equatable {
     let direction: Int
     let progress: CGFloat
 
+    let reveal: CGFloat
     var ready: Bool { progress >= 1 }
+
+    init(direction: Int, progress: CGFloat, reveal: CGFloat? = nil) {
+        self.direction = direction
+        self.progress = progress
+        self.reveal = reveal ?? progress
+    }
 }
 
 enum HorizontalNavigationIntent {
@@ -34,6 +41,20 @@ enum HorizontalNavigationIntent {
         guard distance.isFinite, width.isFinite, width > 0 else { return 0 }
         let threshold = min(120, max(72, width * 0.24))
         return min(1, max(0, distance / threshold))
+    }
+
+    // Keep following the finger through diagonal travel. Crossing the release
+    // angle changes readiness, never the position of the entire page.
+    static func preview(inward: CGFloat, width: CGFloat) -> CGFloat {
+        guard inward.isFinite, width.isFinite, width > 0 else { return 0 }
+        return min(1, max(0, inward / width))
+    }
+
+    static func chapterPreview(direction: Int, inward: CGFloat, vertical: CGFloat, width: CGFloat) -> NavigationSwipeProgress {
+        let horizontal = inward >= 1.5 * abs(vertical)
+        return .init(direction: direction,
+                     progress: horizontal ? progress(distance: inward, width: width) : 0,
+                     reveal: preview(inward: inward, width: width))
     }
 
     static func shouldCommit(inward: CGFloat, vertical: CGFloat, width: CGFloat) -> Bool {

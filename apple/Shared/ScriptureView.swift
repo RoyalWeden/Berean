@@ -2081,6 +2081,7 @@ struct ScriptureView: View {
             onChapterSwipe: { cue in
                 guard let cue else { chapterSwipe.finish(commit: false, reduceMotion: reduceMotion); return }
                 guard ownsSwipe(), let target = chapterNeighbors?.destination(cue.direction) else { return }
+                if chapterSwipe.cue == nil, app.navigationPageCapture?.beginChapter() == false { return }
                 chapterSwipe.update(cue, capture: { app.navigationPageCapture?.capture() }) {
                     chapterPreview(target, style: style)
                 }
@@ -2088,7 +2089,7 @@ struct ScriptureView: View {
                 app.exerciseNavigationGestureRaceIfRequested("chapter")
             },
             onChapterSwipeCommit: { direction in
-                guard ownsSwipe() else { chapterSwipe.reset(); return }
+                guard ownsSwipe(), chapterSwipe.cue?.direction == direction else { chapterSwipe.reset(); return }
                 chapterSwipe.finish(commit: true, reduceMotion: reduceMotion) { [selection] in
                     guard ownsSwipe(), selection == self.selection else { return }
                     step(direction, feedbackOnCommit: false)

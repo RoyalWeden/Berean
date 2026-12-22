@@ -99,14 +99,13 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         case .began, .changed:
             guard enabled, owner.lease.validate(identity) else { onProgress(forward, nil); return }
             if recognizer.state == .began { onBegin() }
-            if HorizontalNavigationIntent.progress(distance: inward, width: width) >= 1, !owner.didArm {
+            if HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: translation.y, width: width), !owner.didArm {
                 owner.didArm = true
                 if UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
                     UISelectionFeedbackGenerator().selectionChanged()
                 }
             }
-            let fraction = width > 0 ? min(1, max(0, inward / width)) : 0
-            onProgress(forward, abs(translation.x) >= abs(translation.y) * 1.5 ? fraction : 0)
+            onProgress(forward, HorizontalNavigationIntent.preview(inward: inward, width: width))
         case .ended:
             if IOSNavigationGestureDiagnostics.holdHistoryPreviewForQA() {
                 owner.lease.cancel()
@@ -220,11 +219,7 @@ struct IOSRootView: View {
                     identity: historyGestureIdentity,
                     isCurrent: { $0 == app.navigationGestureVisit },
                     action: { [visit = historyGestureIdentity] in finishHistorySwipe(forward: $0, expectedVisit: visit) },
-                    onBegin: {
-                        // A new pan replaces an unfinished cancel animation with a fresh identity.
-                        // Reuse the unmoved source image, never snapshot the retracting overlay.
-                        historySwipe = nil
-                    },
+                    onBegin: beginHistorySwipe,
                     onProgress: updateHistoryPreview
                 ))
                 .onChange(of: historyGestureIdentity) {
@@ -261,6 +256,16 @@ struct IOSRootView: View {
             app.navigationPageCapture = (source.id, { [weak source] in
                 guard let source else { return nil }
                 return source.frozenOutgoing ?? source.presentedSource ?? source.capture()
+            }, { [weak source, history = $historySwipe, completing = $completingHistorySwipe] in
+                guard !completing.wrappedValue, (history.wrappedValue?.progress ?? 0) == 0 else { return false }
+                if history.wrappedValue != nil {
+                    history.wrappedValue = nil
+                    // The chapter deck captures synchronously before the next display pass.
+                    DispatchQueue.main.async { [weak source] in
+                        if history.wrappedValue == nil { source?.frozenOutgoing = nil }
+                    }
+                }
+                return true
             })
         }
         .onChange(of: goRequest == nil) { _, closed in
@@ -381,6 +386,16 @@ struct IOSRootView: View {
         !showSettings && !showTabs && goRequest == nil && !showArchive && !showScriptureDisplay
             && chapterTagTarget == nil && presenterRequest == nil && !app.chatShown && !app.onboardingShown
             && !app.gettingStartedShown && !app.askBereanShown && app.idiomDraft == nil && !app.showStudyTrail
+    }
+
+    private func beginHistorySwipe() {
+        // A second pan may arrive while either overlay is still retracting.
+        // Keep the unoccluded source and invalidate the old completion first.
+        historySwipe = nil
+        if let deck = app.chapterSwipePreview, deck.cue != nil {
+            if let image = deck.outgoing { historySnapshotSource.frozenOutgoing = image }
+            deck.reset()
+        }
     }
 
     private func clearHistorySwipe() {

@@ -1697,9 +1697,8 @@ struct IOSChapterTextView: UIViewRepresentable {
                     selectionFeedback.selectionChanged()
                 }
             }
-            let progress = HorizontalNavigationIntent.progress(distance: inward, width: width)
-            let horizontal = inward >= 1.5 * abs(travel.y)
-            parent.onChapterSwipe?(NavigationSwipeProgress(direction: swipe.direction, progress: horizontal ? progress : 0))
+            parent.onChapterSwipe?(HorizontalNavigationIntent.chapterPreview(
+                direction: swipe.direction, inward: inward, vertical: travel.y, width: width))
         }
     }
 }

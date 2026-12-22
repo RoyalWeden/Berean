@@ -82,3 +82,18 @@ for changed in [visitB, revisitA, .empty,
     precondition(deferred.take(at: visitA) == nil)
 }
 print("Deferred routes passed: single use, competing requests, tab, type, location, workspace and round-trip isolation")
+
+// Reversing across the angle and commit thresholds should never teleport the card.
+for width: CGFloat in [320, 390, 430, 768, 1024] {
+    for direction in [-1, 1] {
+        for x in stride(from: CGFloat(-8), through: width + 8, by: 1) {
+            for y: CGFloat in [0, x * 0.66, x * 0.67, -x] {
+                let card = HorizontalNavigationIntent.chapterPreview(direction: direction, inward: x, vertical: y, width: width)
+                precondition(card.ready == HorizontalNavigationIntent.shouldCommit(inward: x, vertical: y, width: width))
+                precondition(card.direction == direction)
+                precondition(abs(card.reveal * width - min(width, max(0, x))) < 0.001)
+            }
+        }
+    }
+}
+print("Chapter and history previews track finger travel across orientation and release thresholds")

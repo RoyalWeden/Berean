@@ -127,6 +127,7 @@ enum IOSNavigationGestureDiagnostics {
 
     func reset() {
         visit = UUID()
+        retracting = false
         page = nil
         outgoing = nil
         cue = nil
@@ -168,22 +169,12 @@ struct ChapterSwipeCard: View {
     var body: some View {
         GeometryReader { proxy in
             if let cue = deck.cue, let page = deck.page {
-                let fraction = cue.progress
+                let fraction = cue.reveal
                 ZStack {
                     Color.black.opacity(0.16 * fraction)
                     VStack(alignment: .leading, spacing: 14) {
-                        HStack(spacing: 10) {
-                            if cue.direction < 0 { Spacer(minLength: 0) }
-                            Image(systemName: cue.ready ? "checkmark.circle.fill" :
-                                    (cue.direction < 0 ? "arrow.left.circle" : "arrow.right.circle"))
-                                .foregroundStyle(.tint).font(.title2)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(page.title).font(.headline).lineLimit(2)
-                                Text(cue.ready ? "Release to open" : "Release to cancel")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        ProgressView(value: cue.progress)
+                        // Reserve the same height as the floating label at every text size.
+                        destinationLabel(page.title, cue).hidden()
                         GeometryReader { viewport in
                             VStack(alignment: .leading, spacing: 12) {
                                 ForEach(page.lines) { line in
@@ -214,11 +205,43 @@ struct ChapterSwipeCard: View {
                     .offset(x: reduceMotion ? 0 : CGFloat(cue.direction) * proxy.size.width * (1 - fraction))
                     .opacity(reduceMotion ? fraction : 1)
                 }
+                .overlay(alignment: .top) {
+                    // The release threshold is much narrower than the chapter title.
+                    // Keep the decision visible even when only a sliver is exposed.
+                    destinationLabel(page.title, cue)
+                        .glassEffectCompat(backingOpacity: 0.94)
+                        .padding(.horizontal, 18).padding(.top, 20)
+                        .opacity(min(1, fraction * 9))
+                }
                 .clipped()
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func destinationLabel(_ title: String, _ cue: NavigationSwipeProgress) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().stroke(.secondary.opacity(0.22), lineWidth: 2)
+                Circle().trim(from: 0, to: cue.progress)
+                    .stroke(.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Image(systemName: cue.ready ? "checkmark" : cue.direction < 0 ? "arrow.left" : "arrow.right")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.tint)
+            }
+            .frame(width: 26, height: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.headline).lineLimit(2).truncationMode(.middle)
+                // Reserve both translations so arming never changes the capsule width.
+                ZStack(alignment: .leading) {
+                    Text("Release to open").opacity(cue.ready ? 1 : 0)
+                    Text("Release to cancel").opacity(cue.ready ? 0 : 1)
+                }
+                .font(.caption).foregroundStyle(.primary.opacity(0.78))
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 9)
     }
 }
 
