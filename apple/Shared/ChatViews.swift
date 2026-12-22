@@ -241,7 +241,8 @@ struct ChatThreadView: View {
     @State private var composerFocused = false
     @ScaledMetric(relativeTo: .body) private var scaledComposerRowHeight: CGFloat = 34
     #else
-    @FocusState private var composerFocused: Bool
+    @State private var composerFocused = false
+    @State private var editingFocused = false
     #endif
 
     init(chatId: String?) {
@@ -412,8 +413,12 @@ struct ChatThreadView: View {
                 }
             }
             if editing?.id == ChatsService.MessageAddress(chatID: chat.id, messageID: m.id) {
+                #if os(macOS)
+                MessageComposer(text: $editText, focused: $editingFocused) { saveEdit(chat) }
+                    .padding(.horizontal, 8).background(.quaternary, in: .rect(cornerRadius: 10))
+                #else
                 TextField("Message", text: $editText, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...8)
-                    .onSubmit { saveEdit(chat) }
+                #endif
                 HStack {
                     Button("Cancel") { editing = nil }
                     Button("Save") { saveEdit(chat) }.buttonStyle(.borderedProminent)
@@ -555,7 +560,9 @@ struct ChatThreadView: View {
                 .accessibilityLabel("Send")
                 .help("Send")
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                #if os(iOS)
                 .keyboardShortcut(.return, modifiers: .command)
+                #endif
             }
             .padding(.leading, 11)
             .background(.quaternary.opacity(0.45), in: .rect(cornerRadius: composerRowHeight / 2))
@@ -576,10 +583,11 @@ struct ChatThreadView: View {
             }
             .font(.body)
         #else
-        TextField("Message", text: $draft, axis: .vertical)
-            .textFieldStyle(.plain).lineLimit(1...8).focused($composerFocused)
-            .padding(.vertical, 8)
-            .onSubmit(send)
+        MessageComposer(text: $draft, focused: $composerFocused, submit: send)
+            .overlay(alignment: .leading) {
+                if draft.isEmpty { Text("Message").foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true) }
+            }
+            .help("Return sends. Shift-Return inserts a new line.")
         #endif
     }
 
