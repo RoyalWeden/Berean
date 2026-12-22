@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+December 22 · Signed 79d1f7c0 in ~/Berean-native. Quit Dev then run `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app`. Connect and unlock the phone for `npm run native:ios:device`. [CC71](READER-STRESS-2026-12-22.md).
+
 December 22 · Signed source 1973ee43 in ~/Berean-native. Quit Dev then run `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app`. Connect and unlock the phone for `npm run native:ios:device`. [CC70](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Signed source f4795918 in ~/Berean-native. Quit Dev then run `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app`. Connect and unlock the phone for `npm run native:ios:device`. [CC69](INTERACTION-AUDIT-2026-12-22.md).

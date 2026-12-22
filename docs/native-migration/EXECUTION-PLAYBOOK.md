@@ -1,5 +1,7 @@
 # Berean Native Migration — Persistent Execution Playbook
 
+December 22 · Use the [completion checklist](COMPLETION-CHECKLIST.md) and record direct drags separately from animated coordinator stress and unit tests. In compact Device Hub verify Retina scaling using touch diagnostics, restore the original window and confirm capture off. [CC71](READER-STRESS-2026-12-22.md).
+
 December 22 · Alternate chapter and history cancellations at 45–50 ms. Check image identity and the final visit after both completions expire. Test long and short chapter end offsets. Report raw drag results separately from callback tests. [CC70](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Verify Genesis 1 at 130 points before the end, select 31 and 30, reach the end, clear both, then test single selection. Compare offsets and actual last lines. Check history after cancelling and committing both directions. Use isolated drafts and profiles. [CC69](INTERACTION-AUDIT-2026-12-22.md).

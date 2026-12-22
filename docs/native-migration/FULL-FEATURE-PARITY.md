@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 22 owner override · voice only.** The native apps must have no AI features except voice. Do not revive Ask Berean, model selection, Ollama, embedding/indexing proposals, generated summaries or answer generation from older tasks. Preserve saved records and deterministic search, links, Study Trail, notes and personal Messages. Keep Berean Voices work, with no Apple voice fallback. See [completion checklist](COMPLETION-CHECKLIST.md) and [reader stress checks](READER-STRESS-2026-12-22.md).
+
 December 22 · Electron src/components/bible/VerseSelectionBar.tsx offers Play Audio from Here. Native needs a Berean Voices start point at the first selected row in reading order, retaining edition and verse identity. Test reverse, disjoint and edition changes before exposing playback. [CC70](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · The Mac sticky window shares the native rich editor and draft recovery. Version restore remains body-only. Phone horizontal cards are chapter excerpts. Back/Forward uses stored page images. [CC69](INTERACTION-AUDIT-2026-12-22.md).

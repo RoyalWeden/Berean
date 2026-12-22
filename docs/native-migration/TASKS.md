@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 22 owner override · voice only.** The native apps must have no AI features except voice. Do not revive Ask Berean, model selection, Ollama, embedding/indexing proposals, generated summaries or answer generation from older tasks. Preserve saved records and deterministic search, links, Study Trail, notes and personal Messages. Keep Berean Voices work, with no Apple voice fallback. See [completion checklist](COMPLETION-CHECKLIST.md) and [reader stress checks](READER-STRESS-2026-12-22.md).
+
 December 22 · Exercise raw drags in Device Hub and on hardware, including slow diagonal release, fast interruption, cold chapter, Reduce Motion and large titles. Profile peak memory with two panes. [CC70](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Test pin/unpin level, trash confirmation, menu reopen, VoiceOver, multiple editors, touch paths on hardware, rapid swipe reversals and clearing Compare at the end. Measure latency and retained memory. [CC69](INTERACTION-AUDIT-2026-12-22.md).

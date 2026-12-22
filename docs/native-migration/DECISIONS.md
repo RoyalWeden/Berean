@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 22 · Voice is the only permitted AI. Keep legacy conversation records. Do not reinterpret broad parity as permission to revive nonvoice AI. Limit a follow-up flick to the exact same recently committed chapter visit. Never synthesize missed touches. [CC71](READER-STRESS-2026-12-22.md).
+
 December 22 · Keep page travel independent of the release threshold and angle. Share one clean outgoing image between cancelled gestures. Cache character ranges on Mac and resolve actual layout at paint time. [CC70](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Use note ID as sticky window identity and keep window level independent of library pins. Reserve a constant iPhone scroll limit. Chapter preview state lives outside the reader and releases its outgoing image on reset. [CC69](INTERACTION-AUDIT-2026-12-22.md).

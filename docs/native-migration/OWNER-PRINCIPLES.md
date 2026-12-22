@@ -1,5 +1,7 @@
 # Current owner principles
 
+**December 22 owner override · voice only.** The native apps must have no AI features except voice. Do not revive Ask Berean, model selection, Ollama, embedding/indexing proposals, generated summaries or answer generation from older tasks. Preserve saved records and deterministic search, links, Study Trail, notes and personal Messages. Keep Berean Voices work, with no Apple voice fallback. See [completion checklist](COMPLETION-CHECKLIST.md) and [reader stress checks](READER-STRESS-2026-12-22.md).
+
 December13 owner steering — Desktop Notes search field and related controls stay at the top while typing, loading, showing matches or no results; never center the complete search UI. Keep native Mac organization and appropriate empty-state placement within the remaining results area. Applies to Notes browsing, distinct from the existing floating command-search panel.
 
 ## December 12 — latest navigation and workspace direction

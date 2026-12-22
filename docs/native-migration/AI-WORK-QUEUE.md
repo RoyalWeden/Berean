@@ -1,5 +1,9 @@
 # Shared Codex and Claude Code work queue
 
+December 22 · Claude owns physical gesture, copy/Back, rotation, sticky and split checks. Codex owns gesture delivery tracing, memory profiling, Presenter and launch. No external dispatch. Refresh the [checklist](COMPLETION-CHECKLIST.md). [CC71](READER-STRESS-2026-12-22.md).
+
+**December 22 owner override · voice only.** The native apps must have no AI features except voice. Do not revive Ask Berean, model selection, Ollama, embedding/indexing proposals, generated summaries or answer generation from older tasks. Preserve saved records and deterministic search, links, Study Trail, notes and personal Messages. Keep Berean Voices work, with no Apple voice fallback. See [completion checklist](COMPLETION-CHECKLIST.md) and [reader stress checks](READER-STRESS-2026-12-22.md).
+
 December 22 · Claude owns raw touch validation, sticky focus, competing editors and split edge drag checks. Codex owns retained memory, launch rendering, split and Presenter continuity and cold preview behavior. Keep HANDOFF current. No external dispatch. [CC70](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Claude owns isolated menu, sticky focus, duplicate editing, physical edge drag and iPhone gesture checks. Codex owns retained memory, launch rendering, split and Presenter continuity. Keep HANDOFF current. No external dispatch. [CC69](INTERACTION-AUDIT-2026-12-22.md).

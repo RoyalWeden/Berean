@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 22 · Removed Ask Berean, retained saved conversations. Improved rapid swipes, evicted chapter recovery and pressure behavior. Added the completion checklist and measured both native readers. [CC71](READER-STRESS-2026-12-22.md).
+
 December 22 · Chapter cards follow the finger with a fixed destination label. Mac keeps its end scroll range through selection changes and reuses verse groups while animating. [CC70](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Menu bar sticky list, floating rich editors, palette creation, Notes and history layout, iPhone chapter preview cards and stable chapter-end selection. [CC69](INTERACTION-AUDIT-2026-12-22.md).

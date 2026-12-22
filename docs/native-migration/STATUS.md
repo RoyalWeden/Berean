@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December 22 · Signed 79d1f7c0. Direct simulator input confirmed grouped selection and Notes history. 604 package and 59 simulator tests. See [completion checklist](COMPLETION-CHECKLIST.md). [CC71](READER-STRESS-2026-12-22.md).
+
 December 22 · Signed 1973ee43. Chapter and history preview handoff checked on simulator. End selection checked in Mac QA. 604 package tests and 59 simulator tests passed. [CC70](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Verified signed f4795918. Mac floating stickies, menu and version changes plus iPhone chapter cards, stable selection and history. 604 package and 59 simulator tests. [CC69](INTERACTION-AUDIT-2026-12-22.md).

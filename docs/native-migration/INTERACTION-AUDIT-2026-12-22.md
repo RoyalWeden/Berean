@@ -1,3 +1,7 @@
+# CC71 · Direct gestures and memory
+
+See [reader stress results](READER-STRESS-2026-12-22.md) and [completion checklist](COMPLETION-CHECKLIST.md). Mobile and desktop Debug libraries were checked with otool and strings for common nonvoice model frameworks, endpoints and Ask Berean UI markers. None matched. This was not a network capture. Deterministic library helpers and legacy message compatibility remain. Go and More showed Notes, Study Trail and Messages without an assistant entry.
+
 # CC70 · Reader gesture continuity
 
 - 1973ee43 separates travel from readiness. The page previously traversed its entire width in about a quarter of a phone width. A diagonal movement also snapped it back. Checked both directions through every point across widths 320, 390, 430, 768 and 1024 with four vertical offsets. Reader taps and chapter pull scripts also passed.

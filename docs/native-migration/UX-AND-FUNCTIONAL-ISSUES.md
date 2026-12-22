@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 22 · Cold previews recovered at all six cache clears. Notes history works in compact Device Hub. Investigate occasional missed identical burst input and profile Mac transient footprint. Keep hardware and actual frame timing open. [CC71](READER-STRESS-2026-12-22.md).
+
 December 22 · Resolved the preview jumping to full width at the release threshold and embedding a retracting card in Back. Direct simulator drag outcome still unconfirmed. [CC70](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Addressed overlapping iPhone tips and 58 pt end movement. The Mac sticky controls sit in the upper right. Verify real drag and gesture pacing, menu focus, pin and trash behavior and large fonts independently. [CC69](INTERACTION-AUDIT-2026-12-22.md).
