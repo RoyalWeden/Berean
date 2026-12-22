@@ -183,7 +183,6 @@ struct GoSheet: View {
         ]
         #if os(iOS)
         out.insert(("Messages", "bubble.left.and.text.bubble.right", .blue, { app.chatShown = true }), at: 3)
-        out.append(("Ask Berean", "sparkle.magnifyingglass", .purple, { app.askBereanShown = true }))
         #endif
         return out
     }

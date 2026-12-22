@@ -208,9 +208,6 @@ struct IOSRootView: View {
                 .sheet(isPresented: Binding(get: { app.gettingStartedShown }, set: { app.gettingStartedShown = $0 })) {
                     GettingStartedChecklist().environment(app)
                 }
-                .sheet(isPresented: Binding(get: { app.askBereanShown }, set: { app.askBereanShown = $0 })) {
-                    AskBereanView().environment(app)
-                }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
                 .gesture(HistoryEdgeSwipe(
                     backEnabled: app.canGoBack && !keyboardUp && !completingHistorySwipe,
@@ -315,7 +312,7 @@ struct IOSRootView: View {
             showTabs = false; goRequest = nil; showSettings = false; showScriptureDisplay = false
             presenterRequest = nil
             chapterTagTarget = nil; showArchive = false
-            app.gettingStartedShown = false; app.askBereanShown = false
+            app.gettingStartedShown = false
         }
         .onChange(of: presenterOrigin) { _, origin in
             if let presenterRequest, origin != presenterRequest.origin { self.presenterRequest = nil }
@@ -385,7 +382,7 @@ struct IOSRootView: View {
     private var canPresentAppNotice: Bool {
         !showSettings && !showTabs && goRequest == nil && !showArchive && !showScriptureDisplay
             && chapterTagTarget == nil && presenterRequest == nil && !app.chatShown && !app.onboardingShown
-            && !app.gettingStartedShown && !app.askBereanShown && app.idiomDraft == nil && !app.showStudyTrail
+            && !app.gettingStartedShown && app.idiomDraft == nil && !app.showStudyTrail
     }
 
     private func beginHistorySwipe() {
@@ -759,7 +756,6 @@ struct IOSRootView: View {
             }
             Section {
                 Menu("Study Tools", systemImage: "books.vertical") {
-                    Button("Ask Berean", systemImage: "sparkle.magnifyingglass") { app.askBereanShown = true }
                     Button("Getting Started", systemImage: "checklist") { app.gettingStartedShown = true }
                     Button { app.openCalendar() } label: { Label("Calendar", systemImage: "calendar") }
                     Button("History", systemImage: "clock.arrow.circlepath") { app.openHistory() }

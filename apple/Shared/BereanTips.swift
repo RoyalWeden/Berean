@@ -15,12 +15,6 @@ struct PiPTip: Tip {
     var image: Image? { Image(systemName: "pip.enter") }
 }
 
-struct AskFollowUpTip: Tip {
-    var title: Text { Text("Ask a follow-up") }
-    var message: Text? { Text("Try “now only Greek”, “five more”, “compare the first two” or “any in Proverbs?”.") }
-    var image: Image? { Image(systemName: "arrow.turn.down.right") }
-}
-
 struct StrongsTip: Tip {
     var title: Text { Text("Strong's numbers") }
     var message: Text? { Text("Show the Hebrew and Greek word numbers. Click one to open its lexicon entry.") }

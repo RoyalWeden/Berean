@@ -193,7 +193,6 @@ struct BereanMacApp: App {
                     Button("Study Trail") { app.showStudyTrail = true }
                     Button("Messages") { app.chatWindowRequest += 1 }
                     Button("Getting Started Checklist") { app.gettingStartedShown = true }
-                    Button("Ask Berean…") { app.askBereanShown = true }
                     Button("Calendar") { app.openCalendar() }
                     Button("Tags") { app.openTags() }
                     Button("PDFs") { app.openPdfLibrary() }

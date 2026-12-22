@@ -7,9 +7,9 @@ import UIKit
 import AppKit
 #endif
 
-/// Berean Chat (notes side of the original Messages-style chat): conversations plus the reserved
-/// Unfiled stream, pins, folders, replies, edit/delete. AI requests and replies already stored in a
-/// conversation are shown read-only; sending to Ask Berean is not part of the native build yet.
+/// Messages supports conversations and the Unfiled stream, pins, folders and replies.
+/// Preserve previously saved questions, answers and citations as conversation history.
+/// Only ordinary messages can be composed or edited.
 struct ChatView: View {
     @Environment(AppModel.self) private var app
     /// iPhone sheet: a Done button in the list's toolbar.
@@ -461,7 +461,7 @@ struct ChatThreadView: View {
                 .frame(maxWidth: 560, alignment: .leading)
             }
             HStack(spacing: 6) {
-                if !note { Label(m.kind == .aiReply ? "Berean" : "Asked Berean", systemImage: "sparkles").labelStyle(.titleAndIcon) }
+                if !note { Text(m.kind == .aiReply ? "Saved answer" : "Saved question") }
                 Text(Date(timeIntervalSince1970: m.time / 1000).formatted(date: .omitted, time: .shortened))
                 if m.editedAt != nil { Text("Edited") }
             }
@@ -491,7 +491,7 @@ struct ChatThreadView: View {
     }
 
     private func messageMetaLabel(_ m: ChatsService.Message, note: Bool) -> String {
-        let who = note ? "You" : (m.kind == .aiReply ? "Berean" : "You asked Berean")
+        let who = note ? "You" : (m.kind == .aiReply ? "Saved answer" : "Your saved question")
         let time = Date(timeIntervalSince1970: m.time / 1000).formatted(date: .omitted, time: .shortened)
         return [who, time, m.editedAt != nil ? "edited" : nil].compactMap { $0 }.joined(separator: ", ")
     }
