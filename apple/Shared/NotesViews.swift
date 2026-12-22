@@ -1247,10 +1247,7 @@ struct NoteDetailView: View {
             }
             .accessibilityLabel(onTop.wrappedValue ? "Stop Keeping on Top" : "Keep on Top")
             .help(onTop.wrappedValue ? "Stop Keeping on Top" : "Keep on Top")
-            Button {
-                guard saveNow() != nil else { return }
-                showingHistory = true
-            } label: { Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.primary).frame(width: 30, height: 30) }
+            Button(action: openVersionHistory) { Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.primary).frame(width: 30, height: 30) }
             .accessibilityLabel("Version History").help("Version History")
             Button {
                 trashNoteId = note.id
@@ -3483,28 +3480,43 @@ struct NoteVersionHistoryView: View {
     @State private var previewTextId: String?
     @State private var selection: String?
     @State private var confirmRestore = false
+    @State private var readFailed = false
+    @State private var savedMessage: String?
+    private var matchesCurrent: Bool { selected?.content == currentContent }
 
     var selected: NoteVersion? { versions.first { $0.id == selection } }
 
     var body: some View {
         NavigationStack {
-            historyContent
+            Group {
+                if readFailed {
+                    ContentUnavailableView {
+                        Label("History Unavailable", systemImage: "exclamationmark.triangle")
+                    } actions: { Button("Try Again", action: load) }
+                } else if versions.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Saved Versions", systemImage: "clock.arrow.circlepath")
+                    } description: {
+                        Text("Save a copy now to return to this text later.")
+                    } actions: { saveVersionButton.fixedSize() }
+                } else { historyContent }
+            }
             .navigationTitle("Version History")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Restore") { confirmRestore = true }.disabled(selected == nil) }
+                ToolbarItem(placement: .confirmationAction) { Button("Restore…") { confirmRestore = true }.disabled(selected == nil || matchesCurrent) }
             }
             .confirmationDialog("Restore this version?", isPresented: $confirmRestore) {
                 Button("Restore Version") {
                     restoreSelectedVersion()
                 }
-            } message: { Text("The current text is saved as a version first, so you can undo this.") }
+            } message: { Text("Berean saves the current text first. Only the body will change. The title stays the same.") }
         }
         #if os(macOS)
-        .frame(minWidth: 720, minHeight: 500)
+        .frame(minWidth: 720, idealWidth: 830, minHeight: 500, idealHeight: 560)
         #endif
         .task { load() }
     }
@@ -3541,26 +3553,31 @@ struct NoteVersionHistoryView: View {
     private var splitHistory: some View {
         HStack(spacing: 0) {
             List(selection: $selection) {
-                if versions.isEmpty { emptyHistoryMessage }
                 ForEach(versions) { version in
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: version.kind == "manual" ? "bookmark" : "clock.arrow.circlepath")
-                            .foregroundStyle(.secondary)
-                            .frame(width: 18)
-                            .padding(.top, 2)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(versionDate(version)).font(.subheadline.weight(.medium))
-                            Text(Self.kindLabel(version.kind)).font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: version.kind == "manual" ? "bookmark.fill" : "clock")
+                                .foregroundStyle(.secondary)
+                            Text(shortDate(version)).font(.callout.weight(.semibold))
+                            Spacer(minLength: 0)
+                            if version.content == currentContent {
+                                Image(systemName: "checkmark.circle").accessibilityLabel("Current text")
+                            }
                         }
+                        Text(notePreviewExcerpt(String(version.content.prefix(640)), limit: 110, singleLine: true))
+                            .lineLimit(2).font(.callout).foregroundStyle(.secondary)
+                        Text(Self.kindLabel(version.kind)).font(.caption).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
+                    .clickableCursor()
                     .tag(version.id)
                 }
             }
-            .frame(minWidth: 220, idealWidth: 240, maxWidth: 280)
-            .safeAreaInset(edge: .bottom) { saveVersionButton.padding(10) }
+            .listStyle(.sidebar)
+            .frame(minWidth: 225, idealWidth: 255, maxWidth: 280)
+            .safeAreaInset(edge: .bottom) { saveVersionButton.padding(12) }
             Divider()
             preview.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -3568,34 +3585,37 @@ struct NoteVersionHistoryView: View {
 
     #if os(iOS)
     private var compactHistory: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if versions.isEmpty {
-                emptyHistoryMessage.padding(20)
-                Spacer()
-            } else {
+        VStack(spacing: 0) {
+            HStack {
+                stepVersion(-1, title: "Newer Version", icon: "chevron.left")
                 Picker("Version", selection: $selection) {
                     ForEach(versions) { version in
-                        Text("\(versionDate(version)) · \(Self.kindLabel(version.kind))")
+                        Text("\(shortDate(version)) · \(Self.kindLabel(version.kind))")
                             .tag(Optional(version.id))
                     }
                 }
-                .pickerStyle(.menu)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                Divider()
-                preview
+                .pickerStyle(.menu).frame(maxWidth: .infinity)
+                stepVersion(1, title: "Older Version", icon: "chevron.right")
             }
+            .padding(.horizontal, 12)
+            preview
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .safeAreaInset(edge: .bottom) {
-            saveVersionButton.padding(12).background(.bar)
-        }
+        .safeAreaInset(edge: .bottom) { saveVersionButton.padding(12) }
+    }
+
+    private func stepVersion(_ delta: Int, title: String, icon: String) -> some View {
+        let target = (versions.firstIndex { $0.id == selection } ?? 0) + delta
+        return Button {
+            if versions.indices.contains(target) { selection = versions[target].id }
+        } label: { Image(systemName: icon).frame(width: 44, height: 44).contentShape(.circle) }
+            .accessibilityLabel(title).disabled(!versions.indices.contains(target))
     }
     #endif
 
-    private var emptyHistoryMessage: some View {
-        Text("No versions yet. Versions are saved while you edit, or with Save Version Now.")
-            .foregroundStyle(.secondary)
+    private func shortDate(_ version: NoteVersion) -> String {
+        let date = Date(timeIntervalSince1970: Double(version.createdAt) / 1000)
+        let day = Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.month().day())
+        return day + " · " + date.formatted(date: .omitted, time: .shortened)
     }
 
     @ViewBuilder private var preview: some View {
@@ -3609,13 +3629,17 @@ struct NoteVersionHistoryView: View {
                         Text(versionDate(selected) + " · " + Self.kindLabel(selected.kind))
                             .font(.subheadline).foregroundStyle(.secondary)
                         if selected.content == currentContent {
-                            Label("Matches current note", systemImage: "checkmark.circle")
+                            Label("Matches current text", systemImage: "checkmark.circle")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Divider()
-                    RichNotePreview(source: selected.content, textId: previewTextId,
-                                    identity: selected.id)
+                    if selected.content.isEmpty {
+                        Text("This version has no body text.").foregroundStyle(.secondary)
+                    } else {
+                        RichNotePreview(source: selected.content, textId: previewTextId,
+                                        identity: selected.id, interactive: false)
+                    }
                 }
                 .textSelection(.enabled)
                 .frame(maxWidth: 720, alignment: .leading)
@@ -3630,14 +3654,24 @@ struct NoteVersionHistoryView: View {
 
     private var saveVersionButton: some View {
         Button {
-            app.attempt("Couldn’t save the note version") {
-                try app.notes?.createVersion(noteId: noteId, title: currentTitle, content: currentContent, kind: "manual")
-            }
-            load()
+            guard let notes = app.notes else { readFailed = true; return }
+            do {
+                let result = try notes.createVersion(noteId: noteId, title: currentTitle, content: currentContent, kind: "manual")
+                load()
+                switch result {
+                case .skipped: savedMessage = "Already saved"
+                case .created: savedMessage = "Version saved"
+                }
+            } catch { savedMessage = "Save failed · Try again" }
         } label: {
-            Label("Save Version Now", systemImage: "plus.circle").frame(maxWidth: .infinity)
+            Label(savedMessage ?? "Save Version", systemImage: "plus.circle").frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
+        .task(id: savedMessage) {
+            guard savedMessage != nil else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            savedMessage = nil
+        }
     }
 
     private func versionDate(_ version: NoteVersion) -> String {
@@ -3647,7 +3681,11 @@ struct NoteVersionHistoryView: View {
 
     func load() {
         previewTextId = (try? app.notes?.one(noteId))?.textId
-        versions = (try? app.notes?.versions(of: noteId)) ?? []
+        guard let history = try? app.notes?.versions(of: noteId) else {
+            versions = []; selection = nil; readFailed = true; return
+        }
+        readFailed = false
+        versions = history
         selection = versions.first?.id
     }
 

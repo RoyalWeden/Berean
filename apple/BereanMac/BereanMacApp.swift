@@ -47,6 +47,10 @@ struct BereanMacApp: App {
         }
         .windowResizability(.contentMinSize)
         .windowBackgroundDragBehavior(.enabled)
+        MenuBarExtra("Berean Sticky Notes", systemImage: "note.text") {
+            StickyMenu().environment(app).preferredColorScheme(app.colorScheme)
+        }
+        .menuBarExtraStyle(.window)
         WindowGroup("Sticky Note", id: "sticky-note", for: String.self) { $id in
             if let id {
                 MacStickyWindow(id: id)

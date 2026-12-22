@@ -891,9 +891,11 @@ struct NotesHomeView: View {
         }
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Label("Sticky Notes", systemImage: "pin.fill")
+                Label("Sticky Notes", systemImage: "note.text")
                     .font(.headline).accessibilityAddTraits(.isHeader)
+                #if os(iOS)
                 Spacer()
+                #endif
                 Button {
                     #if os(macOS)
                     openStickyWindow.sticky(app)
@@ -901,7 +903,10 @@ struct NotesHomeView: View {
                     creatingSticky = true
                     #endif
                 } label: {
-                    Image(systemName: "plus").frame(width: 44, height: 44).contentShape(.circle)
+                    Image(systemName: "plus").font(.body.weight(.medium))
+                        .frame(width: 28, height: 28)
+                        .background(.tint.opacity(0.12), in: Circle())
+                        .frame(width: 44, height: 44).contentShape(.circle)
                 }
                 .buttonStyle(.interactivePlain)
                 .accessibilityLabel("New Sticky Note").help("New Sticky Note")
@@ -925,7 +930,10 @@ struct NotesHomeView: View {
                                 }
                                 .frame(width: 194, height: stickyHeight, alignment: .topLeading)
                                 .padding(12)
-                                .background(.yellow.opacity(0.16), in: .rect(cornerRadius: 15))
+                                .background(LinearGradient(colors: [.yellow.opacity(0.21), .orange.opacity(0.08)],
+                                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                                            in: .rect(cornerRadius: 15))
+                                .overlay { RoundedRectangle(cornerRadius: 15).stroke(.orange.opacity(0.18), lineWidth: 0.5) }
                                 .contentShape(.rect(cornerRadius: 15))
                             }
                             .buttonStyle(NotesHomeRowButtonStyle())
@@ -957,12 +965,12 @@ struct NotesHomeView: View {
         #if os(macOS)
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 18) {
                     stickyNotes.id("home:sticky")
-                    VStack(alignment: .leading, spacing: 2) {
+                    let locations = Self.system.filter { count("sys:\($0.key)") > 0 || $0.key == "daily" || $0.key == "verse" }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: locations.count == 2 ? 235 : 205), spacing: 8)], spacing: 6) {
                         locationRow("all", "All Notes", "tray.full", count("all")).id("home:location:all")
-                        ForEach(Self.system.filter { count("sys:\($0.key)") > 0 || $0.key == "daily" || $0.key == "verse" }, id: \.key) { s in
-                            Divider().padding(.leading, 36)
+                        ForEach(locations, id: \.key) { s in
                             locationRow("sys:\(s.key)", s.name, s.symbol, count("sys:\(s.key)")).id("home:location:sys:\(s.key)")
                         }
                     }
@@ -988,11 +996,7 @@ struct NotesHomeView: View {
                         .modifier(NotesHomeGlassSurface())
                     }
 
-                    locationRow("trash", "Trash", "trash", trash.count)
-                        .id("home:location:trash")
-                        .modifier(NotesHomeGlassSurface())
-
-                    let recent = Array(notes.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
+                    let recent = Array(notes.lazy.filter { !$0.pinned }.prefix(5))
                     if !recent.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Recently Edited").font(.headline).accessibilityAddTraits(.isHeader).id("home:recent")
@@ -1007,9 +1011,14 @@ struct NotesHomeView: View {
                             }
                         }
                     }
+
+                    locationRow("trash", "Trash", "trash", trash.count)
+                        .id("home:location:trash")
+                        .modifier(NotesHomeGlassSurface())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+                .frame(maxWidth: 940, alignment: .leading)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
                 .scrollTargetLayout()
             }
             .scrollPosition(id: $visibleHomeRow, anchor: .top)
@@ -1025,7 +1034,7 @@ struct NotesHomeView: View {
         let folderTree = NoteFolder.rows(folders, expanded: expandedFolders)
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
+                LazyVStack(alignment: .leading, spacing: 18) {
                     stickyNotes.id("home:sticky")
                     VStack(spacing: 0) {
                         locationRow("all", "All Notes", "tray.full", count("all")).id("home:location:all")
@@ -1061,11 +1070,7 @@ struct NotesHomeView: View {
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
                     }
 
-                    locationRow("trash", "Trash", "trash", trash.count).id("home:location:trash")
-                        .padding(4)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
-
-                    let recent = Array(notes.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
+                    let recent = Array(notes.lazy.filter { !$0.pinned }.prefix(5))
                     if !recent.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Recently Edited").font(.subheadline).foregroundStyle(.secondary)
@@ -1081,6 +1086,10 @@ struct NotesHomeView: View {
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
                         }
                     }
+
+                    locationRow("trash", "Trash", "trash", trash.count).id("home:location:trash")
+                        .padding(4)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, 16)
@@ -1108,7 +1117,7 @@ struct NotesHomeView: View {
         await Task.yield()
         guard !Task.isCancelled, folderViewportVisit == visit else { return }
         if let saved = app.notesFolderPositions[tabId]?[visit.context] {
-            let recent = Array(notes.sorted { $0.updatedAt > $1.updatedAt }.prefix(5))
+            let recent = Array(notes.lazy.filter { !$0.pinned }.prefix(5))
             let target = saved.hasPrefix("note:") && !recent.contains(where: { "note:" + $0.id == saved })
                 ? (recent.isEmpty ? "home:location:all" : "home:recent") : saved
             proxy.scrollTo(target, anchor: .top)
@@ -1155,8 +1164,9 @@ struct NotesHomeView: View {
             go(loc)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: symbol).frame(width: 20).foregroundStyle(.tint)
-                Text(name).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: symbol).frame(width: 28, height: 28).foregroundStyle(.tint)
+                    .background(.tint.opacity(0.09), in: .rect(cornerRadius: 8))
+                Text(name).fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
                 Text("\(n)").foregroundStyle(.secondary).monospacedDigit()
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
             }
@@ -1182,7 +1192,7 @@ struct NotesHomeView: View {
                 .buttonStyle(.interactivePlain)
                 .accessibilityLabel("\(expanded ? "Collapse" : "Expand") \(f.name)")
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            } else { Color.clear.frame(width: 44).accessibilityHidden(true) }
+            } else if depth > 0 { Color.clear.frame(width: 44).accessibilityHidden(true) }
         Button {
             guard ownsNotesHome else { return }
             if location == nil, browseOptions.query.isEmpty, !hasFilters {
@@ -1738,21 +1748,23 @@ struct NotesHomeView: View {
                         HStack(spacing: 6) {
                             if n.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.orange) }
                             Self.noteTitle(n).font(.headline).lineLimit(1)
-                            Spacer()
+                            Spacer(minLength: 4)
+                            Text(Self.dateLabel(n.updatedAt)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                             if let st = Self.statuses.first(where: { $0.id == n.status }) {
                                 Text(st.label).font(.caption2.weight(.medium)).foregroundStyle(st.color).padding(.horizontal, 6).padding(.vertical, 1).background(st.color.opacity(0.15), in: .capsule)
                             }
                         }
-                        HStack(spacing: 6) {
-                            Text(Self.dateLabel(n.updatedAt)).font(.caption).foregroundStyle(.secondary)
-                            Text(preview(n)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        let snippet = preview(n)
+                        if !snippet.characters.isEmpty {
+                            Text(snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                         }
                         if location == "all" || location == nil || !browseOptions.query.isEmpty, let f = n.folderId.flatMap({ id in folders.first { $0.id == id } }) {
                             Label(f.name, systemImage: "folder").font(.caption2).foregroundStyle(.tertiary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 8)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, 8)
