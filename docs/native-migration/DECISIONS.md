@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 22 · Keep page travel independent of the release threshold and angle. Share one clean outgoing image between cancelled gestures. Cache character ranges on Mac and resolve actual layout at paint time. [CC70](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Use note ID as sticky window identity and keep window level independent of library pins. Reserve a constant iPhone scroll limit. Chapter preview state lives outside the reader and releases its outgoing image on reset. [CC69](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Stickies use existing note pins and a single create transaction. Preserve folder membership. Unpin never deletes. Keep Messages independent. [CC68](INTERACTION-AUDIT-2026-12-22.md).
