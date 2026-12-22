@@ -568,15 +568,16 @@ struct IOSChapterTextView: UIViewRepresentable {
         override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
             defer { super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin) }
             guard let reader, let container = textContainers.first,
-                  !reader.parent.selectedVerses.isEmpty,
                   let context = UIGraphicsGetCurrentContext() else { return }
+            let runs = MainActor.assumeIsolated { reader.outlineRanges }
+            guard !runs.isEmpty else { return }
             context.saveGState()
             defer { context.restoreGState() }
             UIColor.tintColor.withAlphaComponent(ReaderFloatingControls.outlineOpacity).setStroke()
             UIColor.tintColor.withAlphaComponent(ReaderFloatingControls.fillOpacity).setFill()
             let textView = view
             let phase = MainActor.assumeIsolated { textView?.outlineMotion.phase ?? 0 }
-            for range in reader.outlineRanges {
+            for range in runs {
                 let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
                 guard glyphs.length > 0, NSIntersectionRange(glyphs, glyphsToShow).length > 0 else { continue }
                 let first = lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
@@ -1680,7 +1681,10 @@ struct IOSChapterTextView: UIViewRepresentable {
             IOSNavigationGestureDiagnostics.measure("chapter-travel-y", travel.y)
             let ready = HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: travel.y, width: width)
             if gesture.state == .ended {
-                cancelChapterSwipe()
+                if ready {
+                    chapterSwipeLease.cancel()
+                    chapterSwipe = nil
+                } else { cancelChapterSwipe() }
                 IOSNavigationGestureDiagnostics.mark(ready ? "chapter-commit" : "chapter-release-cancel")
                 IOSNavigationGestureDiagnostics.flush()
                 if ready { (parent.onChapterSwipeCommit ?? parent.onStep)(swipe.direction) }

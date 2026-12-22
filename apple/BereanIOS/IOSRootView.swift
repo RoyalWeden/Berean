@@ -257,8 +257,10 @@ struct IOSRootView: View {
         .onChange(of: livePair?.layout) { paired = livePair }
         .background { IOSHistorySnapshotSource(controller: historySnapshotSource) }
         .onAppear {
-            app.navigationPageCapture = (historySnapshotSource.id, { [weak historySnapshotSource] in
-                historySnapshotSource?.frozenOutgoing ?? historySnapshotSource?.presentedSource ?? historySnapshotSource?.capture()
+            let source = historySnapshotSource
+            app.navigationPageCapture = (source.id, { [weak source] in
+                guard let source else { return nil }
+                return source.frozenOutgoing ?? source.presentedSource ?? source.capture()
             })
         }
         .onChange(of: goRequest == nil) { _, closed in

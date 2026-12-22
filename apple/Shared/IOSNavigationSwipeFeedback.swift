@@ -91,45 +91,134 @@ enum IOSNavigationGestureDiagnostics {
     }
 }
 
-struct IOSNavigationSwipeFeedback: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    let progress: CGFloat
-    let title: String
-    let symbol: String
-    let leading: Bool
+/// Keep continuous gesture updates local to the overlay. The current reader
+/// stays mounted and owns its gesture, selection and reading position.
+@MainActor @Observable final class ChapterSwipeDeck {
+    struct Page {
+        let title: String
+        let lines: [Line]
+        let style: ReaderStyle
+        let background: Color
+    }
+    struct Line: Identifiable {
+        let id: Int
+        let label: String
+        let body: String
+    }
+    // One frame for the duration of a gesture. History must store the source,
+    // never the card being drawn over it when the destination commits.
+    private(set) var outgoing: UIImage?
+    private(set) var page: Page?
+    private(set) var cue: NavigationSwipeProgress?
+    private(set) var completing = false
+    private var visit = UUID()
+    private var retracting = false
+
+    func update(_ next: NavigationSwipeProgress, capture: () -> UIImage?, page makePage: () -> Page) {
+        if cue == nil { outgoing = capture() }
+        if cue?.direction != next.direction || completing || retracting || page?.lines.isEmpty == true {
+            visit = UUID()
+            retracting = false
+            completing = false
+            page = makePage()
+        }
+        cue = next
+    }
+
+    func reset() {
+        visit = UUID()
+        page = nil
+        outgoing = nil
+        cue = nil
+        completing = false
+    }
+
+    func finish(commit: Bool, reduceMotion: Bool, action: @escaping () -> Void = {}) {
+        guard !completing else { return }
+        guard let cue, !reduceMotion else {
+            reset()
+            if commit { action() }
+            return
+        }
+        let token = visit
+        retracting = !commit
+        withAnimation(.smooth(duration: 0.2), completionCriteria: .logicallyComplete) {
+            self.completing = commit
+            self.cue = NavigationSwipeProgress(direction: cue.direction, progress: commit ? 1 : 0)
+        } completion: {
+            guard self.visit == token else { return }
+            guard commit else { self.reset(); return }
+            action()
+            // Keep the destination visible until the reader applies its new visit.
+            // A rejected navigation must also clear, without cancelling a fresh drag.
+            DispatchQueue.main.async {
+                DispatchQueue.main.async {
+                    if self.visit == token { self.reset() }
+                }
+            }
+        }
+    }
+}
+
+struct ChapterSwipeCard: View {
+    let deck: ChapterSwipeDeck
+    let bottomInset: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        glassCue
-            .frame(maxWidth: 264)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, alignment: leading ? .leading : .trailing)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-
-    @ViewBuilder private var glassCue: some View {
-        if reduceTransparency {
-            cue.background(Color(uiColor: .systemBackground), in: .rect(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.18)) }
-        } else if #available(iOS 26.0, *) {
-            cue.glassEffect(.regular, in: .rect(cornerRadius: 18))
-        } else {
-            cue.background(.regularMaterial, in: .rect(cornerRadius: 18))
+        GeometryReader { proxy in
+            if let cue = deck.cue, let page = deck.page {
+                let fraction = cue.progress
+                ZStack {
+                    Color.black.opacity(0.16 * fraction)
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 10) {
+                            if cue.direction < 0 { Spacer(minLength: 0) }
+                            Image(systemName: cue.ready ? "checkmark.circle.fill" :
+                                    (cue.direction < 0 ? "arrow.left.circle" : "arrow.right.circle"))
+                                .foregroundStyle(.tint).font(.title2)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(page.title).font(.headline).lineLimit(2)
+                                Text(cue.ready ? "Release to open" : "Release to cancel")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        ProgressView(value: cue.progress)
+                        GeometryReader { viewport in
+                            VStack(alignment: .leading, spacing: 12) {
+                                ForEach(page.lines) { line in
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        if page.style.showVerseNumbers {
+                                            Text(line.label).font(.caption2.weight(.semibold)).foregroundStyle(.tint)
+                                        }
+                                        Text(line.body).font(ScriptureFont.font(page.style.family, size: page.style.fontSize))
+                                            .lineSpacing(page.style.lineSpacing).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                            .frame(width: viewport.size.width, alignment: .topLeading)
+                        }
+                        .clipped()
+                        .mask {
+                            LinearGradient(stops: [.init(color: .black, location: 0.89), .init(color: .clear, location: 1)],
+                                           startPoint: .top, endPoint: .bottom)
+                        }
+                    }
+                    .padding(.horizontal, 18).padding(.top, 20)
+                    .padding(.bottom, ReaderFloatingControls.readerDockHeight + bottomInset)
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                    .foregroundStyle(page.style.themeText.map { ReaderTheme.color($0) } ?? .primary)
+                    .background(page.background)
+                    .clipShape(.rect(cornerRadius: 20))
+                    .shadow(color: .black.opacity(0.2), radius: 14)
+                    .offset(x: reduceMotion ? 0 : CGFloat(cue.direction) * proxy.size.width * (1 - fraction))
+                    .opacity(reduceMotion ? fraction : 1)
+                }
+                .clipped()
+            }
         }
-    }
-
-    private var cue: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label(title, systemImage: symbol)
-                .font(.callout.weight(.semibold))
-            ProgressView(value: progress)
-            Text(progress >= 1 ? "Release to open" : "Swipe further · release to cancel")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -193,7 +282,8 @@ struct IOSHistoryPageTransition: View {
                 page(outgoing, size: geometry.size)
                     .clipShape(.rect(cornerRadius: !reduceMotion && progress > 0 ? 18 : 0))
                     .shadow(color: .black.opacity(reduceMotion ? 0 : 0.22), radius: reduceMotion ? 0 : 14, x: -direction * 4)
-                    .offset(x: direction * width * progress)
+                    .offset(x: reduceMotion ? 0 : direction * width * progress)
+                    .opacity(reduceMotion ? 1 - progress : 1)
             }
             .clipped()
         }

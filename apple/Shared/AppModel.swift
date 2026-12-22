@@ -1533,6 +1533,7 @@ final class AppModel {
 
     #if os(iOS)
     /// Read-only page images belong to this process, never the library or sync payload.
+    @ObservationIgnored weak var chapterSwipePreview: ChapterSwipeDeck?
     @ObservationIgnored var navigationPageCapture: (owner: UUID, capture: () -> UIImage?)?
     @ObservationIgnored private var navigationPageImages: [(location: TabHistoryLocation, data: Data)] = []
 
@@ -1543,7 +1544,7 @@ final class AppModel {
     }
 
     private func captureHistoryPage(_ location: TabHistoryLocation) {
-        guard activeTab?.id == location.tab.id, let image = navigationPageCapture?.capture(),
+        guard activeTab?.id == location.tab.id, let image = chapterSwipePreview?.outgoing ?? navigationPageCapture?.capture(),
               let data = image.jpegData(compressionQuality: 0.85), data.count <= 4_000_000 else { return }
         navigationPageImages.removeAll { $0.location == location }
         navigationPageImages.append((location, data))

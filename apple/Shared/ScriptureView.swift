@@ -763,8 +763,7 @@ struct ScriptureView: View {
     var dockClearance: CGFloat = 0
     var onFindVisibilityChanged: ((Bool) -> Void)? = nil
     var sideBySideReaderControls = false
-    @Environment(\.layoutDirection) private var layoutDirection
-    @State private var chapterSwipe: NavigationSwipeProgress?
+    @State private var chapterSwipe = ChapterSwipeDeck()
     #endif
     private enum CopyAction {
         case verses, reference
@@ -1238,6 +1237,13 @@ struct ScriptureView: View {
         .overlay(alignment: chapterPull?.direction == -1 ? .top : .bottom) {
             if let pull = chapterPull, let target = pullDestination(pull.direction, from: st) {
                 let destination = Reference.readerChapterLabel(target.book, target.chapter, textId: target.text)
+                #if os(iOS)
+                chapterPullPreview(pull, target: target, title: destination)
+                    .padding(pull.direction < 0 ? .top : .bottom, pull.direction < 0 ? 10 : 10 + bottomClearance)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(reduceMotion ? .opacity : .move(edge: pull.direction < 0 ? .top : .bottom).combined(with: .opacity))
+                #else
                 Label(pull.ready ? "Release to open \(destination)" : "Pull for \(destination)",
                       systemImage: pull.direction < 0 ? "chevron.up" : "chevron.down")
                     .font(.callout.weight(.medium))
@@ -1247,12 +1253,13 @@ struct ScriptureView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .transition(.opacity)
+                #endif
             }
         }
         .onChange(of: ChapterEdition(st)) { _, edition in
             chapterPull = nil
             #if os(iOS)
-            chapterSwipe = nil
+            chapterSwipe.reset()
             #endif
             if chapterStepArrival?.chapter != edition { chapterStepArrival = nil }
             #if os(macOS)
@@ -1260,22 +1267,12 @@ struct ScriptureView: View {
             #endif
         }
         #if os(iOS)
-        .overlay {
-            if let swipe = chapterSwipe {
-                let target = chapterNeighbors?.source == ChapterEdition(st)
-                    ? chapterNeighbors?.destination(swipe.direction) : nil
-                let title = target.map { Reference.readerChapterLabel($0.book, $0.chapter, textId: $0.text) }
-                    ?? (swipe.direction < 0 ? "Previous Chapter" : "Next Chapter")
-                IOSNavigationSwipeFeedback(progress: swipe.progress, title: title,
-                    symbol: swipe.direction < 0 ? "chevron.left" : "chevron.right",
-                    leading: (swipe.direction < 0) == (layoutDirection == .leftToRight))
-            }
-        }
+        .onChange(of: app.navigationGestureVisit) { chapterSwipe.reset() }
         .onChange(of: chapterFindVisible, initial: true) { _, visible in
             onFindVisibilityChanged?(visible)
         }
         .onDisappear {
-            chapterSwipe = nil
+            chapterSwipe.reset()
             onFindVisibilityChanged?(false)
         }
         #endif
@@ -1290,6 +1287,15 @@ struct ScriptureView: View {
                     #endif
             }
         }
+        #if os(iOS)
+        .overlay {
+            GeometryReader { viewport in
+                ChapterSwipeCard(deck: chapterSwipe, bottomInset: viewport.safeAreaInsets.bottom)
+                    .frame(height: viewport.size.height + viewport.safeAreaInsets.bottom)
+            }
+            .allowsHitTesting(false)
+        }
+        #endif
         .onChange(of: editionNotice?.id) { shownEditionSelectionNotice = nil }
         .onChange(of: SelectionDestination(st)) { _, destination in
             let appliedLocally = pendingSelectionDestination == destination
@@ -1954,6 +1960,48 @@ struct ScriptureView: View {
     @State private var pinchFontSize: Double?
     @ScaledMetric(relativeTo: .body) private var scriptureTypeScale = 1.0
 
+    private func chapterPullPreview(_ pull: ChapterPullCue, target: ChapterEdition, title: String) -> some View {
+        let rows = app.readerChapterCache[target]?.rows
+        let row = pull.direction < 0 ? rows?.last : rows?.first
+        return HStack(alignment: .top, spacing: 12) {
+            Image(systemName: pull.ready ? "checkmark.circle.fill" : (pull.direction < 0 ? "arrow.up.circle" : "arrow.down.circle"))
+                .font(.title2).foregroundStyle(.tint)
+                .contentTransition(.symbolEffect(.replace))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).lineLimit(2)
+                if let row {
+                    Text(chapterPreviewLine(row, target: target).body)
+                        .font(.callout).lineLimit(2).truncationMode(pull.direction < 0 ? .head : .tail)
+                }
+                Text(pull.ready ? "Release to open" : "Keep pulling to open")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .background(.regularMaterial, in: .rect(cornerRadius: 22))
+        .overlay { RoundedRectangle(cornerRadius: 22).stroke(.primary.opacity(0.1), lineWidth: 0.5) }
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .frame(maxWidth: 380).padding(.horizontal, 16)
+    }
+
+    private func chapterPreviewLine(_ row: ChapterVerseRow, target: ChapterEdition) -> ChapterSwipeDeck.Line {
+        let hidden = hiddenAnnotations
+        let v = row.hidingTextAnnotations(hidden, textId: target.text)
+        let text = VerseDisplay.text(v.text, tagged: v.textTagged, textId: target.text,
+            replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules,
+            hideSuppliedWords: hidden.contains(AnnotationFilters.kjvaSuppliedWords))
+        return ChapterSwipeDeck.Line(id: row.verseNum, label: row.readerVerseLabel, body: String(text.prefix(1800)))
+    }
+
+    private func chapterPreview(_ target: ChapterEdition, style: ReaderStyle) -> ChapterSwipeDeck.Page {
+        let title = Reference.readerChapterLabel(target.book, target.chapter, textId: target.text)
+        let rows = app.readerChapterCache[target]?.rows.prefix(14) ?? []
+        let lines = rows.map { chapterPreviewLine($0, target: target) }
+        let background = app.activeReaderTheme.map { ReaderTheme.color($0.palette(dark: colorScheme == .dark).bg) }
+        return .init(title: title, lines: lines, style: style, background: background ?? Color(uiColor: .systemBackground))
+    }
+
     func iosReader(_ st: BibleState, actionClearance: CGFloat) -> some View {
         let rv = readerVerses(st)
         let edition = ChapterEdition(st)
@@ -2031,16 +2079,25 @@ struct ScriptureView: View {
                 ownsSwipe() && chapterNeighbors?.source == edition && chapterNeighbors?.destination($0) != nil
             },
             onChapterSwipe: { cue in
-                guard ownsSwipe() || cue == nil else { return }
-                chapterSwipe = cue
-                if cue != nil { app.exerciseNavigationGestureRaceIfRequested("chapter") }
+                guard let cue else { chapterSwipe.finish(commit: false, reduceMotion: reduceMotion); return }
+                guard ownsSwipe(), let target = chapterNeighbors?.destination(cue.direction) else { return }
+                chapterSwipe.update(cue, capture: { app.navigationPageCapture?.capture() }) {
+                    chapterPreview(target, style: style)
+                }
+                app.chapterSwipePreview = chapterSwipe
+                app.exerciseNavigationGestureRaceIfRequested("chapter")
             },
             onChapterSwipeCommit: { direction in
-                guard ownsSwipe() else { return }
-                step(direction, feedbackOnCommit: false)
+                guard ownsSwipe() else { chapterSwipe.reset(); return }
+                chapterSwipe.finish(commit: true, reduceMotion: reduceMotion) { [selection] in
+                    guard ownsSwipe(), selection == self.selection else { return }
+                    step(direction, feedbackOnCommit: false)
+                }
             },
             canPullChapter: { ownsSwipe() && pullDestination($0, from: st) != nil },
-            onChapterPull: { pull in withAnimation(.easeOut(duration: 0.15)) { chapterPull = pull } },
+            onChapterPull: { pull in
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { chapterPull = pull }
+            },
             onChapterPullCommit: { step($0, fromPull: true) },
             onPinchPreview: { pinchFontSize = $0 },
             onPinchCommit: { size in
