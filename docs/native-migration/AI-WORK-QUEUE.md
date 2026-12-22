@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+December 22 · Claude owns isolated menu, sticky focus, duplicate editing, physical edge drag and iPhone gesture checks. Codex owns retained memory, launch rendering, split and Presenter continuity. Keep HANDOFF current. No external dispatch. [CC69](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Claude owns isolated sticky editor and physical mouse, keyboard and iPhone copy/Back checks. Codex owns startup rendering, background continuity and memory profiling. Update HANDOFF after every pass. [CC68](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Claude owns independent native drag release, editor and phone interactions. Codex owns pane resizing, command focus and memory. Coordinate through HANDOFF before touching shared files. No external dispatch. [CC67](INTERACTION-AUDIT-2026-12-22.md).

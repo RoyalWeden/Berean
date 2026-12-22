@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 22 · Addressed overlapping iPhone tips and 58 pt end movement. The Mac sticky controls sit in the upper right. Verify real drag and gesture pacing, menu focus, pin and trash behavior and large fonts independently. [CC69](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Inactive Notes no longer blank in split check. Startup softness unconfirmed after pixel alignment. Recheck Command-Return in the integrated app. [CC68](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Fixed repeated window constraints during a split. Test real release and compact controls, focus transfer and wide Settings. Avoid equating view mounting with complete interaction parity. [CC67](INTERACTION-AUDIT-2026-12-22.md).

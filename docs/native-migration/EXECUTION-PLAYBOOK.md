@@ -1,5 +1,7 @@
 # Berean Native Migration — Persistent Execution Playbook
 
+December 22 · Verify Genesis 1 at 130 points before the end, select 31 and 30, reach the end, clear both, then test single selection. Compare offsets and actual last lines. Check history after cancelling and committing both directions. Use isolated drafts and profiles. [CC69](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Check passive panes after a cold start and again after a resize. Remove temporary drivers before signed builds. Separate direct model testing from physical pointer verification. [CC68](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Run all four edges with real native views. Package tests missed a window constraint crash. Use scripts/native/note-image-memory/check.py for cache eviction on Mac and --simulator UDID for an isolated booted Apple Silicon simulator. [CC67](INTERACTION-AUDIT-2026-12-22.md).

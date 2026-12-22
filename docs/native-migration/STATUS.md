@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December 22 · Verified signed f4795918. Mac floating stickies, menu and version changes plus iPhone chapter cards, stable selection and history. 604 package and 59 simulator tests. [CC69](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Verified three signed Dev apps at 0782f3f8, 603 package tests and 28 simulator tests. [CC68](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Signed apps verified at `986e798d`. Temporary Mac split canvas and compact iPhone pairs implemented. Real mouse release still open. [CC67](INTERACTION-AUDIT-2026-12-22.md).

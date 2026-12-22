@@ -1,3 +1,19 @@
+# CC69 · Sticky windows, note history and iPhone navigation
+
+Signed app source f4795918. 604 Release tests across 143 suites. 59 tests passed in the dedicated simulator covering panes, note browsing, draft conflicts, presentation, folders and history. Standalone reader-taps, horizontal-navigation, chapter-pull and tab-opening checks passed. The repository’s native Notes table, share/print and lookup failure/retry harnesses also passed. Local-only evidence in the Codex checkout under build/apple/cc69/previews includes simulator screenshots, Mac fixture renders and reader69.txt. Signed binary hashes, Dev identities, signing configuration, icons and isolated library rows verified. Commit IDs below refer to the native/reader-notes branch.
+
+## Mac and Notes
+
+- 5e6043b1 adds queries, windows and compact editor controls. In a temporary QA library a driver invoked both palette modes, created two notes, then opened the same existing pin twice. Window counts 1 → 2 → 3 → 3. Note counts 2 → 3 → 3 → 3. The active Scripture tab and tab count never changed. Window level was floating. Checked rendered content in light mode and dark at 302 × 225. The creation action immediately saves a blank pinned note. Closing keeps it. Delete confirms Trash. Existing pins include folder notes.
+- ab98c602 adds menu bar quick access, reorganized Notes and history with content excerpts, current-body checks and iPhone stepping. Rendered the actual menu content in a test host, Notes in the app, and the history view in a test window. Native selection material can be transparent in bitmap capture. Confirm actual system menu interactions, keyboard entry, pin toggle, Trash, failed saves, competing changes and restore before claiming full runtime coverage.
+- 778e5157 shares visual grouping with reveal logic and limits phone animation invalidation to visible text. Mac verse number feedback resolves the link across tab and digit font changes while excluding padding from paint. Mac driver checked blank bridge, missing IDs, endpoint and disjoint selection geometry. Physical hover check pending.
+
+## iPhone
+
+- d80c9e9f addresses the bottom jump. Originally Genesis 1 ended at 2037 points with no selection and 2095 with actions. The fixed reader was set to 1965, then selected 31 and 30 and scrolled to the maximum. Both the offset and limit stayed 2095 through adding 28 and 29, removing 30, 29, 28 and 31, and selecting and clearing 31 again. Screenshots showed one rounded group for 28–31, separate groups for a gap and the final line above the floating buttons. Removed interfering reader tips. Compare has a stable fallback margin and still needs separate physical tests.
+- f4795918 shows a bounded excerpt of the actual destination chapter. The preview is not a second mounted reader. A temporary simulator driver invoked the real coordinator callbacks at partial, armed and withdrawn progress. Cancellation kept Genesis 1 at 2095. Commit opened Genesis 2 at its top. Verified the stored history image was Genesis 1 at its prior bottom, cancelled Back on Genesis 2, then reversed with verse 1 selected and reached Genesis 1 at the top. Both vertical edge cues showed destination content. These calls exercised rendering and transitions, not raw finger delivery, haptic timing or measured frame rates. Test very fast and interrupted gestures, Reduce Motion, split phone pairing, large fonts, cold neighbors and actual copy/Back.
+- QA drivers removed before signing. Verify receipt under build/apple/qa-evidence/20261212/owner-ready-artifacts.json. No merge or physical install.
+
 # CC68 · Sticky Notes, Messages and split resizing
 
 - Source 0782f3f8. All three Dev builds passed signature, identity, workspace type, URL scheme and light/dark icon checks. Verified unchanged signing configuration and isolated QA rows. Receipt in build/apple/qa-evidence/20261212/owner-ready-artifacts.json. No physical installation.

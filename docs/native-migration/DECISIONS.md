@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 22 · Use note ID as sticky window identity and keep window level independent of library pins. Reserve a constant iPhone scroll limit. Chapter preview state lives outside the reader and releases its outgoing image on reset. [CC69](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Stickies use existing note pins and a single create transaction. Preserve folder membership. Unpin never deletes. Keep Messages independent. [CC68](INTERACTION-AUDIT-2026-12-22.md).
 
 December 22 · Keep split layout local and disposable. Use one command owner, separate secondary hosting and explicit pane removal. Cache budgets apply to derived data only. Keep visible readers and dirty drafts. [CC67](INTERACTION-AUDIT-2026-12-22.md).
