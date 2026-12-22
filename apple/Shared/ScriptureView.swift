@@ -1134,16 +1134,17 @@ struct ScriptureView: View {
         let chapter = chapterKey(st)
         let editionNotice = editionSelectionNotice(for: st)
         let showActions = loadedChapter == chapter && !verses.isEmpty && (!selection.isEmpty || editionNotice != nil)
-        let actionSpace = showActions ? ReaderFloatingControls.selectionHeight : 0
         #if os(iOS)
         // Find replaces the dock, not the selection. Keep it next to the
         // keyboard and float actions just above its actual Dynamic Type height.
         let shareBottomRow = !chapterFindVisible && sideBySideReaderControls && dockClearance > 0
         let controlsHeight = chapterFindVisible ? chapterFindHeight + 8 : dockClearance
-        let bottomClearance = shareBottomRow ? max(actionSpace, controlsHeight) : actionSpace + controlsHeight
+        let endSpace = ReaderFloatingControls.selectionHeight
+        let bottomClearance = shareBottomRow ? max(endSpace, controlsHeight) : endSpace + controlsHeight
         let actionAlignment: Alignment = shareBottomRow ? .bottomLeading : .bottom
         let showFloatingActions = showActions
         #else
+        let actionSpace = showActions ? ReaderFloatingControls.selectionHeight : 0
         let bottomClearance = actionSpace
         let actionAlignment: Alignment = .bottom
         let showFloatingActions = showActions
@@ -1188,6 +1189,7 @@ struct ScriptureView: View {
                         // Extend only the native scrolling surface. Keeping the
                         // outer layout in its safe area preserves floating-action
                         // hit targets when the dock is tucked away.
+                        // Keep the same scroll limit with or without a selection. Text still draws behind both floating rows.
                         iosReader(st, actionClearance: bottomClearance)
                             .frame(width: viewport.size.width,
                                    height: viewport.size.height + viewport.safeAreaInsets.top + viewport.safeAreaInsets.bottom)
@@ -1616,8 +1618,10 @@ struct ScriptureView: View {
                     DeferredVerseActionContent {
                         AnyView(adaptiveVerseActions(st, editionNotice: editionNotice))
                     }
+                        #if os(macOS)
                         .popoverTip(editionNotice == nil ? VerseActionsTip() : nil, arrowEdge: .bottom)
                         .task { await HighlightTip.verseSelected.donate() }
+                        #endif
                 }
             }
                 .padding(.horizontal, ReaderFloatingControls.surfaceHorizontalPadding)
@@ -1891,7 +1895,9 @@ struct ScriptureView: View {
 
     @ViewBuilder private func highlightMenu(_ st: BibleState, iconOnly: Bool = true) -> some View {
         highlightMenuBody(st, iconOnly: iconOnly)
+            #if os(macOS)
             .popoverTip(iconOnly ? HighlightTip() : nil, arrowEdge: .bottom)
+            #endif
             .simultaneousGesture(TapGesture().onEnded {
                 HighlightTip().invalidate(reason: .actionPerformed)
                 VerseActionsTip().invalidate(reason: .actionPerformed)

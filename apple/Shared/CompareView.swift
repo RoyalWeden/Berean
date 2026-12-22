@@ -874,6 +874,7 @@ struct CompareView: View {
     @State private var eligibleComparisonEditions = Set<String>()
     @State private var compareWidth: CGFloat = 0
     @State private var compareHeight: CGFloat = 0
+    @State private var comparisonSafeBottom: CGFloat = 0
     @State private var compareSelection = ReaderVerseSelection()
     @State private var localSelectionWrite: CompareLocalSelectionWrite?
     @State private var pickedReferenceRequestID = UUID()
@@ -1287,6 +1288,7 @@ struct CompareView: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { comparisonSafeBottom = $0 }
         .coordinateSpace(name: comparisonOverlayCoordinate)
         .onPreferenceChange(CompareSelectionBarFrameKey.self) { selectionBarFrame = $0 }
         .onPreferenceChange(CompareSelectionViewportFrames.self) { selectionViewportFrames = $0 }
@@ -3404,8 +3406,14 @@ struct CompareView: View {
     }
 
     private var comparisonActionClearance: CGFloat {
-        guard !comparisonSelectedRows.isEmpty else { return 0 }
-        let fallback = ReaderFloatingControls.selectionHeight + 12
+        // Reserve the end of the scroll range even when the floating row disappears.
+        // The iPhone overlay adds two more bottom paddings above the dock.
+        #if os(iOS)
+        let extra = 2 * ReaderFloatingControls.bottomPadding
+        #else
+        let extra: CGFloat = 0
+        #endif
+        let fallback = ReaderFloatingControls.selectionHeight + extra + comparisonSafeBottom + ReaderFloatingControls.readingGap
         guard let frame = selectionBarFrame, frame.minY.isFinite, compareHeight > 0 else { return fallback }
         return max(fallback, compareHeight - frame.minY + ReaderFloatingControls.readingGap)
     }
