@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+December 22 · Claude owns independent native drag release, editor and phone interactions. Codex owns pane resizing, command focus and memory. Coordinate through HANDOFF before touching shared files. No external dispatch. [CC67](INTERACTION-AUDIT-2026-12-22.md).
+
 December 21 · Claude can verify native Mac release and relaunch on isolated data. Codex owns focused commands and window drag scope. No external dispatch. [CC66](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Codex owns typed tab transport, focus and editor routing. Claude can independently audit the CC61–64 visual checks and native cancellation with isolated data. No external dispatch. [CC65](INTERACTION-AUDIT-2026-12-21.md).

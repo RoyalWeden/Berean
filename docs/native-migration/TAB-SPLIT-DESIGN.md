@@ -1,5 +1,11 @@
 # Native tab-to-page split audit
 
+## December 22 · CC67 live panes
+
+This replaces the earlier single-document status. MacStudyPanes belongs to one MacRootView. WindowPanes rebuilds from the current workspace and reconciles selection and duplicate note IDs before rendering. A filtered source can split without reordering hidden rows. PageDrop accepts only the active drag marker. The destination is calculated in page coordinates. Neutral centers cancel, and commit revalidates. The split uses 320 × 235 point minimum leaves and 8 point gaps. Under minimum size it preserves the tree with a focus switcher. The secondary host deliberately isolates toolbars and uses first click to focus. Do not send editor commands to an inactive pane. Do not turn the pane close button into a tab close.
+
+Keep GeometryReader around the split. Letting a stack of offset children feed minimum window sizes back into the split caused a fatal AppKit constraint loop. Validate with two live Scripture views and with two different notes, including a failed save. The phone keeps a compact pair and one mounted host. No persisted schema or sync changes. Recheck navigation across closures, background audio, narrow palettes, stale editors, drag release, workspace restoration and resizing before claiming parity. [Run evidence](INTERACTION-AUDIT-2026-12-22.md).
+
 ## December 21 · CC66 sidebar transport
 
 Supersedes earlier descriptions of plain-text Mac row reorder. SidebarTabDrag now has a registered workspace-tab data type and per-drag marker. Only the ephemeral marker bytes are advertised. Keep the current live payload in memory. SwiftUI receives the declared type, validates the marker, scopes to its own window and workspace and stages movement until commit. Filtered rows remain excluded. For page integration move this state to a stable window owner, allow filtered drag sources without hidden-row reordering, discard row previews on exit into a document and consume the same session once. Never commit a pending row move on a page drop. Preserve sidebar pin transitions and the native release gate. The page drop target and real split renderer remain unimplemented.

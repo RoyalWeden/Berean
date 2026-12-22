@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 22 · Keep split layout local and disposable. Use one command owner, separate secondary hosting and explicit pane removal. Cache budgets apply to derived data only. Keep visible readers and dirty drafts. [CC67](INTERACTION-AUDIT-2026-12-22.md).
+
 December 21 · Declare the tab type in the app manifest and advertise only an ephemeral random marker. Keep tab, window and workspace identities inside the active local drag. [CC66](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Use current document identities on both preview and commit. Reject competing editors including hidden leaves, leaving ordinary duplicate tabs intact. [CC65](INTERACTION-AUDIT-2026-12-21.md).

@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December 22 · Check physical edge drops, grouped pins, focus and editor save failures, compact return after resize, link navigation, multiple windows and media continuity. Profile peak and retained memory under repeated use. [CC67](INTERACTION-AUDIT-2026-12-22.md).
+
 December 21 · Check successful drag release and order after relaunch on isolated Mac fixtures. Cover pin, unpin, grouped rows and fast cancellation. [CC66](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Replace plain-text sidebar drag transport with typed local transport, preserve existing live reorder and pin behavior and revalidate cancellation across windows. [CC65](INTERACTION-AUDIT-2026-12-21.md).

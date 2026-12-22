@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 22 · Mac can split existing tabs at page edges. iPhone can pair tabs without opening another. Derived image, chapter, result and history caches retain less. [CC67](INTERACTION-AUDIT-2026-12-22.md).
+
 December 21 · Mac sidebar tabs preview changes while dragging. Saved order and pin state change only at drop. Ordinary dragged text cannot reorder rows. [CC66](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Prepared edge targeting, single-use drop validation and same-note exclusion for future split views. No visible split UI yet. [CC65](INTERACTION-AUDIT-2026-12-21.md).
