@@ -457,7 +457,7 @@ public final class NotesService: @unchecked Sendable {
     static func jsonArray(_ a: [String]) -> String { JSON.stringify(.array(a.map { .string(JSString($0)) })).string }
 
     /// `create` — returns the note and whether a note with the caller-chosen id already existed.
-    public func create(_ d: Draft) throws -> (note: Note, existed: Bool) {
+    public func create(_ d: Draft, pinned: Bool = false) throws -> (note: Note, existed: Bool) {
         let dateKey = d.type == "daily" ? d.title.flatMap(Self.dailyDateKey) : nil
         let dailyId = dateKey.map { "daily-\($0)" }
         if let id = d.id, try one(id) != nil { return (try one(id)!, true) }
@@ -474,12 +474,12 @@ public final class NotesService: @unchecked Sendable {
         }
         try db.run("""
 
-              INSERT INTO notes (id, type, title, content, verse_ref, color, icon, status, created_at, updated_at, tags, text_id, folder_id, idiom_term, idiom_meaning, idiom_aliases, idiom_auto_variants)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              INSERT INTO notes (id, type, title, content, verse_ref, color, icon, status, created_at, updated_at, tags, text_id, folder_id, idiom_term, idiom_meaning, idiom_aliases, idiom_auto_variants, pinned)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 
             """, [.text(id!), .text(d.type ?? "general"), Self.t(d.title), .text(d.content ?? ""), Self.t(d.verseRef), .text(d.color ?? "blue"), Self.t(d.icon), Self.t(status),
                   .integer(n), .integer(n), .text(Self.jsonArray(d.tags ?? [])), .text(d.textId ?? "kjva"), Self.t(d.folderId), Self.t(d.idiomTerm), Self.t(d.idiomMeaning),
-                  d.idiomAliases.map { .text(Self.jsonArray($0)) } ?? .null, .integer(d.idiomAutoVariants == true ? 1 : 0)])
+                  d.idiomAliases.map { .text(Self.jsonArray($0)) } ?? .null, .integer(d.idiomAutoVariants == true ? 1 : 0), .integer(pinned ? 1 : 0)])
         onChange("note", id!, "upsert")
         return (try one(id!)!, false)
     }

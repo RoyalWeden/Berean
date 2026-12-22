@@ -301,7 +301,14 @@ final class AppModel {
     /// One-line result shown in an alert after a user action (export/import outcome, errors).
     var userMessage: String?
     /// Bumped on every note write so note lists and verse dots refresh.
-    var notesRevision = 0 { didSet { refreshIdiomsIfNeeded() } }
+    @ObservationIgnored weak var visibleNotesSnapshot: VisibleNotesSnapshot?
+    var notesRevision = 0 {
+        didSet {
+            strongsNotesIndex = nil
+            preparedStrongsNotes = nil
+            refreshIdiomsIfNeeded()
+        }
+    }
     var noteDraftRecoveryShown = false
     var noteDraftRecords: [UUID: NoteDraftRecord] = [:]
     var activeNoteDraftIDs: Set<UUID> = []

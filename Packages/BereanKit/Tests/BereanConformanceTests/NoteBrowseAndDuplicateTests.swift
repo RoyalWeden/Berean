@@ -83,3 +83,22 @@ struct NoteBrowseAndDuplicateTests {
         #expect(copy.textId == "hermas_taylor")
     }
 }
+
+extension NoteBrowseAndDuplicateTests {
+    @Test func stickyIsOneOrdinaryNoteAndUnpinPreservesItsContent() throws {
+        let folder = try notes.createFolder("Reading")
+        let draft = NotesService.Draft(id: "sticky", type: "general", title: "Remember",
+                                       content: "First\n**Second**", folderId: folder)
+        let saved = try notes.create(draft, pinned: true)
+        #expect(saved.note.pinned)
+        #expect(!saved.existed)
+        #expect(try notes.create(draft).existed)
+        #expect(try notes.one("sticky") == saved.note)
+        try notes.setPinned("sticky", false)
+        var expected = saved.note
+        expected.pinned = false
+        #expect(try notes.one("sticky") == expected)
+        #expect(try notes.all().count == 1)
+        #expect(try notes.create(.init(id: "ordinary", content: "Other")).note.pinned == false)
+    }
+}

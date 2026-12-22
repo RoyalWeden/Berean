@@ -3,6 +3,17 @@ import BereanCore
 import BereanNotes
 import BereanReference
 
+/// Mounted Notes panes share a single consistent read. AppModel only holds
+/// a weak reference so leaving the last list releases its full library snapshot.
+final class VisibleNotesSnapshot {
+    let revision: Int
+    let value: NotesBrowseSnapshot
+    init(revision: Int, value: NotesBrowseSnapshot) {
+        self.revision = revision
+        self.value = value
+    }
+}
+
 struct NotesFolderScrollContext: Hashable {
     let location: String?
     let sort: String
@@ -55,7 +66,8 @@ struct NotesHomeView: View {
     private var dockMetrics = IOSBrowserSearchDockMetrics()
     #endif
     let tabId: String
-    @State private var browseSnapshot: NotesBrowseSnapshot?
+    @State private var visibleSnapshot: VisibleNotesSnapshot?
+    private var browseSnapshot: NotesBrowseSnapshot? { visibleSnapshot?.value }
     @State private var browseLoadFailed = false
     @State private var browseRetryRevision = 0
     @State private var localBrowseOptions: BrowseOptions
@@ -81,6 +93,9 @@ struct NotesHomeView: View {
     @State private var searchScroll = ScrollPosition(idType: String.self)
     @State private var restoredSearchVisit: ViewportVisit<SearchPosition>?
     @State private var visibleFolderRow: String?
+    @ScaledMetric(relativeTo: .body) private var stickyHeight: CGFloat = 92
+    @State private var creatingSticky = false
+    @State private var stickySelection: String?
     @State private var visibleHomeRow: String?
     @State private var restoredHomeVisit: ViewportVisit<NotesFolderScrollContext>?
     @State private var restoredFolderVisit: ViewportVisit<NotesFolderScrollContext>?
@@ -162,6 +177,11 @@ struct NotesHomeView: View {
     private struct SearchResult {
         let request: SearchRequest
         let ids: Set<String>?
+    }
+
+    private var canReadNotesHome: Bool {
+        guard let tab = app.findTab(tabId), tab.tabType == .note else { return false }
+        return tab.state["noteId"]?.stringValue == nil
     }
 
     private var ownsNotesHome: Bool {
@@ -566,21 +586,28 @@ struct NotesHomeView: View {
     }
 
     private func load(_ request: BrowseLoad) {
-        guard !Task.isCancelled, request.ownsNotesHome, request == currentBrowseLoad else { return }
+        guard !Task.isCancelled, canReadNotesHome, request == currentBrowseLoad else { return }
         do {
             guard let service = app.notes else {
                 browseLoadFailed = true
                 return
             }
-            let snapshot = try service.browseSnapshot()
-            guard !Task.isCancelled, request == currentBrowseLoad else { return }
-            browseSnapshot = snapshot
+            let shared: VisibleNotesSnapshot
+            if let current = app.visibleNotesSnapshot, current.revision == request.notesRevision,
+               request.retryRevision == 0 {
+                shared = current
+            } else {
+                shared = try VisibleNotesSnapshot(revision: request.notesRevision, value: service.browseSnapshot())
+            }
+            guard !Task.isCancelled, canReadNotesHome, request == currentBrowseLoad else { return }
+            app.visibleNotesSnapshot = shared
+            visibleSnapshot = shared
             browseLoadFailed = false
-            if snapshot.requiresFolderRecovery(at: request.folderID) {
+            if request.ownsNotesHome, shared.value.requiresFolderRecovery(at: request.folderID) {
                 browseVisitRevision &+= 1
                 app.update(tabId, recordHistory: false) {
                     $0.state["listFolderId"] = .null
-                    $0.title = Self.title(nil, snapshot.folders)
+                    $0.title = Self.title(nil, shared.value.folders)
                 }
             }
         } catch {
@@ -605,12 +632,12 @@ struct NotesHomeView: View {
     }
 
     private func runSearch(_ work: SearchWork) async {
-        guard !Task.isCancelled, ownsNotesHome, work == searchWork else { return }
+        guard !Task.isCancelled, canReadNotesHome, work == searchWork else { return }
         let request = work.request
         guard !request.text.isEmpty else { searchResult = nil; return }
         if work.typingRevision != nil {
             do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
-            guard !Task.isCancelled, ownsNotesHome, work == searchWork else { return }
+            guard !Task.isCancelled, canReadNotesHome, work == searchWork else { return }
         }
         // Keep the store connection on the main actor.
         let ids = try? app.notes?.matchingNoteIDs(request.text, mode: request.mode, includeIdiomFields: true, useUnicodeWords: true)
@@ -855,12 +882,74 @@ struct NotesHomeView: View {
         return notes.filter { $0.folderId == loc }.count
     }
 
+    /// Reuse existing pin metadata. A sticky can live in any folder and
+    /// removing it from the strip never moves or deletes the note.
+    private var stickyNotes: some View {
+        let pins = notes.filter { $0.pinned && $0.deletedAt == nil }.sorted {
+            $0.updatedAt == $1.updatedAt ? $0.id < $1.id : $0.updatedAt > $1.updatedAt
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label("Sticky Notes", systemImage: "pin.fill")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    creatingSticky = true
+                } label: {
+                    Image(systemName: "plus").frame(width: 44, height: 44).contentShape(.circle)
+                }
+                .buttonStyle(.interactivePlain)
+                .accessibilityLabel("New Sticky Note").help("New Sticky Note")
+            }
+            if !pins.isEmpty {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 10) {
+                        ForEach(pins) { note in
+                            Button {
+                                guard ownsNotesHome, app.mayChangePane() else { return }
+                                app.notesFolderPositions[tabId, default: [:]][folderScrollContext] = "home:sticky"
+                                app.openNote(note.id, fromList: tabId, intent: .currentTab)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Self.noteTitle(note).font(.headline).lineLimit(1)
+                                    Text(preview(note)).font(.callout).lineLimit(3).foregroundStyle(.secondary)
+                                }
+                                .frame(width: 194, height: stickyHeight, alignment: .topLeading)
+                                .padding(12)
+                                .background(.yellow.opacity(0.16), in: .rect(cornerRadius: 15))
+                                .contentShape(.rect(cornerRadius: 15))
+                            }
+                            .buttonStyle(NotesHomeRowButtonStyle())
+                            .contextMenu { noteMenu(note, searchPosition: nil) }
+                            .id(note.id)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollPosition(id: $stickySelection, anchor: .leading)
+            }
+        }
+        .sheet(isPresented: $creatingSticky) {
+            StickyEditor { title, text in
+                guard ownsNotesHome, let service = app.notes else { return false }
+                do {
+                    let result = try service.create(.init(type: "general", title: title, content: text), pinned: true)
+                    stickySelection = result.note.id
+                    creatingSticky = false
+                    return true
+                } catch { return false }
+            }
+        }
+    }
+
     @ViewBuilder var foldersHome: some View {
         let visit = folderViewportVisit
         #if os(macOS)
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    stickyNotes.id("home:sticky")
                     VStack(alignment: .leading, spacing: 2) {
                         locationRow("all", "All Notes", "tray.full", count("all")).id("home:location:all")
                         ForEach(Self.system.filter { count("sys:\($0.key)") > 0 || $0.key == "daily" || $0.key == "verse" }, id: \.key) { s in
@@ -928,6 +1017,7 @@ struct NotesHomeView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
+                    stickyNotes.id("home:sticky")
                     VStack(spacing: 0) {
                         locationRow("all", "All Notes", "tray.full", count("all")).id("home:location:all")
                         ForEach(Self.system.filter { count("sys:\($0.key)") > 0 || $0.key == "daily" || $0.key == "verse" }, id: \.key) { s in
@@ -1670,7 +1760,7 @@ struct NotesHomeView: View {
         .contextMenu { noteMenu(n, searchPosition: searchPosition) }
         #endif
         #if os(iOS)
-        .swipeActions(edge: .leading) { Button(n.pinned ? "Unpin" : "Pin") { try? app.notes?.setPinned(n.id, !n.pinned) }.tint(.orange) }
+        .swipeActions(edge: .leading) { Button(n.pinned ? "Unpin" : "Pin to Sticky Notes") { app.attempt("Couldn’t change the pin") { try app.notes?.setPinned(n.id, !n.pinned) } }.tint(.orange) }
         .swipeActions(edge: .trailing) { Button("Delete", role: .destructive) { requestTrash([n]) } }
         // UIKit can retain old action closures when it reuses the row. Rebuild the action host
         // when this note changes while leaving the caller's scroll target ID stable.
@@ -1732,7 +1822,7 @@ struct NotesHomeView: View {
             Label("Share", systemImage: "square.and.arrow.up")
         }
         Divider()
-        Button(n.pinned ? "Unpin" : "Pin") { try? app.notes?.setPinned(n.id, !n.pinned) }
+        Button(n.pinned ? "Unpin" : "Pin to Sticky Notes") { app.attempt("Couldn’t change the pin") { try app.notes?.setPinned(n.id, !n.pinned) } }
         if NotesService.systemFolder(n) == nil || n.folderId != nil {
             Menu("Move to Folder") {
                 Button("No Folder") { moveNotes([n.id], to: nil) }.disabled(n.folderId == nil)

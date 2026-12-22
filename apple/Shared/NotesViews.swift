@@ -1213,7 +1213,7 @@ struct NoteDetailView: View {
                         changeMetadata(for: note.id, failure: "Couldn’t change the pin") {
                             try $0.setPinned(note.id, !note.pinned)
                         }
-                    } label: { Label(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin") }
+                    } label: { Label(note.pinned ? "Unpin" : "Pin to Sticky Notes", systemImage: note.pinned ? "pin.slash" : "pin") }
                     Button(role: .destructive) {
                         if app.confirmNoteDelete && !JSText.trim(content).isEmpty {
                             trashNoteId = note.id
@@ -1259,7 +1259,7 @@ struct NoteDetailView: View {
         referenceCompletion = nil; dismissedReferenceCompletion = nil; preparedReference = nil
         scriptureBlocks = []
         // CC-05: a newly shown note starts at the top for the Presenter until it is scrolled.
-        if app.presenterOpen, loadedId != noteId {
+        if ownsEditorCommands, app.presenterOpen, loadedId != noteId {
             app.presenterNoteViewport = PresenterNoteViewport(noteId: noteId, fraction: 0)
         }
         reload()
@@ -1269,7 +1269,8 @@ struct NoteDetailView: View {
         }
         if note?.content.isEmpty == true {
             try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, ownsEditorCommands, loadedId == noteId, mountedNoteId == noteId,
+                  content.isEmpty else { return }
             focus = (note?.title.isEmpty ?? true) ? .title : .body
         }
     }
@@ -1314,10 +1315,10 @@ struct NoteDetailView: View {
                        onSlashCompletion: receiveSlashCompletion,
                        onTableContext: { editingTable = $0 },
                        onWikiLinkCommand: handleCompletionCommand, onLink: openLink,
-                       reportsScrollFraction: app.presenterOpen,
+                       reportsScrollFraction: ownsEditorCommands && app.presenterOpen,
                        onScrollFraction: { fraction in
                            // Only while a Presenter is open; keyed by note so switches never reuse an old offset.
-                           guard app.presenterOpen else { return }
+                           guard ownsEditorCommands, app.presenterOpen else { return }
                            let next = PresenterNoteViewport(noteId: noteId, fraction: (fraction * 1000).rounded() / 1000)
                            if app.presenterNoteViewport != next { app.presenterNoteViewport = next }
                        },
