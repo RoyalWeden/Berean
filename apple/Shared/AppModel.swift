@@ -479,7 +479,12 @@ final class AppModel {
         preparedStrongsNotes = nil
         NoteTableLayout.releaseCachedImages()
         #if os(iOS)
-        navigationPageImages = Array(navigationPageImages.suffix(2))
+        // Keep at most the active tab's two reachable neighbors. Recency
+        // alone can retain unrelated tabs and discard the next Forward page.
+        let adjacent = activeTab.map { tab in
+            [false, true].compactMap { navigationHistory.peek(in: tab.id, forward: $0) }
+        } ?? []
+        navigationPageImages.removeAll { !adjacent.contains($0.location) || $0.data.count > 1_000_000 }
         #endif
     }
 

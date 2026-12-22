@@ -113,11 +113,31 @@ enum IOSNavigationGestureDiagnostics {
     private(set) var completing = false
     private var visit = UUID()
     private var retracting = false
+    private var load: Task<Void, Never>?
+
+    // After a memory warning the neighbor can be cold even though the
+    // displayed chapter is still mounted. Don't require another finger move.
+    func loadIfEmpty(_ fetch: @escaping @MainActor () async -> Page?) {
+        guard page?.lines.isEmpty == true, load == nil else { return }
+        let token = visit
+        load = Task { [weak self] in
+            guard let result = await fetch(), !Task.isCancelled, let self,
+                  self.visit == token, !self.retracting else { return }
+            self.page = result
+        }
+    }
+
+    private func invalidate() {
+        visit = UUID()
+        load?.cancel()
+        load = nil
+    }
 
     func update(_ next: NavigationSwipeProgress, capture: () -> UIImage?, page makePage: () -> Page) {
+        guard !completing else { return }
         if cue == nil { outgoing = capture() }
-        if cue?.direction != next.direction || completing || retracting || page?.lines.isEmpty == true {
-            visit = UUID()
+        if cue?.direction != next.direction || retracting {
+            invalidate()
             retracting = false
             completing = false
             page = makePage()
@@ -126,7 +146,7 @@ enum IOSNavigationGestureDiagnostics {
     }
 
     func reset() {
-        visit = UUID()
+        invalidate()
         retracting = false
         page = nil
         outgoing = nil
@@ -143,7 +163,8 @@ enum IOSNavigationGestureDiagnostics {
         }
         let token = visit
         retracting = !commit
-        withAnimation(.smooth(duration: 0.2), completionCriteria: .logicallyComplete) {
+        let duration = HorizontalNavigationIntent.settleDuration(reveal: cue.reveal, commit: commit)
+        withAnimation(.smooth(duration: duration), completionCriteria: .logicallyComplete) {
             self.completing = commit
             self.cue = NavigationSwipeProgress(direction: cue.direction, progress: commit ? 1 : 0)
         } completion: {
@@ -260,7 +281,8 @@ final class IOSHistorySnapshotController {
               let root = window.rootViewController?.view,
               root.bounds.width > 0, root.bounds.height > 0 else { return nil }
         let format = UIGraphicsImageRendererFormat()
-        format.scale = min(1.5, window.screen.scale)
+        format.preferredRange = .standard
+        format.scale = HorizontalNavigationIntent.snapshotScale(size: root.bounds.size, screenScale: window.screen.scale)
         format.opaque = true
         return UIGraphicsImageRenderer(bounds: root.bounds, format: format).image { context in
             UIColor.systemBackground.resolvedColor(with: root.traitCollection).setFill()

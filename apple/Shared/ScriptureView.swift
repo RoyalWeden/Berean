@@ -1047,6 +1047,13 @@ struct ScriptureView: View {
             #endif
         }
         .onChange(of: scenePhase) { _, phase in
+            #if os(iOS)
+            if phase != .active {
+                chapterStepTask?.cancel()
+                chapterSwipe.reset()
+                chapterPull = nil
+            }
+            #endif
             guard phase != .active, !st.compareMode, app.activeTab?.id == tabId,
                   !state.compareMode, ChapterEdition(state) == edition,
                   positionEpoch == app.scripturePositionEpoch(for: tabId, edition: edition),
@@ -1060,8 +1067,8 @@ struct ScriptureView: View {
                 _ = await app.readerChapter(edition)
             }
         }
-        .task(id: st.compareMode ? nil : ChapterEdition(st)) {
-            guard !st.compareMode else { return }
+        .task(id: st.compareMode || scenePhase == .background ? nil : ChapterEdition(st)) {
+            guard !st.compareMode, scenePhase != .background else { return }
             let source = ChapterEdition(st)
             let neighbors = await app.adjacentChapters(to: source)
             guard !Task.isCancelled, !state.compareMode, ChapterEdition(state) == source else { return }
@@ -1158,6 +1165,13 @@ struct ScriptureView: View {
             Group {
                 if loadedChapter != chapter {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // A→B→A can coalesce into the same task identity while
+                        // A's prepared rows have been evicted. The missing-content
+                        // branch owns a load even when the parent task did not restart.
+                        .task(id: ChapterEdition(st)) {
+                            guard !Task.isCancelled, ChapterEdition(state) == ChapterEdition(st) else { return }
+                            _ = await app.readerChapter(ChapterEdition(st))
+                        }
                 } else if verses.isEmpty {
                     unavailablePassage(st)
                         .onChange(of: historyRestore(for: st)?.revision, initial: true) { _, revision in
@@ -2085,10 +2099,16 @@ struct ScriptureView: View {
                 chapterSwipe.update(cue, capture: { app.navigationPageCapture?.capture() }) {
                     chapterPreview(target, style: style)
                 }
+                chapterSwipe.loadIfEmpty {
+                    _ = await app.readerChapter(target)
+                    guard !Task.isCancelled, ownsSwipe() else { return nil }
+                    return chapterPreview(target, style: style)
+                }
                 app.chapterSwipePreview = chapterSwipe
                 app.exerciseNavigationGestureRaceIfRequested("chapter")
             },
             onChapterSwipeCommit: { direction in
+                guard !chapterSwipe.completing else { return }
                 guard ownsSwipe(), chapterSwipe.cue?.direction == direction else { chapterSwipe.reset(); return }
                 chapterSwipe.finish(commit: true, reduceMotion: reduceMotion) { [selection] in
                     guard ownsSwipe(), selection == self.selection else { return }

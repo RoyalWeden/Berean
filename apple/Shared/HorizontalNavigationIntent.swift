@@ -57,6 +57,19 @@ enum HorizontalNavigationIntent {
                      reveal: preview(inward: inward, width: width))
     }
 
+    // Short reversals and almost-finished drags need less settling time.
+    static func settleDuration(reveal: CGFloat, commit: Bool) -> Double {
+        let remaining = commit ? 1 - reveal : reveal
+        return 0.075 + 0.115 * Double(min(1, max(0, remaining)))
+    }
+
+    // Limit transient decoded preview memory on big windows and landscape screens.
+    static func snapshotScale(size: CGSize, screenScale: CGFloat) -> CGFloat {
+        let area = size.width * size.height
+        guard area.isFinite, area > 0 else { return 1 }
+        return min(1.5, screenScale, (1_200_000 / area).squareRoot())
+    }
+
     static func shouldCommit(inward: CGFloat, vertical: CGFloat, width: CGFloat) -> Bool {
         progress(distance: inward, width: width) >= 1 && inward >= 1.5 * abs(vertical)
     }

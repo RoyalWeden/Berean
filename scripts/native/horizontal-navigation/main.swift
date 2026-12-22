@@ -97,3 +97,16 @@ for width: CGFloat in [320, 390, 430, 768, 1024] {
     }
 }
 print("Chapter and history previews track finger travel across orientation and release thresholds")
+
+for n in 0...100 {
+    let fraction = CGFloat(n) / 100
+    let settle = HorizontalNavigationIntent.settleDuration(reveal: fraction, commit: true)
+    let cancel = HorizontalNavigationIntent.settleDuration(reveal: 1 - fraction, commit: false)
+    precondition(abs(settle - cancel) < 0.0001 && (0.074...0.191).contains(settle))
+}
+for size in [CGSize(width:402,height:874), CGSize(width:1366,height:1024), CGSize(width:3840,height:2160)] {
+    let scale = HorizontalNavigationIntent.snapshotScale(size: size, screenScale: 3)
+    precondition(scale <= 1.5 && scale * scale * size.width * size.height <= 1_200_001)
+    if size.width == 402 { precondition(scale == 1.5) }
+}
+print("Gesture settling symmetry and decoded image budgets passed")
