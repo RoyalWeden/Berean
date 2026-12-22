@@ -11,7 +11,9 @@ struct BereanSidebar: View {
     @AppStorage("sidebarArchiveExpanded") private var archiveExpanded = false
     let browseArchive: () -> Void
     @State private var undoArchiveID: String?
-    @State private var dragging: String?
+    @State private var dragWindowID = UUID().uuidString
+    @State private var dragging: SidebarTabDrag?
+    @State private var dragSessionID: DragSession.ID?
     @State private var tabRowsHeight: CGFloat = 0
     @State private var renaming: WorkspaceItem?
     @State private var deleting: WorkspaceItem?
@@ -114,7 +116,19 @@ struct BereanSidebar: View {
             Rectangle().fill(.regularMaterial)
                 .ignoresSafeArea(.container, edges: .top)
         }
+        .onDragSessionUpdated { session in
+            switch session.phase {
+            case .initial, .active:
+                if dragging != nil { dragSessionID = session.id }
+            case .ended, .dataTransferCompleted:
+                if dragSessionID == session.id { dragging = nil; dragSessionID = nil }
+            @unknown default: break
+            }
+        }
+        .onChange(of: groupBySpace) { dragging = nil }
+        .onChange(of: isFilteringTabs) { dragging = nil }
         .onChange(of: app.currentSessionId) { previous, destination in
+            dragging = nil
             workspaceTabFilters[previous] = isFilteringTabs
                 ? TabFilterState(query: tabQuery, type: tabTypeFilter, repeatedTitlesOnly: repeatedTitlesOnly) : nil
             let saved = workspaceTabFilters[destination]
@@ -583,6 +597,16 @@ struct BereanSidebar: View {
     }
 
     private var matchingTabs: [BereanWorkspace.Tab] {
+        if !isFilteringTabs {
+            let tabs = app.orderedTabs
+            guard let order = dragging?.order, order.original == tabs.sidebarRows(grouped: groupBySpace) else { return tabs }
+            let byID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+            return order.rows.compactMap { row in
+                guard var tab = byID[row.id] else { return nil }
+                tab.isPinned = row.pinned
+                return tab
+            }
+        }
         let query = tabQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let repeated = repeatedTitlesOnly ? AppModel.sameTitleTabIndices(app.orderedTabs) : [:]
         return app.matchingOpenTabs(query).filter {
@@ -619,7 +643,7 @@ struct BereanSidebar: View {
     }
 
     @ViewBuilder func row(_ tab: BereanWorkspace.Tab, sameTitleIndex: Int?) -> some View {
-        let row = SidebarTabRow(tab: tab, isActive: app.activeTab?.id == tab.id, isDragging: dragging == tab.id,
+        let row = SidebarTabRow(tab: tab, isActive: app.activeTab?.id == tab.id, isDragging: dragging?.payload.tabID == tab.id,
                                onSelect: { app.select(tab.id, in: tab.spaceId) }, onClose: { app.close(tab.id) },
                                onUnpin: { app.togglePin(tab.id) },
                                sameTitleIndex: sameTitleIndex)
@@ -628,12 +652,16 @@ struct BereanSidebar: View {
             row
         } else {
             row.onDrag {
-                dragging = tab.id
-                return NSItemProvider(object: tab.id as NSString)
+                let drag = SidebarTabDrag(payload: .init(windowID: dragWindowID, workspaceID: app.currentSessionId, tabID: tab.id),
+                                          order: .init(rows: app.orderedTabs.sidebarRows(grouped: groupBySpace), source: tab.id))
+                dragging = drag
+                return drag.provider {
+                    if dragging?.marker == drag.marker { dragging = nil }
+                }
             } preview: {
                 SidebarTabRow(tab: tab, isActive: true, isDragging: false, onSelect: {}, onClose: {}).frame(width: 220)
             }
-            .onDrop(of: [.text], delegate: TabDropDelegate(target: tab, app: app, dragging: $dragging))
+            .onDrop(of: [SidebarTabDrag.type], delegate: TabDropDelegate(target: tab, app: app, windowID: dragWindowID, grouped: groupBySpace, dragging: $dragging))
         }
     }
 
@@ -739,25 +767,53 @@ struct BereanSidebar: View {
     }
 }
 
-/// Live reordering: entering a row moves the dragged tab to that row's place (animated); dropping onto the
-/// pinned group pins it, onto the other group unpins it. The order is persisted through `moveTabs`.
-struct TabDropDelegate: DropDelegate {
+private extension Array where Element == BereanWorkspace.Tab {
+    func sidebarRows(grouped: Bool) -> [SidebarReorder.Row] {
+        map { .init(id: $0.id, pinned: $0.isPinned, group: grouped ? $0.spaceId.rawValue : "") }
+    }
+}
+
+private struct TabDropDelegate: DropDelegate {
     let target: BereanWorkspace.Tab
     let app: AppModel
-    @Binding var dragging: String?
+    let windowID: String
+    let grouped: Bool
+    @Binding var dragging: SidebarTabDrag?
+
+    func validateDrop(info: DropInfo) -> Bool {
+        guard let dragging, info.hasItemsConforming(to: [dragging.marker]),
+              dragging.payload.windowID == windowID, dragging.payload.workspaceID == app.currentSessionId,
+              !grouped || app.findTab(dragging.payload.tabID)?.spaceId == target.spaceId else { return false }
+        return true
+    }
 
     func dropEntered(info: DropInfo) {
-        guard let id = dragging, id != target.id, let dragged = app.findTab(id) else { return }
-        if dragged.isPinned != target.isPinned { app.update(id, recordHistory: false) { $0.isPinned = target.isPinned } }
-        let group = app.orderedTabs.filter { $0.isPinned == target.isPinned }.map(\.id)
-        guard let from = group.firstIndex(of: id), let to = group.firstIndex(of: target.id) else { return }
-        withAnimation(.snappy(duration: 0.18)) {
-            app.moveTabs(group, from: IndexSet(integer: from), to: to > from ? to + 1 : to)
-        }
+        guard validateDrop(info: info) else { return }
+        withAnimation(.snappy(duration: 0.18)) { dragging?.order.enter(target.id) }
     }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-    func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }
-    func dropExited(info: DropInfo) {}
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: validateDrop(info: info) ? .move : .forbidden)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard validateDrop(info: info) else { return false }
+        return commitPreview()
+    }
+
+    func commitPreview() -> Bool {
+        guard let drag = dragging else { return false }
+        defer { dragging = nil }
+        let live = app.orderedTabs.sidebarRows(grouped: grouped)
+        guard drag.payload.isValid(windowID: windowID, workspaceID: app.currentSessionId, liveTabIDs: Set(live.map(\.id))),
+              let move = drag.order.move(ifCurrent: live, displayOrder: app.displayOrder(for: app.currentSessionId)),
+              let tab = app.findTab(drag.payload.tabID) else { return false }
+        if tab.isPinned != move.pinned {
+            app.update(tab.id, recordHistory: false) { $0.isPinned = move.pinned }
+        }
+        app.moveTabs(move.siblings, from: IndexSet(integer: move.from), to: move.destination)
+        return true
+    }
 }
 
 /// Arc/Yab-style tab row: a raised rounded card for the active tab, a soft fill on hover, close button on hover.
