@@ -223,7 +223,6 @@ struct IOSChapterTextView: UIViewRepresentable {
         coordinator.parent = self
         let key = Key(header: header, tags: chapterTags.map { TagKey(name: $0.name, color: $0.color, slot: $0.slot) }, chapterStudy: chapterStudy,
                       verses: verses, style: style, dark: colorScheme == .dark)
-        view.updateOutlineMotion()
         let rerender = key != coordinator.key || !samePassage
         let previousSelection = coordinator.renderedSelection
         let clearanceChanged = view.contentInset.bottom != actionClearance
@@ -246,6 +245,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             }
             coordinator.findHighlight.removeAll()
             (view.layoutManager as? ReaderTextLayoutManager)?.setFindMatches([], current: nil)
+            coordinator.outlineRanges = []
             view.attributedText = coordinator.render(key.dark)
             view.setNeedsLayout()
 
@@ -279,12 +279,17 @@ struct IOSChapterTextView: UIViewRepresentable {
             coordinator.key = key
             coordinator.passageId = passageId
         }
+        if rerender || previousSelection != selectedVerses {
+            coordinator.outlineRanges = selectedVerses.isEmpty ? [] :
+                selectedVerseRanges(selectedVerses, in: coordinator.verseRanges, orderedVerses: verses.map(\.verse))
+        }
+        view.updateOutlineMotion()
         if previousSelection != selectedVerses {
             coordinator.updateMarkerColors(in: view.textStorage, changed: previousSelection.symmetricDifference(selectedVerses))
             coordinator.renderedSelection = selectedVerses
             view.rememberViewportPosition()
         }
-        if previousSelection != selectedVerses || !samePassage {
+        if previousSelection != selectedVerses || rerender {
             view.layoutManager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: view.textStorage.length))
         }
         if let preserveOffset {
@@ -530,8 +535,14 @@ struct IOSChapterTextView: UIViewRepresentable {
             let parent = reader?.parent
             outlineMotion.update(active: window != nil && parent?.animateOutline == true && parent?.selectedVerses.isEmpty == false) { [weak self] in
                 guard let self, let reader else { return }
-                for range in selectedVerseRanges(reader.parent.selectedVerses, in: reader.verseRanges, orderedVerses: reader.parent.verses.map(\.verse)) {
-                    layoutManager.invalidateDisplay(forCharacterRange: range)
+                guard !reader.outlineRanges.isEmpty, !bounds.isEmpty else { return }
+                let viewport = bounds.offsetBy(dx: -textContainerInset.left, dy: -textContainerInset.top)
+                    .insetBy(dx: 0, dy: -ReaderFloatingControls.outlinePadding)
+                let glyphs = layoutManager.glyphRange(forBoundingRect: viewport, in: textContainer)
+                let visible = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+                for range in reader.outlineRanges {
+                    let damage = NSIntersectionRange(range, visible)
+                    if damage.length > 0 { layoutManager.invalidateDisplay(forCharacterRange: damage) }
                 }
             }
         }
@@ -565,7 +576,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             UIColor.tintColor.withAlphaComponent(ReaderFloatingControls.fillOpacity).setFill()
             let textView = view
             let phase = MainActor.assumeIsolated { textView?.outlineMotion.phase ?? 0 }
-            for range in selectedVerseRanges(reader.parent.selectedVerses, in: reader.verseRanges, orderedVerses: reader.parent.verses.map(\.verse)) {
+            for range in reader.outlineRanges {
                 let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
                 guard glyphs.length > 0, NSIntersectionRange(glyphs, glyphsToShow).length > 0 else { continue }
                 let first = lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
@@ -755,10 +766,9 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
 
         func selectedGroupLines(in view: UITextView) -> ClosedRange<CGFloat>? {
-            let selection = parent.selectedVerses
-            guard let first = selection.min(), let last = selection.max(), selection.count == last - first + 1,
-                  let head = verseRanges[first], let tail = verseRanges[last] else { return nil }
-            return renderedLineBounds(of: NSUnionRange(head, tail), in: view)
+            guard outlineRanges.count == 1, var run = outlineRanges.first else { return nil }
+            run.length += 1 // renderedLineBounds removes the paragraph terminator.
+            return renderedLineBounds(of: run, in: view)
         }
 
         func restoreReadingPosition(_ position: ScriptureReadingPosition, in view: UITextView, revealSelection: Bool = false) {
@@ -994,6 +1004,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         var editionArrival: ScriptureEditionArrival?
         var verseRanges: [Int: NSRange] = [:]
         var renderedSelection: Set<Int> = []
+        var outlineRanges: [NSRange] = []
         private var markerRanges: [Int: NSRange] = [:]
 
         private func markerColor(_ verse: Int) -> UIColor {

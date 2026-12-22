@@ -1655,8 +1655,7 @@ final class ReaderTextView: NSTextView {
         return nil
     }
 
-    private func updateReaderCursor(at event: NSEvent, glyphIndex: Int?) {
-        let index = glyphIndex ?? charIndex(at: event, includeVerseGutter: true)
+    private func updateReaderCursor(at index: Int?) {
         let linked = index.flatMap { index in
             guard let storage = textStorage, index < storage.length else { return nil as Any? }
             return storage.attribute(.link, at: index, effectiveRange: nil)
@@ -1694,12 +1693,12 @@ final class ReaderTextView: NSTextView {
 
     override func cursorUpdate(with event: NSEvent) {
         guard ownsPointer(at: event) else { return }
-        updateReaderCursor(at: event, glyphIndex: nil)
+        updateReaderCursor(at: charIndex(at: event, includeVerseGutter: true))
     }
 
     override func mouseEntered(with event: NSEvent) {
         guard ownsPointer(at: event) else { return }
-        updateReaderCursor(at: event, glyphIndex: nil)
+        updateReaderCursor(at: charIndex(at: event, includeVerseGutter: true))
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -1707,14 +1706,18 @@ final class ReaderTextView: NSTextView {
             clearLinkHover()
             return
         }
-        let index = charIndex(at: event)
-        updateReaderCursor(at: event, glyphIndex: index)
+        let index = charIndex(at: event, includeVerseGutter: true)
+        updateReaderCursor(at: index)
         guard let lm = layoutManager, let ts = textStorage else { return }
         var newRange: NSRange?
         if let index, index < ts.length {
             let string = ts.string as NSString
             var link = NSRange()
-            if string.character(at: index) != 9, ts.attribute(.link, at: index, effectiveRange: &link) != nil {
+            if ts.attribute(.link, at: index, effectiveRange: &link) != nil {
+                // The tabs and the digits share a URL but use different fonts.
+                if string.character(at: index) == 9 {
+                    _ = ts.attribute(.link, at: index, longestEffectiveRange: &link, in: NSRange(location: 0, length: ts.length))
+                }
                 // The tabs on either side of a verse number enlarge the click target only.
                 while link.length > 0 && string.character(at: link.location) == 9 {
                     link.location += 1
@@ -1723,7 +1726,7 @@ final class ReaderTextView: NSTextView {
                 while link.length > 0 && string.character(at: NSMaxRange(link) - 1) == 9 {
                     link.length -= 1
                 }
-                newRange = link
+                if link.length > 0 { newRange = link }
             }
         }
         if newRange != hovered {
@@ -1743,6 +1746,7 @@ final class ReaderTextView: NSTextView {
 
     private func clearLinkHover() {
         dismissStudyPreview()
+        guard hovered != nil else { return }
         if let h = hovered, let ts = textStorage, NSMaxRange(h) <= ts.length { layoutManager?.removeTemporaryAttribute(.backgroundColor, forCharacterRange: h) }
         hovered = nil
         needsDisplay = true

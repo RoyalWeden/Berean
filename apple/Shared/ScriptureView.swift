@@ -3671,12 +3671,12 @@ func selectionRevealRanges(_ selection: Set<Int>, previous: Set<Int>, focus: Int
     let endpoint = focus.flatMap { additions.contains($0) ? $0 : nil }
         ?? (first < (previous.min() ?? first) ? first : last)
     guard let focused = ranges[endpoint] else { return [] }
-    let runs = orderedVerses.map { readerSelectionRuns(visible, in: $0, available: Set(ranges.keys)) }
-        ?? consecutiveVerseRuns(visible).map { Array($0) }
-    guard let run = runs.first(where: { $0.contains(endpoint) }),
-          let firstVerse = run.first, let lastVerse = run.last, firstVerse != lastVerse,
-          let head = ranges[firstVerse], let tail = ranges[lastVerse] else { return [focused] }
-    return [NSUnionRange(head, tail), focused]
+    // Reveal exactly the run we paint, including selected blank rows in its middle.
+    // The native line measurement helpers consume paragraph ranges and remove one newline.
+    let runs = selectedVerseRanges(selection, in: ranges, orderedVerses: orderedVerses)
+    guard var run = runs.first(where: { NSLocationInRange(focused.location, $0) }) else { return [focused] }
+    run.length += 1
+    return run == focused ? [focused] : [run, focused]
 }
 
 func selectionRevealOffset(lines: ClosedRange<CGFloat>, visible: ClosedRange<CGFloat>, gap: CGFloat) -> CGFloat? {
