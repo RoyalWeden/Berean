@@ -174,7 +174,8 @@ public struct PaneLayout: Equatable, Sendable {
             case let .leaf(id, tabID):
                 guard let minimum = minimums[tabID] else { throw Failure.missingMinimum }
                 guard minimum.valid else { throw Failure.invalidSize }
-                guard size.width >= minimum.width, size.height >= minimum.height else { throw Failure.insufficientSpace }
+                // A clamped fraction can lose a few ulps when converted back to points.
+                guard size.width + 1e-8 >= minimum.width, size.height + 1e-8 >= minimum.height else { throw Failure.insufficientSpace }
                 result.append(Frame(paneID: id, tabID: tabID, x: x, y: y, size: size))
             case let .split(_, axis, fraction, first, second):
                 if axis == .horizontal {
@@ -197,17 +198,17 @@ public struct PaneLayout: Equatable, Sendable {
     }
 }
 
-private extension PaneLayout.Node {
+extension PaneLayout.Node {
     var id: String {
         switch self { case let .leaf(id, _), let .split(id, _, _, _, _): return id }
     }
-    var leaves: [(id: String, tabID: String)] {
+    fileprivate var leaves: [(id: String, tabID: String)] {
         switch self {
         case let .leaf(id, tabID): return [(id, tabID)]
         case let .split(_, _, _, first, second): return first.leaves + second.leaves
         }
     }
-    func inserting(_ leaf: Self, splitID: String, beside target: String, edge: PaneLayout.Edge, fraction: Double) throws -> Self {
+    fileprivate func inserting(_ leaf: Self, splitID: String, beside target: String, edge: PaneLayout.Edge, fraction: Double) throws -> Self {
         if case .leaf = self, id == target {
             let leading = edge == .left || edge == .top
             return .split(id: splitID, axis: edge == .left || edge == .right ? .horizontal : .vertical,
@@ -219,7 +220,7 @@ private extension PaneLayout.Node {
         }
         return .split(id: id, axis: axis, fraction: value, first: first, second: try second.inserting(leaf, splitID: splitID, beside: target, edge: edge, fraction: fraction))
     }
-    func removing(_ target: String) -> Self? {
+    fileprivate func removing(_ target: String) -> Self? {
         switch self {
         case .leaf: return id == target ? nil : self
         case let .split(id, axis, fraction, first, second):
@@ -228,12 +229,12 @@ private extension PaneLayout.Node {
             return a ?? b
         }
     }
-    func resizing(_ target: String, fraction: Double, found: inout Bool) -> Self {
+    fileprivate func resizing(_ target: String, fraction: Double, found: inout Bool) -> Self {
         guard case let .split(id, axis, old, first, second) = self else { return self }
         if id == target { found = true; return .split(id: id, axis: axis, fraction: fraction, first: first, second: second) }
         return .split(id: id, axis: axis, fraction: old, first: first.resizing(target, fraction: fraction, found: &found), second: second.resizing(target, fraction: fraction, found: &found))
     }
-    func replacing(_ target: String, tabID: String) -> Self {
+    fileprivate func replacing(_ target: String, tabID: String) -> Self {
         switch self {
         case let .leaf(id, old): return .leaf(id: id, tabID: id == target ? tabID : old)
         case let .split(id, axis, fraction, first, second):

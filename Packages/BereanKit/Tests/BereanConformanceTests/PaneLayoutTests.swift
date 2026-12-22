@@ -203,3 +203,49 @@ struct PaneLayoutTests {
         #expect(try history.current.frames(in: viewport, minimums: minimums).count == 2)
     }
 }
+
+extension PaneLayoutTests {
+    @Test func fittingNestedSplitsPreservesFocusAndMinimums() throws {
+        let tree = try pair().applying(.insert(tabID: "three", paneID: "c", splitID: "bc", beside: "b", edge: .right),
+                                       liveTabIDs: live, in: viewport, minimums: minimums)
+        let full = try tree.fitted(in: viewport, minimums: minimums)
+        #expect(full.layout == tree)
+        #expect(full.handles.map(\.id) == ["ab", "bc"])
+        #expect(full.handles.map(\.x) == [796, 1198])
+        let far = try tree.fitted(in: viewport, minimums: minimums, moving: ("ab", 4))
+        let leaves = try far.layout.frames(in: viewport, minimums: minimums)
+        #expect(leaves.map { $0.size.width } == [1184, 200, 200])
+        #expect(far.layout.focusedPaneID == "c")
+        let small = PaneLayout.Size(width: 616, height: 160)
+        let fitted = try tree.fitted(in: small, minimums: minimums)
+        #expect(try fitted.layout.frames(in: small, minimums: minimums).count == 3)
+        #expect(throws: PaneLayout.Failure.insufficientSpace) {
+            try tree.fitted(in: .init(width: 615, height: 160), minimums: minimums)
+        }
+        #expect(tree == full.layout)
+    }
+
+    @Test func nestedRowAdjustmentUsesLocalLengthAndRejectsStaleHandles() throws {
+        let tree = try pair().applying(.insert(tabID: "three", paneID: "c", splitID: "bc", beside: "b", edge: .bottom),
+                                       liveTabIDs: live, in: viewport, minimums: minimums)
+        let row = try #require(try tree.fitted(in: viewport, minimums: minimums).handles.last)
+        #expect(row.x == 804 && row.y == 496 && row.size.width == 796 && row.size.height == 8)
+        let moved = try tree.fitted(in: viewport, minimums: minimums, moving: (row.id, row.moved(by: 24)))
+        #expect(moved.handles.last?.y == 520)
+        #expect(throws: PaneLayout.Failure.missingSplit) {
+            try pair().fitted(in: viewport, minimums: minimums, moving: (row.id, 0.5))
+        }
+        #expect(throws: PaneLayout.Failure.invalidFraction) {
+            try tree.fitted(in: viewport, minimums: minimums, moving: ("ab", .nan))
+        }
+        for height in stride(from: 328.0, through: 1500, by: 1.5) {
+            let size = PaneLayout.Size(width: 991, height: height)
+            for fraction in [-1.0, 0.1, 0.615, 1.2] {
+                let fit = try tree.fitted(in: size, minimums: minimums, moving: (row.id, fraction))
+                let frames = try fit.layout.frames(in: size, minimums: minimums)
+                #expect(frames[1].size.height >= 159.999999 && frames[2].size.height >= 159.999999)
+                #expect(abs(frames[2].y - frames[1].size.height - 8) < 1e-8)
+            }
+        }
+    }
+}

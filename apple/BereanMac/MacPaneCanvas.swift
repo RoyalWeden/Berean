@@ -10,9 +10,26 @@ import UniformTypeIdentifiers
     @ObservationIgnored var session: PaneDropSession?
     @ObservationIgnored var marker: UTType?
 
-    func current(_ app: AppModel) -> WindowPanes? {
+    func preferred(_ app: AppModel) -> WindowPanes? {
         guard let active = app.activeTab?.id else { return nil }
         return try? WindowPanes(workspace: app.currentSessionId, tabs: app.session.allTabs, active: active, previous: saved)
+    }
+
+    func current(_ app: AppModel) -> WindowPanes? {
+        guard var state = preferred(app) else { return nil }
+        if let fit = try? state.layout.fitted(in: viewport, minimums: state.minimums), fit.layout != state.layout {
+            state.history = PaneLayoutHistory(fit.layout, capacity: 1)
+        }
+        return state
+    }
+
+    func resize(_ handle: PaneLayout.Handle, to fraction: Double, app: AppModel) {
+        guard session == nil, var state = preferred(app),
+              let result = try? state.layout.fitted(in: viewport, minimums: state.minimums,
+                                                    moving: (handle.id, fraction)),
+              result.layout != state.layout else { return }
+        state.history = PaneLayoutHistory(result.layout, capacity: 1)
+        saved = state
     }
 
     func cancel() {
@@ -68,11 +85,12 @@ struct MacPaneCanvas: View {
     @Environment(\.controlActiveState) private var activity
 
     var body: some View {
-        let state = panes.saved == nil ? nil : panes.current(app)
+        let state = panes.saved == nil ? nil : panes.preferred(app)
         let layout = state?.layout
         Group {
             if let state, state.layout.panes.count > 1 {
-                if let frames = try? state.layout.frames(in: panes.viewport, minimums: state.minimums) {
+                if let fit = try? state.layout.fitted(in: panes.viewport, minimums: state.minimums),
+                   let frames = try? fit.layout.frames(in: panes.viewport, minimums: state.minimums) {
                     GeometryReader { _ in
                         ForEach(frames, id: \.paneID) { frame in
                             pane(frame).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -84,6 +102,11 @@ struct MacPaneCanvas: View {
                                         .allowsHitTesting(false)
                                 }
                                 .offset(x: frame.x, y: frame.y)
+                        }
+                        ForEach(fit.handles) { handle in
+                            PaneResizeHandle(handle: handle) { fraction in
+                                panes.resize(handle, to: fraction, app: app)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -174,6 +197,46 @@ struct MacPaneCanvas: View {
                     .overlay { Color.clear.contentShape(.rect).onTapGesture { focus(frame.tabID) } }
             }
         }
+    }
+}
+
+private struct PaneResizeHandle: View {
+    let handle: PaneLayout.Handle
+    let apply: (Double) -> Void
+    @State private var hovered = false
+    @GestureState private var start: PaneLayout.Handle?
+    private var across: Bool { handle.axis == .horizontal }
+
+    var body: some View {
+        let active = hovered || start != nil
+        Capsule()
+            .fill(active ? Color.accentColor : Color.secondary.opacity(0.4))
+            .frame(width: across ? 3 : 38, height: across ? 38 : 3)
+            .frame(width: handle.size.width, height: handle.size.height)
+            .contentShape(.rect)
+            .pointerStyle(across ? .columnResize : .rowResize)
+            .onHover { hovered = $0 }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .updating($start) { _, origin, _ in if origin == nil { origin = handle } }
+                .onChanged { drag in
+                    let origin = start ?? handle
+                    let distance = across ? drag.translation.width : drag.translation.height
+                    apply(origin.moved(by: distance))
+                })
+            .onTapGesture(count: 2) { apply(0.5) }
+            .accessibilityElement()
+            .accessibilityLabel(across ? "Resize columns" : "Resize rows")
+            .accessibilityValue("\(Int((handle.fraction * 100).rounded())) percent")
+            .accessibilityAdjustableAction { adjustment in
+                switch adjustment {
+                case .increment: apply(handle.moved(by: 24))
+                case .decrement: apply(handle.moved(by: -24))
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: "Equal sizes") { apply(0.5) }
+            .help("Drag to resize. Double-click for equal sizes.")
+            .offset(x: handle.x, y: handle.y)
     }
 }
 

@@ -1458,9 +1458,19 @@ final class ReaderTextView: NSTextView {
         updateReadingInset()
     }
 
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateReadingInset()
+        needsDisplay = true
+    }
+
     fileprivate func updateReadingInset() {
+        // The first layout can run before the window has a screen. Center
+        // on backing pixels again when attached or moved between displays.
+        let scale = window?.backingScaleFactor ?? 1
+        func aligned(_ points: CGFloat) -> CGFloat { (points * scale).rounded() / scale }
         let inset = max(20, (frame.width - readerWidth.macMaximum) / 2)
-        let next = NSSize(width: inset, height: 18 + visibleTitleBarClearance)
+        let next = NSSize(width: aligned(inset), height: aligned(18 + visibleTitleBarClearance))
         if textContainerInset != next { textContainerInset = next }
     }
 
