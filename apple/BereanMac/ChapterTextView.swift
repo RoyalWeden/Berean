@@ -542,16 +542,20 @@ struct ChapterTextView: NSViewRepresentable {
         }
         let key = Key(header: header, chapterTags: chapterTags.map(\.name), chapterStudy: chapterStudy, verses: verses, style: style)
         let wasAtEnd = !passageChanged && key != c.lastKey && Self.isAtChapterEnd(clip)
-        if scroll.contentInsets.bottom != actionClearance {
+        // Keep scroll travel independent of selection. Only actual visibility
+        // calculations use the live actionClearance when the capsule appears.
+        let endSpace = ReaderFloatingControls.selectionHeight
+        if scroll.contentInsets.bottom != endSpace {
             let bounds = clip.bounds
             // Add room to scroll past the capsule while keeping the visible lines in place.
-            scroll.contentInsets.bottom = actionClearance
-            scroll.scrollerInsets.bottom = actionClearance
+            scroll.contentInsets.bottom = endSpace
+            scroll.scrollerInsets.bottom = endSpace
             clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
             scroll.reflectScrolledClipView(clip)
         }
         let previousBounds = clip.bounds
-        if key != c.lastKey || passageChanged {
+        let rebuilt = key != c.lastKey || passageChanged
+        if rebuilt {
             tv.dismissStudyPreview()
             let keepScroll = c.lastPassage == passageId
             let origin = previousBounds.origin
@@ -603,6 +607,12 @@ struct ChapterTextView: NSViewRepresentable {
         if c.lastTooltips != strongsTooltips, let storage = tv.textStorage {
             updateReaderStrongsTooltips(storage, values: strongsTooltips)
             c.lastTooltips = strongsTooltips
+        }
+        // The dash timer redraws frequently. Cache character runs, never
+        // rectangles, so TextKit still resolves geometry after a resize.
+        if rebuilt || c.renderedSelection != selectedVerses {
+            c.outlineRanges = selectedVerses.isEmpty ? [] : selectedVerseRanges(
+                selectedVerses, in: c.verseRanges, orderedVerses: verses.map(\.verse))
         }
         if c.renderedSelection != selectedVerses {
             if let storage = tv.textStorage {
@@ -729,6 +739,7 @@ struct ChapterTextView: NSViewRepresentable {
         var editionArrival: ScriptureEditionArrival?
         /// verse → range of its paragraph (number + text) in the text storage.
         var renderedSelection: Set<Int> = []
+        var outlineRanges: [NSRange] = []
         private var markerRanges: [Int: NSRange] = [:]
 
         func updateMarkerColors(in storage: NSTextStorage, changed: Set<Int>) {
@@ -1507,7 +1518,7 @@ final class ReaderTextView: NSTextView {
         NSColor.controlAccentColor.withAlphaComponent(ReaderFloatingControls.outlineOpacity).setStroke()
         NSColor.controlAccentColor.withAlphaComponent(ReaderFloatingControls.fillOpacity).setFill()
         let origin = textContainerOrigin
-        for range in selectedVerseRanges(c.parent.selectedVerses, in: c.verseRanges, orderedVerses: c.parent.verses.map(\.verse)) {
+        for range in c.outlineRanges {
             let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
             guard glyphs.length > 0 else { continue }
             let first = layout.lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
