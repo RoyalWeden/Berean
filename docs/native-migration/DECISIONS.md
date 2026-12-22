@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+December 21 · Declare the tab type in the app manifest and advertise only an ephemeral random marker. Keep tab, window and workspace identities inside the active local drag. [CC66](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Use current document identities on both preview and commit. Reject competing editors including hidden leaves, leaving ordinary duplicate tabs intact. [CC65](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Keep editor saves independent of active focus. Bind inspector requests to the host instance and consume each deferred action at most once. [CC64](INTERACTION-AUDIT-2026-12-21.md).

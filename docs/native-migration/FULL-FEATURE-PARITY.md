@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December 21 · Electron TabBar.tsx uses tab ID, type and space to combine tabs in a center zone. Native sidebar carries a random marker. Preserve source tabs in future page splits and keep separate note item routes. [CC66](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · CC57 live document checks and drag session logic now exist in the package. Native drag, pane renderers, focus and first responder tests remain open. [CC65](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Both native hosts now resolve the supplied tab ID. Multi-pane command routing, editor coordination and split drag UI remain open. [CC64](INTERACTION-AUDIT-2026-12-21.md).

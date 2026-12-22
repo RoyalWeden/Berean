@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December 21 · Verified signed apps at `43e54409`. Native fixture preview and cancellation passed, full-app mouse release remains open. [CC66](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Signed source `7a4f3c21` plus test-only fix `d20270e0`. 599 Release tests across 143 suites and 20 iPhone simulator tests passed. [CC65](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Signed source `5486e7f0` verified on all three targets, simulator note launch checked. [CC64](INTERACTION-AUDIT-2026-12-21.md).

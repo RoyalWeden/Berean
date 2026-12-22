@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+December 21 · Claude can verify native Mac release and relaunch on isolated data. Codex owns focused commands and window drag scope. No external dispatch. [CC66](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Codex owns typed tab transport, focus and editor routing. Claude can independently audit the CC61–64 visual checks and native cancellation with isolated data. No external dispatch. [CC65](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Codex owns duplicate editor safeguards and remaining command routing. Claude can run isolated delayed sheet, note toolbar and Presenter tests. No external dispatch. [CC64](INTERACTION-AUDIT-2026-12-21.md).

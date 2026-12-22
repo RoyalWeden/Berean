@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December 21 · Check successful drag release and order after relaunch on isolated Mac fixtures. Cover pin, unpin, grouped rows and fast cancellation. [CC66](INTERACTION-AUDIT-2026-12-21.md).
+
 December 21 · Replace plain-text sidebar drag transport with typed local transport, preserve existing live reorder and pin behavior and revalidate cancellation across windows. [CC65](INTERACTION-AUDIT-2026-12-21.md).
 
 December 21 · Test inspector dismissal and switching workspaces, verse-note Back and editor print and trash commands with isolated fixtures. CC57 duplicate editor gate remains. [CC64](INTERACTION-AUDIT-2026-12-21.md).

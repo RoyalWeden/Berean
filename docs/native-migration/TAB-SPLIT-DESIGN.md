@@ -1,4 +1,9 @@
 # Native tab-to-page split audit
+
+## December 21 · CC66 sidebar transport
+
+Supersedes earlier descriptions of plain-text Mac row reorder. SidebarTabDrag now has a registered workspace-tab data type and per-drag marker. Only the ephemeral marker bytes are advertised. Keep the current live payload in memory. SwiftUI receives the declared type, validates the marker, scopes to its own window and workspace and stages movement until commit. Filtered rows remain excluded. For page integration move this state to a stable window owner, allow filtered drag sources without hidden-row reordering, discard row previews on exit into a document and consume the same session once. Never commit a pending row move on a page drop. Preserve sidebar pin transitions and the native release gate. The page drop target and real split renderer remain unimplemented.
+
 ## December 21 · CC65 live document and drag checks
 
 The iPhone and Mac now each have an explicit tab content host. Both still render one active document. The December 15 notes below describe earlier code.
