@@ -518,3 +518,23 @@ Historical working state; current summaries and focused reports supersede runtim
 **Safe state.** Signed Mac, iPhone and simulator apps verified including the declared tab type, URL scheme, identities, icon variants and unchanged signing settings. CC65 package source unchanged since 599 Release and 20 simulator tests. Original isolated QA rows unchanged, simulator shut down, no input settings changed. No production or sync changes. Receipt in build/apple/qa-evidence/20261212/owner-ready-artifacts.json.
 
 **Next.** Codex owns CC57 first-responder protection, focused commands and window-level drag scope. No page split UI yet. Claude can independently verify real Mac row release and cancellation, grouped and pinned rows and the CC61–64 visual cases. Keep copy/Back crash investigation, gesture checks and neural Read Aloud open. PDF deferred. Check current CI, keep PR24 draft, owner alone merges 22 → 23 after retarget and green → 24. All workers continually refresh HANDOFF and CURRENT-STATE, verify ready builds and restore input before stopping.
+
+## Before CC68 · HANDOFF
+
+**Migration ACTIVE · December 22 · CC67.** Verified signed source `986e798d` in ~/Berean-native for Mac, simulator and device. Quit the previous Dev Mac instance before opening the new app. No physical phone install. No production library, signing, sync or input changes.
+
+**Try it.** On Mac drag a different sidebar tab to an edge of the page, or right-click it and choose Split Right or Split Below. Click an inactive pane to focus. Its × removes the pane and keeps its tab. On iPhone long-press another tab in Tabs and choose Pair with Current Tab. One document mounts at a time, the strip switches sides. Layouts are temporary per window. PDF work stays deferred.
+
+**Evidence.** [CC67 checks](INTERACTION-AUDIT-2026-12-22.md) and [split design](TAB-SPLIT-DESIGN.md). 600 package tests, 21 simulator pane tests, two 121-pair Mac runs and one 121-pair iPhone simulator run. Native mouse automation cancelled before a complete physical drop. Preview and commit were exercised directly. Check real mouse release first. Keep the sizing boundary that fixed the AppKit constraint crash. See build/apple/qa-evidence/20261212/owner-ready-artifacts.json.
+
+**Next owners.** Codex owns active editor handoff, background scroll and playback, adjustable dividers and memory profiling. Claude can independently test physical release, keyboard and inspector focus, nested splits, duplicate notes, iPhone long-press and swipe/Back under pressure on isolated libraries. Keep the phone copy/Back investigation, gesture checks and neural Read Aloud open. Both must continually refresh this entry, CURRENT-STATE, evidence and queue. Verify ready builds and restore any input setting before stopping. Never merge, retarget or mark ready. Check CI for draft PR24. Owner merge order remains 22 → retarget and green 23 → 24.
+
+## Before CC68 · CURRENT-STATE
+
+**Migration ACTIVE · December 22 · CC67.** Verified signed source `986e798d` in ~/Berean-native for Mac, simulator and device. Quit the previous Dev Mac instance before opening the new app. No physical phone install. No production library, signing, sync or input changes.
+
+**Try it.** On Mac drag a different sidebar tab to an edge of the page, or right-click it and choose Split Right or Split Below. Click an inactive pane to focus. Its × removes the pane and keeps its tab. On iPhone long-press another tab in Tabs and choose Pair with Current Tab. One document mounts at a time, the strip switches sides. Layouts are temporary per window. PDF work stays deferred.
+
+**Evidence.** [CC67 checks](INTERACTION-AUDIT-2026-12-22.md) and [split design](TAB-SPLIT-DESIGN.md). 600 package tests, 21 simulator pane tests, two 121-pair Mac runs and one 121-pair iPhone simulator run. Native mouse automation cancelled before a complete physical drop. Preview and commit were exercised directly. Check real mouse release first. Keep the sizing boundary that fixed the AppKit constraint crash. See build/apple/qa-evidence/20261212/owner-ready-artifacts.json.
+
+**Next owners.** Codex owns active editor handoff, background scroll and playback, adjustable dividers and memory profiling. Claude can independently test physical release, keyboard and inspector focus, nested splits, duplicate notes, iPhone long-press and swipe/Back under pressure on isolated libraries. Keep the phone copy/Back investigation, gesture checks and neural Read Aloud open. Both must continually refresh this entry, CURRENT-STATE, evidence and queue. Verify ready builds and restore any input setting before stopping. Never merge, retarget or mark ready. Check CI for draft PR24. Owner merge order remains 22 → retarget and green 23 → 24.

@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 22 · Inactive Notes no longer blank in split check. Startup softness unconfirmed after pixel alignment. Recheck Command-Return in the integrated app. [CC68](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Fixed repeated window constraints during a split. Test real release and compact controls, focus transfer and wide Settings. Avoid equating view mounting with complete interaction parity. [CC67](INTERACTION-AUDIT-2026-12-22.md).
 
 December 21 · The plain-text sidebar target was replaced. Native hover and cancellation verified in a fixture. Confirm actual release, especially near the pinned divider. [CC66](INTERACTION-AUDIT-2026-12-21.md).

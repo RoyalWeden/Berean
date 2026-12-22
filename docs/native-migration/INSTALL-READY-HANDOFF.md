@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+December 22 · Verified 0782f3f8 in ~/Berean-native. Quit Dev then run `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app`. For a connected unlocked phone run `npm run native:ios:device`. [CC68](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · All three signed Dev builds verified at `986e798d`. Quit the prior running Dev Mac before opening the new app. No phone installation. [CC67](INTERACTION-AUDIT-2026-12-22.md).
 
 December 21 · Mac, simulator and iPhone builds at `43e54409`. The Mac Dev instance was left running. Quit it before reopening. [CC66](INTERACTION-AUDIT-2026-12-21.md).

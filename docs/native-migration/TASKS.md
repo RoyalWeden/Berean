@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+December 22 · Test physical pane release, sticky creation and unpin with large text, rotation and offline recovery. Recheck editing a message while a separate draft exists. [CC68](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Check physical edge drops, grouped pins, focus and editor save failures, compact return after resize, link navigation, multiple windows and media continuity. Profile peak and retained memory under repeated use. [CC67](INTERACTION-AUDIT-2026-12-22.md).
 
 December 21 · Check successful drag release and order after relaunch on isolated Mac fixtures. Cover pin, unpin, grouped rows and fast cancellation. [CC66](INTERACTION-AUDIT-2026-12-21.md).

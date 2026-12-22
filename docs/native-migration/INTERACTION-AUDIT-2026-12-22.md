@@ -1,3 +1,11 @@
+# CC68 · Sticky Notes, Messages and split resizing
+
+- Source 0782f3f8. All three Dev builds passed signature, identity, workspace type, URL scheme and light/dark icon checks. Verified unchanged signing configuration and isolated QA rows. Receipt in build/apple/qa-evidence/20261212/owner-ready-artifacts.json. No physical installation.
+- 603 Release tests across 143 suites. 28 simulator tests across note browsing, pane layout and pane documents. The simulator had five sticky cards, then seven notes remaining after all were unpinned. Card height now scales with text size. Recheck large sizes and the new-note sheet on hardware.
+- Mac QA driver performed 51 programmatic divider changes, compact fallback, reopening and equal sizing. The first check revealed blank passive Notes. After the fix a fresh profile showed cards alongside focused Genesis. Temporary drivers removed. A physical edge drop still needs verification.
+- Mac composer fixture demonstrated Shift-Return with and without selected text, followed by single sends with Return and Command-Return. The fixture included a Send shortcut. Final Mac integration routes Command-Return through the focused text input so editing cannot trigger a different draft. The final repeat lost its UI session. Check that combination and input methods in Messages.
+- Search holds up to 96 successful chapter highlight loads per visit. Purge releases both Strong’s note index references while preserving visible Compare chapters. Profile retained memory before claiming a measured gain. Mac Scripture insets now follow backing pixels. Whole-app launch blur remains unconfirmed.
+
 # CC67 · Native pane and memory checks
 
 Signed app source `986e798d`. Model `9800dbcb`, cache and editor work `ad9d705b`, reproducible image check `da3a84a6`. Signed device, simulator and Mac products in ~/Berean-native were verified against their hashes, signatures, Dev identities, icon appearances, workspace type and URL scheme. Unchanged signing configuration and earlier isolated fixture rows verified. No production, sync, physical device or input changes. Prior CI 51002128899 had a passing native job and cancelled general job. Check the new run independently.

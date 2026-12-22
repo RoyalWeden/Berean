@@ -1,5 +1,7 @@
 # Native tab-to-page split audit
 
+December 22 · Recursive sizing preserves preferred ratios through compact fallback. Only the active pane owns editing and navigation. Live Notes lists share a revision snapshot weakly held by AppModel. Verify physical divider and drop interaction separately. [CC68](INTERACTION-AUDIT-2026-12-22.md).
+
 ## December 22 · CC67 live panes
 
 This replaces the earlier single-document status. MacStudyPanes belongs to one MacRootView. WindowPanes rebuilds from the current workspace and reconciles selection and duplicate note IDs before rendering. A filtered source can split without reordering hidden rows. PageDrop accepts only the active drag marker. The destination is calculated in page coordinates. Neutral centers cancel, and commit revalidates. The split uses 320 × 235 point minimum leaves and 8 point gaps. Under minimum size it preserves the tree with a focus switcher. The secondary host deliberately isolates toolbars and uses first click to focus. Do not send editor commands to an inactive pane. Do not turn the pane close button into a tab close.

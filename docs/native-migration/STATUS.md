@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December 22 · Verified three signed Dev apps at 0782f3f8, 603 package tests and 28 simulator tests. [CC68](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Signed apps verified at `986e798d`. Temporary Mac split canvas and compact iPhone pairs implemented. Real mouse release still open. [CC67](INTERACTION-AUDIT-2026-12-22.md).
 
 December 21 · Verified signed apps at `43e54409`. Native fixture preview and cancellation passed, full-app mouse release remains open. [CC66](INTERACTION-AUDIT-2026-12-21.md).

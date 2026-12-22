@@ -1,5 +1,7 @@
 # Berean Native Migration — Persistent Execution Playbook
 
+December 22 · Check passive panes after a cold start and again after a resize. Remove temporary drivers before signed builds. Separate direct model testing from physical pointer verification. [CC68](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Run all four edges with real native views. Package tests missed a window constraint crash. Use scripts/native/note-image-memory/check.py for cache eviction on Mac and --simulator UDID for an isolated booted Apple Silicon simulator. [CC67](INTERACTION-AUDIT-2026-12-22.md).
 
 December 21 · Use the standalone sidebar-drag test and inspect compiled UTExportedTypeDeclarations. A provider-only test passed even when the native delegate never received a hover. [CC66](INTERACTION-AUDIT-2026-12-21.md).

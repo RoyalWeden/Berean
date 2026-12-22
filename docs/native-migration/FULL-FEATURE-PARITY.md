@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+December 22 · Native Sticky Notes reuse pins. Mac draft and edit share a native multiline input. Mac nested dividers resize. Physical cross-window interaction remains open. [CC68](INTERACTION-AUDIT-2026-12-22.md).
+
 December 22 · Generic Mac pane composition and iPhone pair switching shipped to Dev. Layout persistence, divider editing, real drop acceptance and continuous background interaction remain open. [CC67](INTERACTION-AUDIT-2026-12-22.md).
 
 December 21 · Electron TabBar.tsx uses tab ID, type and space to combine tabs in a center zone. Native sidebar carries a random marker. Preserve source tabs in future page splits and keep separate note item routes. [CC66](INTERACTION-AUDIT-2026-12-21.md).
