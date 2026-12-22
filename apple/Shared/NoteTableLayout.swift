@@ -60,7 +60,25 @@ final class NoteTableLayout: NSLayoutManager {
     /// Live width while dragging the resize handle (keyed by the image's Markdown location).
     var dragImageWidth: (location: Int, width: CGFloat)?
     private var imageSlots: [ImageSlot] = []
-    nonisolated(unsafe) private static let imageCache = NSCache<NSString, PlatformImage>()
+    nonisolated(unsafe) private static let imageCache: NSCache<NSString, PlatformImage> = {
+        let cache = NSCache<NSString, PlatformImage>()
+        #if os(iOS)
+        cache.totalCostLimit = 16 * 1024 * 1024
+        #else
+        cache.totalCostLimit = 32 * 1024 * 1024
+        #endif
+        cache.countLimit = 48
+        return cache
+    }()
+
+    static func releaseCachedImages() { imageCache.removeAllObjects() }
+
+    private static func retainImage(_ image: PlatformImage, key: NSString) {
+        let size = pixelSize(image)
+        let bytes = size.width * size.height * 4
+        guard bytes.isFinite, bytes > 0, bytes < CGFloat(Int.max) else { return }
+        imageCache.setObject(image, forKey: key, cost: Int(bytes))
+    }
 
     /// The original shows an image at its CSS pixel width (one pixel per point), regardless of
     /// the file's DPI, so size by pixels on both platforms.
@@ -77,8 +95,12 @@ final class NoteTableLayout: NSLayoutManager {
 
     /// Posted on the main thread when a remote (https) note image finishes downloading.
     static let remoteImageLoaded = Notification.Name("BereanNoteRemoteImageLoaded")
-    /// URLs already requested (touched on the main thread only, from styling).
+    /// Only active downloads belong here. Evicted images must be loadable again.
     nonisolated(unsafe) private static var remoteRequested = Set<String>()
+    // Visible image slots already retain their images. Reuse those even after
+    // eviction to avoid redownloading on every restyle of an image-heavy note.
+    nonisolated(unsafe) private static let visibleRemote = NSMapTable<NSString, PlatformImage>.strongToWeakObjects()
+    nonisolated(unsafe) private static var retryAfter: [String: Date] = [:]
 
     /// Remote images (`![alt](https://…)`, which the original renders as <img>): returned from the
     /// cache, else fetched once in the background; editors restyle on `remoteImageLoaded`.
@@ -86,13 +108,22 @@ final class NoteTableLayout: NSLayoutManager {
         guard let url = URL(string: source), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }
         let key = source as NSString
         if let cached = imageCache.object(forKey: key) { return cached }
+        if let visible = visibleRemote.object(forKey: key) { return visible }
+        if let retry = retryAfter[source], retry > Date() { return nil }
         guard remoteRequested.insert(source).inserted else { return nil }
-        Task.detached(priority: .utility) {
+        Task { @MainActor in
+            defer { remoteRequested.remove(source) }
             guard let (data, response) = try? await URLSession.shared.data(from: url),
                   ((response as? HTTPURLResponse)?.statusCode ?? 200) < 400, data.count < 25_000_000,
-                  let image = PlatformImage(data: data) else { return }
-            imageCache.setObject(image, forKey: key)
-            await MainActor.run { NotificationCenter.default.post(name: remoteImageLoaded, object: nil) }
+                  let image = PlatformImage(data: data) else {
+                if retryAfter.count >= 64 { retryAfter.removeAll() }
+                retryAfter[source] = Date().addingTimeInterval(60)
+                return
+            }
+            retryAfter.removeValue(forKey: source)
+            visibleRemote.setObject(image, forKey: key)
+            retainImage(image, key: key)
+            NotificationCenter.default.post(name: remoteImageLoaded, object: nil)
         }
         return nil
     }
@@ -107,7 +138,7 @@ final class NoteTableLayout: NSLayoutManager {
         let key = "\(n):\(slice(0)):\(slice(n / 2)):\(slice(n - 48))" as NSString
         if let cached = imageCache.object(forKey: key) { return cached }
         guard let data = NoteImages.dataURIBytes(source), let image = PlatformImage(data: data) else { return nil }
-        imageCache.setObject(image, forKey: key)
+        retainImage(image, key: key)
         return image
     }
 
@@ -127,6 +158,8 @@ final class NoteTableLayout: NSLayoutManager {
     }
 
     func styleImages(in storage: NSTextStorage, available: CGFloat) {
+        let previousImages = imageSlots
+        defer { withExtendedLifetime(previousImages) {} }
         imageSlots = []
         imageStyledWidth = available > 40 ? available : 0
         let text = storage.string as NSString

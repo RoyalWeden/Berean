@@ -310,6 +310,9 @@ final class AppModel {
     var noteDraftRecoveryIssues: [String] { noteDraftScanIssues + noteDraftOperationErrors.values.sorted() }
     @ObservationIgnored var noteDraftStore: NoteDraftRecoveryStore?
     @ObservationIgnored var durableNoteDraftRevisions: [UUID: UUID] = [:]
+    @ObservationIgnored var paneDeparture: [UUID: () -> Bool] = [:]
+    func mayChangePane() -> Bool { Array(paneDeparture.values).allSatisfy { $0() } }
+
     @ObservationIgnored var noteSaveHandlers: [UUID: () -> Bool] = [:]
     @ObservationIgnored private var mountedNoteEditors: [String: Set<UUID>] = [:]
     @ObservationIgnored private var pendingNoteFinalizations: [String: Note] = [:]
@@ -454,6 +457,12 @@ final class AppModel {
 
     init() {
         openLibrary(); loadBookCatalog(); evaluateOnboarding(); refreshIdiomsIfNeeded()
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in
+            Task { @MainActor in self?.releaseInactiveCaches() }
+        }
+        memoryPressure = pressure
+        pressure.resume()
         crashReport = CrashReporter.stored()
         crashReporter = CrashReporter(app: self)
     }
@@ -461,6 +470,24 @@ final class AppModel {
     /// Last crash (MetricKit) not yet dismissed — the original "App recovered from a crash" notice.
     var crashReport: CrashSummary?
     @ObservationIgnored private var crashReporter: CrashReporter?
+    @ObservationIgnored private var memoryPressure: DispatchSourceMemoryPressure?
+    @ObservationIgnored var visibleReaderEditions: [UUID: ChapterEdition] = [:]
+
+    // Only derived data. Never discard open editors, pending saves, history,
+    // selection, scroll anchors or a chapter on which a visible pane depends.
+    func releaseInactiveCaches() {
+        trimReaderChapters(to: 0)
+        lexiconSearchEntries.removeAll()
+        lexiconEntrySnapshots.removeAll()
+        lexiconEntrySnapshotOrder.removeAll()
+        scriptureSearchResults.removeAll()
+        searchChapterAvailability.removeAll()
+        strongsNotesIndex = nil
+        NoteTableLayout.releaseCachedImages()
+        #if os(iOS)
+        navigationPageImages = Array(navigationPageImages.suffix(2))
+        #endif
+    }
 
     // MARK: onboarding (the original's per-device `onboardingCompleted` gate)
 
@@ -1512,7 +1539,7 @@ final class AppModel {
         navigationPageImages.removeAll { $0.location == location }
         navigationPageImages.append((location, data))
         // Compressed, bounded snapshots avoid retaining dozens of full decoded screen buffers.
-        while navigationPageImages.count > 120 || navigationPageImages.reduce(0, { $0 + $1.data.count }) > 24_000_000 {
+        while navigationPageImages.count > 48 || navigationPageImages.reduce(0, { $0 + $1.data.count }) > 10_000_000 {
             navigationPageImages.removeFirst()
         }
     }
@@ -2211,12 +2238,19 @@ final class AppModel {
     @ObservationIgnored var lexiconEntrySnapshots: [LexiconEntryView.WarmKey: LexiconEntryView.WarmSnapshot] = [:]
     @ObservationIgnored var lexiconEntrySnapshotOrder: [LexiconEntryView.WarmKey] = []
 
+    // Cap retained results independently of what the live search can display.
+    #if os(iOS)
+    static let warmRowBudget = 8_000
+    #else
+    static let warmRowBudget = 20_000
+    #endif
+
     func retainLexiconEntry(_ snapshot: LexiconEntryView.WarmSnapshot, for key: LexiconEntryView.WarmKey) {
-        guard snapshot.core.occurrences.count <= 40_000 else { return }
+        guard snapshot.core.occurrences.count <= Self.warmRowBudget else { return }
         lexiconEntrySnapshots.removeValue(forKey: key)
         lexiconEntrySnapshotOrder.removeAll { $0 == key }
         while lexiconEntrySnapshots.count >= 12
-            || lexiconEntrySnapshots.values.reduce(0, { $0 + $1.core.occurrences.count }) + snapshot.core.occurrences.count > 40_000 {
+            || lexiconEntrySnapshots.values.reduce(0, { $0 + $1.core.occurrences.count }) + snapshot.core.occurrences.count > Self.warmRowBudget {
             guard let expired = lexiconEntrySnapshotOrder.first else { break }
             lexiconEntrySnapshotOrder.removeFirst()
             lexiconEntrySnapshots.removeValue(forKey: expired)

@@ -23,8 +23,11 @@ struct BereanIOSApp: App {
                     // Search, Lexicon, Notes and empty workspaces also need a
                     // synchronous flush before iOS suspends the scene.
                     if phase == .inactive || phase == .background { app.checkpointPendingNoteDrafts() }
-                    if phase == .background { app.saveNow() }
+                    if phase == .background { app.saveNow(); app.releaseInactiveCaches() }
                     if phase == .active { app.retryWorkspaceSave() }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                    app.releaseInactiveCaches()
                 }
                 .onOpenURL { url in
                     // Close whatever sheet is up first, so the destination isn't left behind it.

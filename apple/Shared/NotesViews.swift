@@ -1234,6 +1234,7 @@ struct NoteDetailView: View {
         app.activeNoteDraftIDs.insert(draftID)
         app.mountNoteEditor(noteId, editor: editorToken)
         app.noteSaveHandlers[editorToken] = preserveDraftBeforeTermination
+        app.paneDeparture[editorToken] = { !ownsEditorCommands || saveDraftBeforeNavigation() }
     }
 
     private func leaveEditor() {
@@ -1243,6 +1244,7 @@ struct NoteDetailView: View {
         let saved = loadedId == id ? saveNow() : nil
         if saved != nil, loadedId == id, note?.id == id, !JSText.trim(content).isEmpty { snapshot() }
         app.activeNoteDraftIDs.remove(draftID)
+        app.paneDeparture.removeValue(forKey: editorToken)
         app.noteSaveHandlers.removeValue(forKey: editorToken)
         mountedNoteId = nil
         app.leaveNoteEditor(id, editor: editorToken, saved: saved)

@@ -1049,11 +1049,11 @@ struct ScriptureSearchView: View {
         guard isCurrentSearch(request) else { return }
         localResult = value
         localCompletedRequest = request
-        guard request.query.utf16.count >= 2, request.tagMembershipReady, value.hits.count <= 40_000 else { return }
+        guard request.query.utf16.count >= 2, request.tagMembershipReady, value.hits.count <= AppModel.warmRowBudget else { return }
         app.scriptureSearchResults.removeValue(forKey: request)
         // Bound both key count and retained rows; broad searches must not grow memory indefinitely.
         while app.scriptureSearchResults.count >= 8
-            || app.scriptureSearchResults.values.reduce(0, { $0 + $1.hits.count }) + value.hits.count > 40_000 {
+            || app.scriptureSearchResults.values.reduce(0, { $0 + $1.hits.count }) + value.hits.count > AppModel.warmRowBudget {
             guard let old = app.scriptureSearchResults.keys.first else { break }
             app.scriptureSearchResults.removeValue(forKey: old)
         }

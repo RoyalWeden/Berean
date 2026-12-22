@@ -242,20 +242,26 @@ extension AppModel {
             readerChapterLoads.removeValue(forKey: edition)
             readerChapterCache[edition] = chapter
             touchReaderChapter(edition)
-            let protectedChapter = activeTab.flatMap { tab in
-                tab.tabType == .bible ? ChapterEdition(BibleState(tab.state)) : nil
-            }
-            while readerChapterOrder.count > 16 {
-                // The visible reader derives its presentation from this cache.
-                // Background completions must not evict it into a loading state.
-                let index = readerChapterOrder.firstIndex { $0 != protectedChapter } ?? 0
-                let removed = readerChapterOrder.remove(at: index)
-                readerChapterCache.removeValue(forKey: removed)
-                readerPresentations.removeValue(forKey: removed)
-            }
+            #if os(iOS)
+            trimReaderChapters(to: 6)
+            #else
+            trimReaderChapters(to: 10)
+            #endif
             readerChapterRevision += 1
         }
         return chapter
+    }
+
+    func trimReaderChapters(to limit: Int) {
+        guard readerChapterOrder.count > limit else { return }
+        var protected = Set(visibleReaderEditions.values)
+        if let tab = activeTab, tab.tabType == .bible { protected.insert(ChapterEdition(BibleState(tab.state))) }
+        while readerChapterOrder.count > limit,
+              let index = readerChapterOrder.firstIndex(where: { !protected.contains($0) }) {
+            let removed = readerChapterOrder.remove(at: index)
+            readerChapterCache.removeValue(forKey: removed)
+            readerPresentations.removeValue(forKey: removed)
+        }
     }
 
     func readerHasStrongs(in editions: [ChapterEdition]) -> Bool {
@@ -747,6 +753,7 @@ private struct ScripturePresenterCoverageReader: View {
 /// Yeshua, …) on by default as in the existing app, optional Strong's numbers that open the lexicon, and a
 /// selectable verse that drives the study inspector.
 struct ScriptureView: View {
+    @State private var readerInstance = UUID()
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var colorScheme
     let tabId: String
@@ -997,6 +1004,8 @@ struct ScriptureView: View {
             } else { chapterBody(st) }
         }
         .overlay(alignment: .topLeading) { noteReturnPill(st) }
+        .onChange(of: edition, initial: true) { _, current in app.visibleReaderEditions[readerInstance] = current }
+        .onDisappear { app.visibleReaderEditions.removeValue(forKey: readerInstance) }
         #if os(iOS)
         .navigationTitle(Reference.readerChapterLabel(st.bookId, st.chapter, textId: st.translation))
         .navigationBarTitleDisplayMode(.inline)
