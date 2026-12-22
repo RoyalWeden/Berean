@@ -156,3 +156,36 @@ struct PaneDocumentsTests {
         #expect(history.undoCount == 2)
     }
 }
+
+extension PaneDocumentsTests {
+    @Test @MainActor func windowRoundTripsEveryDocumentPairAndEdge() throws {
+        let kinds = TabType.allCases.map { Optional($0) } + [nil]
+        for a in kinds {
+            for b in kinds {
+                for edge in PaneLayout.Edge.allCases {
+                    let tabs = [tab("one", a == nil ? nil : "A", type: a ?? .note), tab("two", b == nil ? nil : "B", type: b ?? .note), tab("three")]
+                    var state = try WindowPanes(workspace: "study", tabs: tabs, active: "one", previous: nil)
+                    let drag = PaneDropSession(payload: payload, layout: state.layout)
+                    let ctx = state.context(window: "win", viewport: size)
+                    let x = edge == .left ? 1.0 : edge == .right ? 1279 : 640
+                    let y = edge == .top ? 1.0 : edge == .bottom ? 767 : 384
+                    let preview = try #require(try drag.hover(x: x, y: y, history: state.history, context: ctx))
+                    try drag.drop(preview, history: &state.history, context: ctx)
+                    let frames = try state.layout.frames(in: size, minimums: state.minimums)
+                    #expect(frames.count == 2 && frames.contains(preview.destination))
+                    #expect(state.layout == preview.layout)
+                    let focus = try WindowPanes(workspace: "study", tabs: tabs, active: "one", previous: state)
+                    #expect(focus.layout.root == state.layout.root)
+                    var replace = try WindowPanes(workspace: "study", tabs: tabs, active: "three", previous: focus)
+                    #expect(Set(replace.layout.panes.map(\.tabID)) == ["two", "three"])
+                    try replace.remove(try #require(replace.layout.focusedPaneID))
+                    #expect(replace.layout.panes.map(\.tabID) == ["two"])
+                    let collision = try WindowPanes(workspace: "study", tabs: [tab("one", "A"), tab("two", "A")], active: "one", previous: state)
+                    #expect(collision.layout.panes.map(\.tabID) == ["one"])
+                    let switched = try WindowPanes(workspace: "other", tabs: tabs, active: "two", previous: state)
+                    #expect(switched.layout.panes.count == 1)
+                }
+            }
+        }
+    }
+}
