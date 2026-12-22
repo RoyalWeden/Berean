@@ -110,3 +110,24 @@ for size in [CGSize(width:402,height:874), CGSize(width:1366,height:1024), CGSiz
     if size.width == 402 { precondition(scale == 1.5) }
 }
 print("Gesture settling symmetry and decoded image budgets passed")
+precondition(!HorizontalNavigationIntent.needsSettlement(began: 1, ended: 1))
+precondition(!HorizontalNavigationIntent.needsSettlement(began: 1, ended: 1.005))
+precondition(HorizontalNavigationIntent.needsSettlement(began: 1, ended: 1.025))
+
+let arrivalVisit = NavigationGestureVisit(workspaceID: "study", tabID: "reading", kind: "bible", location: "GEN|2", generation: 7)
+let arrival = ChapterSwipeArrival(visit: arrivalVisit, time: 5)
+precondition(arrival.accepts(arrivalVisit, at: 5))
+precondition(arrival.accepts(arrivalVisit, at: 5.2))
+precondition(!arrival.accepts(arrivalVisit, at: 4.99))
+precondition(!arrival.accepts(arrivalVisit, at: 5.46))
+for workspace in ["study", "other"] {
+    for id in ["reading", "duplicate"] {
+        for generation: UInt64 in [6, 7, 8] {
+            for location in ["GEN|2", "GEN|3"] {
+                let candidate = NavigationGestureVisit(workspaceID: workspace, tabID: id, kind: "bible", location: location, generation: generation)
+                precondition(arrival.accepts(candidate, at: 5.05) == (candidate == arrivalVisit))
+            }
+        }
+    }
+}
+print("Fresh chapter flicks require the exact recent workspace, tab, destination and visit")

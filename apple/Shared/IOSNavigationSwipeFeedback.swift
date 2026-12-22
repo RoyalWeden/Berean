@@ -112,6 +112,8 @@ enum IOSNavigationGestureDiagnostics {
     private(set) var cue: NavigationSwipeProgress?
     private(set) var completing = false
     private var visit = UUID()
+    @ObservationIgnored var arrival: ChapterSwipeArrival?
+    @ObservationIgnored private var began = 0.0
     private var retracting = false
     private var load: Task<Void, Never>?
 
@@ -141,6 +143,7 @@ enum IOSNavigationGestureDiagnostics {
             retracting = false
             completing = false
             page = makePage()
+            began = CACurrentMediaTime()
         }
         cue = next
     }
@@ -156,9 +159,12 @@ enum IOSNavigationGestureDiagnostics {
 
     func finish(commit: Bool, reduceMotion: Bool, action: @escaping () -> Void = {}) {
         guard !completing else { return }
-        guard let cue, !reduceMotion else {
-            reset()
+        guard let cue else { return }
+        guard !reduceMotion, HorizontalNavigationIntent.needsSettlement(began: began, ended: CACurrentMediaTime()) else {
+            // The warm path records history synchronously. Reuse the source
+            // captured at finger-down instead of drawing the entire window twice.
             if commit { action() }
+            reset()
             return
         }
         let token = visit

@@ -145,6 +145,10 @@ struct IOSRootView: View {
     @State private var showArchive = false
     private struct HistorySwipePreview {
         let id = UUID()
+        let began = CACurrentMediaTime()
+        var needsSettlement: Bool {
+            HorizontalNavigationIntent.needsSettlement(began: began, ended: CACurrentMediaTime())
+        }
         let forward: Bool
         var progress: CGFloat
         let title: String
@@ -410,6 +414,7 @@ struct IOSRootView: View {
 
     private func cancelHistorySwipe() {
         guard let id = historySwipe?.id, !completingHistorySwipe else { return }
+        guard historySwipe?.needsSettlement == true else { clearHistorySwipe(); return }
         let duration = HorizontalNavigationIntent.settleDuration(reveal: historySwipe?.progress ?? 0, commit: false)
         withAnimation(reduceMotion ? nil : .smooth(duration: duration), completionCriteria: .logicallyComplete) {
             historySwipe?.progress = 0
@@ -421,6 +426,11 @@ struct IOSRootView: View {
     private func finishHistorySwipe(forward: Bool, expectedVisit: NavigationGestureVisit) {
         guard let id = historySwipe?.id, !completingHistorySwipe,
               expectedVisit == app.navigationGestureVisit else { cancelHistorySwipe(); return }
+        guard historySwipe?.needsSettlement == true else {
+            goFromHistoryEdge(forward: forward, expectedVisit: expectedVisit)
+            clearHistorySwipe()
+            return
+        }
         completingHistorySwipe = true
         let duration = HorizontalNavigationIntent.settleDuration(reveal: historySwipe?.progress ?? 0, commit: true)
         withAnimation(reduceMotion ? nil : .smooth(duration: duration), completionCriteria: .logicallyComplete) {

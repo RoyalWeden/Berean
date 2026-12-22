@@ -1050,6 +1050,7 @@ struct ScriptureView: View {
             #if os(iOS)
             if phase != .active {
                 chapterStepTask?.cancel()
+                chapterSwipe.arrival = nil
                 chapterSwipe.reset()
                 chapterPull = nil
             }
@@ -2049,6 +2050,17 @@ struct ScriptureView: View {
             positionEpoch: positionEpoch,
             navigationVisit: chapterFindFocused ? nil : navigationVisit,
             isNavigationVisitCurrent: { $0 == app.navigationGestureVisit },
+            recentChapterArrival: {
+                guard !chapterFindFocused, app.activeTab?.id == tabId,
+                      let arrival = chapterSwipe.arrival,
+                      arrival.accepts(app.navigationGestureVisit, at: CACurrentMediaTime()) else { return nil }
+                return arrival.visit
+            },
+            continueChapterSwipe: { direction, visit in
+                guard !chapterFindFocused, !state.compareMode, app.activeTab?.id == tabId,
+                      chapterSwipe.arrival?.visit == visit, app.navigationGestureVisit == visit else { return }
+                step(direction, feedbackOnCommit: false, capturePosition: navigationVisit == visit)
+            },
             positionReader: positionReader,
             restorePosition: { restoreReaderPosition(st) },
             historyRestore: historyRestore(for: st),
@@ -2520,7 +2532,7 @@ struct ScriptureView: View {
 
     /// Previous / next chapter by the chapters the book really has (prologue chapter 0, gaps, Hermas numbering), then the
     /// neighbouring book — like bibleNav.ts getPrev/NextChapterRef, generalised from the actual chapter list.
-    func step(_ delta: Int, fromPull: Bool = false, feedbackOnCommit: Bool = true) {
+    func step(_ delta: Int, fromPull: Bool = false, feedbackOnCommit: Bool = true, capturePosition: Bool = true) {
         chapterStepTask?.cancel()
         guard let source = app.findTab(tabId), app.activeTab?.id == tabId else { return }
         let reader = BibleState(source.state)
@@ -2529,16 +2541,7 @@ struct ScriptureView: View {
         let workspaceID = app.currentSessionId
         let generation = app.navigationGestureGeneration
         let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: sourceEdition)
-        chapterStepTask = Task {
-            let neighbors: AdjacentChapters
-            if let chapterNeighbors, chapterNeighbors.source == sourceEdition {
-                neighbors = chapterNeighbors
-            } else {
-                neighbors = await app.adjacentChapters(to: sourceEdition)
-            }
-            guard let target = neighbors.destination(delta) else { return }
-            // Keep the outgoing passage visible until the replacement is ready.
-            if !reader.compareMode { _ = await app.readerChapter(target) }
+        func arrive(_ target: ChapterEdition) {
             guard !Task.isCancelled, app.currentSessionId == workspaceID,
                   app.navigationGestureGeneration == generation,
                   reader.compareMode || app.scripturePositionEpoch(for: tabId, edition: sourceEdition) == positionEpoch,
@@ -2548,7 +2551,7 @@ struct ScriptureView: View {
                   destination.compareMode == reader.compareMode,
                   destination.verse == reader.verse, destination.endVerse == reader.endVerse,
                   current.state["nativeSelectedVerses"] == source.state["nativeSelectedVerses"] else { return }
-            if !reader.compareMode, let position = positionReader.capture(nil) {
+            if capturePosition, !reader.compareMode, let position = positionReader.capture(nil) {
                 app.saveScripturePosition(tabId: tabId, edition: sourceEdition, position: position, expectedEpoch: positionEpoch)
             }
             let atEnd = fromPull && delta < 0
@@ -2559,8 +2562,34 @@ struct ScriptureView: View {
                 applyPassageSelection(state, restoringReader: true)
             }
             #if os(iOS)
+            if !fromPull && !feedbackOnCommit {
+                chapterSwipe.arrival = ChapterSwipeArrival(visit: app.navigationGestureVisit, time: CACurrentMediaTime())
+            }
             if !fromPull && feedbackOnCommit { readerNavigationFeedback() }
             #endif
+        }
+        #if os(iOS)
+        // A warm flick already has both the destination and its rendered rows.
+        // Commit before another touch can arrive and while the outgoing image
+        // still belongs to this chapter. Cold loads retain the visit checks below.
+        if !feedbackOnCommit, !reader.compareMode, let neighbors = chapterNeighbors,
+           neighbors.source == sourceEdition, let target = neighbors.destination(delta),
+           app.readerChapterCache[target] != nil {
+            arrive(target)
+            return
+        }
+        #endif
+        chapterStepTask = Task {
+            let neighbors: AdjacentChapters
+            if let chapterNeighbors, chapterNeighbors.source == sourceEdition {
+                neighbors = chapterNeighbors
+            } else {
+                neighbors = await app.adjacentChapters(to: sourceEdition)
+            }
+            guard let target = neighbors.destination(delta) else { return }
+            // Keep the outgoing passage visible until the replacement is ready.
+            if !reader.compareMode { _ = await app.readerChapter(target) }
+            arrive(target)
         }
     }
 

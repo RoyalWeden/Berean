@@ -59,6 +59,8 @@ struct IOSChapterTextView: UIViewRepresentable {
     var positionEpoch: UInt64 = 0
     var navigationVisit: NavigationGestureVisit?
     var isNavigationVisitCurrent: (NavigationGestureVisit) -> Bool = { _ in true }
+    var recentChapterArrival: () -> NavigationGestureVisit? = { nil }
+    var continueChapterSwipe: (Int, NavigationGestureVisit) -> Void = { _, _ in }
     let positionReader: ScripturePositionReader
     var restorePosition: () -> ScriptureReadingPosition? = { nil }
     var historyRestore: ScriptureHistoryRestore?
@@ -205,7 +207,10 @@ struct IOSChapterTextView: UIViewRepresentable {
         if HorizontalNavigationIntent.invalidatesChapterTouch(newArrival: newArrival,
             visitChanged: previous.navigationVisit != navigationVisit,
             previousSelection: previous.selectedVerses, selection: selectedVerses) {
-            coordinator.cancelChapterSwipe(deferFeedback: true)
+            if coordinator.continuation == nil || coordinator.continuation != navigationVisit ||
+                (previous.navigationVisit == navigationVisit && previous.selectedVerses != selectedVerses) {
+                coordinator.cancelChapterSwipe(deferFeedback: true)
+            }
             coordinator.cancelChapterPull(deferFeedback: true)
         }
         if newArrival {
@@ -853,9 +858,14 @@ struct IOSChapterTextView: UIViewRepresentable {
             var didArm = false
         }
         private var chapterSwipe: ChapterSwipe?
+        fileprivate var continuation: NavigationGestureVisit?
         private var chapterSwipeLease = NavigationGestureLease<NavigationGestureVisit>()
 
         fileprivate func cancelChapterSwipe(deferFeedback: Bool = false) {
+            continuation = nil
+            if chapterSwipeLease.origin != nil && deferFeedback {
+                IOSNavigationGestureDiagnostics.mark("chapter-invalidated-by-render")
+            }
             chapterSwipeLease.cancel()
             guard chapterSwipe != nil else { return }
             chapterSwipe = nil
@@ -1544,8 +1554,13 @@ struct IOSChapterTextView: UIViewRepresentable {
                 // Reserve the outer 24 points for the root's history swipe.
                 let x = point.x - view.bounds.minX
                 let accepts = x > 24 && x < view.bounds.width - 24
-                if accepts, let visit = parent.navigationVisit { chapterSwipeLease.begin(visit) }
-                else { chapterSwipeLease.cancel() }
+                continuation = accepts ? parent.recentChapterArrival() : nil
+                if accepts, let visit = continuation ?? parent.navigationVisit {
+                    chapterSwipeLease.begin(visit)
+                    #if DEBUG && targetEnvironment(simulator)
+                    if !parent.isNavigationVisitCurrent(visit) { IOSNavigationGestureDiagnostics.mark("chapter-touch-before-render") }
+                    #endif
+                } else { chapterSwipeLease.cancel() }
                 IOSNavigationGestureDiagnostics.mark(accepts ? "chapter-receive-interior" : "chapter-reject-edge")
                 IOSNavigationGestureDiagnostics.measure("chapter-touch-x", x)
                 IOSNavigationGestureDiagnostics.measure("chapter-view-width", view.bounds.width)
@@ -1589,7 +1604,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             let velocity = swipe.velocity(in: view)
             let translation = NavigationPanGestureRecognizer.travel(of: swipe)
             let direction = HorizontalNavigationIntent.initialDirection(translation: translation, velocity: velocity)
-            let available = direction.map(parent.canSwipeChapter) == true
+            let available = continuation != nil || direction.map(parent.canSwipeChapter) == true
             IOSNavigationGestureDiagnostics.mark(direction == nil ? "chapter-reject-vertical" : available ? "chapter-begin-allowed" : "chapter-reject-owner-or-destination")
             IOSNavigationGestureDiagnostics.measure("chapter-velocity-x", velocity.x)
             IOSNavigationGestureDiagnostics.measure("chapter-velocity-y", velocity.y)
@@ -1628,8 +1643,9 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
 
         private func ownsChapterSwipe() -> Bool {
-            guard let visit = parent.navigationVisit,
+            guard let visit = continuation ?? parent.navigationVisit,
                   chapterSwipeLease.validate(visit), parent.isNavigationVisitCurrent(visit) else {
+                IOSNavigationGestureDiagnostics.mark(chapterSwipeLease.origin == nil ? "chapter-expired-lease" : "chapter-stale-view")
                 IOSNavigationGestureDiagnostics.mark("chapter-reject-visit")
                 IOSNavigationGestureDiagnostics.flush()
                 chapterSwipeLease.cancel()
@@ -1657,7 +1673,7 @@ struct IOSChapterTextView: UIViewRepresentable {
             case .began:
                 guard let direction = HorizontalNavigationIntent.initialDirection(
                     translation: NavigationPanGestureRecognizer.travel(of: gesture), velocity: gesture.velocity(in: view)),
-                    permitsChapterNavigation(in: view), parent.canSwipeChapter(direction) else { return }
+                    permitsChapterNavigation(in: view), continuation != nil || parent.canSwipeChapter(direction) else { return }
                 cancelChapterPull()
                 chapterSwipe = ChapterSwipe(direction: direction, passageID: parent.passageId, positionEpoch: parent.positionEpoch)
             case .changed, .ended:
@@ -1666,9 +1682,9 @@ struct IOSChapterTextView: UIViewRepresentable {
                 cancelChapterSwipe()
                 return
             }
-            guard var swipe = chapterSwipe, swipe.passageID == parent.passageId,
-                  swipe.positionEpoch == parent.positionEpoch, permitsChapterNavigation(in: view),
-                  parent.canSwipeChapter(swipe.direction) else {
+            guard var swipe = chapterSwipe, permitsChapterNavigation(in: view),
+                  continuation != nil || (swipe.passageID == parent.passageId &&
+                    swipe.positionEpoch == parent.positionEpoch && parent.canSwipeChapter(swipe.direction)) else {
                 cancelChapterSwipe()
                 return
             }
@@ -1687,7 +1703,10 @@ struct IOSChapterTextView: UIViewRepresentable {
                 } else { cancelChapterSwipe() }
                 IOSNavigationGestureDiagnostics.mark(ready ? "chapter-commit" : "chapter-release-cancel")
                 IOSNavigationGestureDiagnostics.flush()
-                if ready { (parent.onChapterSwipeCommit ?? parent.onStep)(swipe.direction) }
+                if ready, let visit = continuation {
+                    continuation = nil
+                    parent.continueChapterSwipe(swipe.direction, visit)
+                } else if ready { (parent.onChapterSwipeCommit ?? parent.onStep)(swipe.direction) }
                 return
             }
             if ready, !swipe.didArm {
@@ -1696,6 +1715,15 @@ struct IOSChapterTextView: UIViewRepresentable {
                 if UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
                     selectionFeedback.selectionChanged()
                 }
+            }
+            if continuation != nil {
+                // If the view has caught up while the finger is still down,
+                // use the normal interactive card and its release animation.
+                guard gesture.state == .changed, continuation == parent.navigationVisit,
+                      parent.canSwipeChapter(swipe.direction) else { return }
+                continuation = nil
+                chapterSwipe = ChapterSwipe(direction: swipe.direction, passageID: parent.passageId,
+                                            positionEpoch: parent.positionEpoch, didArm: swipe.didArm)
             }
             parent.onChapterSwipe?(HorizontalNavigationIntent.chapterPreview(
                 direction: swipe.direction, inward: inward, vertical: travel.y, width: width))

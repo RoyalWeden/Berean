@@ -57,6 +57,12 @@ enum HorizontalNavigationIntent {
                      reveal: preview(inward: inward, width: width))
     }
 
+    // UIKit can deliver recognition and release in one display pass. There's
+    // no visible card to settle then. Waiting would consume the following flick.
+    static func needsSettlement(began: Double, ended: Double) -> Bool {
+        ended - began >= 1.0 / 60.0
+    }
+
     // Short reversals and almost-finished drags need less settling time.
     static func settleDuration(reveal: CGFloat, commit: Bool) -> Double {
         let remaining = commit ? 1 - reveal : reveal
@@ -115,5 +121,17 @@ struct DeferredTabDestination {
         defer { pending = nil }
         guard let pending, pending.visit == visit else { return nil }
         return pending.action
+    }
+}
+
+
+/// A second finger-down can reach the outgoing UIKit view after the model
+/// has already advanced. Authorize only the exact chapter step that just won.
+struct ChapterSwipeArrival {
+    let visit: NavigationGestureVisit
+    let time: Double
+
+    func accepts(_ current: NavigationGestureVisit, at now: Double) -> Bool {
+        current == visit && now >= time && now - time <= 0.45
     }
 }
