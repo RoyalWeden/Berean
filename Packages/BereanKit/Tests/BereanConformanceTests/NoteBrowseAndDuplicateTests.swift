@@ -102,3 +102,24 @@ extension NoteBrowseAndDuplicateTests {
         #expect(try notes.create(.init(id: "ordinary", content: "Other")).note.pinned == false)
     }
 }
+
+extension NoteBrowseAndDuplicateTests {
+    @Test func stickyQuickOpen() throws {
+        #expect(StickyQuery.filter(" STICKY Notes  mercy ") == "mercy")
+        #expect(StickyQuery.filter("stickies") == "")
+        #expect(StickyQuery.filter("stick with") == nil)
+        #expect(StickyQuery.filter("new sticky") == nil)
+        #expect(StickyQuery.filter("sticky") == "")
+        let folder = try notes.createFolder("Study")
+        for id in ["a", "b", "c", "d"] {
+            _ = try notes.create(.init(id: id, type: "general", title: "Prayer", content: id == "d" ? "100% Mercy" : "Mercy", folderId: folder), pinned: id != "b")
+        }
+        try notes.delete("c")
+        #expect(try notes.stickyNotes(matching: "").map(\.id) == ["a", "d"])
+        #expect(try notes.stickyNotes(matching: "prayer %", limit: 1).map(\.id) == ["d"])
+        #expect(try notes.stickyNotes(matching: "mercy", limit: 1).map(\.id) == ["a"])
+        try notes.setPinned("a", false)
+        #expect(try notes.stickyNotes(matching: "").map(\.id) == ["d"])
+        #expect(try notes.stickyNotes(matching: "", limit: 0).isEmpty)
+    }
+}

@@ -12,6 +12,7 @@ struct GoSheet: View {
     let newTab: Bool
     var close: (() -> Void)? = nil
     @State private var text = ""
+    @State private var creatingSticky = false
     @State private var noteLookup: NoteLookupResult?
     @State private var videoHits: (query: String, hits: [TranscriptService.SearchHit]) = ("", [])
     @State private var strongsPreview: (id: String, text: String)?
@@ -43,6 +44,17 @@ struct GoSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if let close { close() } else { dismiss() } } } }
+        }
+        .sheet(isPresented: $creatingSticky) {
+            StickyEditor { title, body in
+                guard let service = app.notes else { return false }
+                do {
+                    _ = try service.create(.init(type: "general", title: title, content: body), pinned: true)
+                    creatingSticky = false
+                    text = "sticky"
+                    return true
+                } catch { return false }
+            }
         }
         .defaultFocus($focused, true, priority: .userInitiated)
         .task {
@@ -176,7 +188,15 @@ struct GoSheet: View {
         return out
     }
 
+    private var offersSticky: Bool {
+        StickyQuery.filter(trimmed) == "" || trimmed.lowercased() == "sticky note" ||
+            (trimmed.count > 4 && CommandSearch.isPreferred(trimmed, title: "New Sticky Note"))
+    }
+
     @ViewBuilder private var results: some View {
+        if offersSticky {
+            Button("New Sticky Note", systemImage: "plus.square") { focused = false; creatingSticky = true }
+        }
         let commands = destinations.filter { CommandSearch.matches(trimmed, title: $0.title) }
         if !commands.isEmpty {
             Section("Commands") {
@@ -223,7 +243,7 @@ struct GoSheet: View {
         }
         let lookup = noteLookup.flatMap { $0.query == trimmed && $0.revision == app.notesRevision ? $0 : nil }
         let noteHits = lookup?.notes ?? []
-        Section("Notes") {
+        Section(StickyQuery.filter(trimmed) == nil ? "Notes" : "Sticky Notes") {
             if lookup?.unavailable == true {
                 NoteLookupRetryNotice { refreshNotes(trimmed) }
             }
@@ -232,7 +252,7 @@ struct GoSheet: View {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(note.displayTitle)
-                            let excerpt = noteSearchPreview(note, query: trimmed)
+                            let excerpt = noteSearchPreview(note, query: StickyQuery.filter(trimmed) ?? trimmed)
                             if !excerpt.isEmpty {
                                 Text(excerpt)
                                     .font(.caption)
@@ -240,7 +260,7 @@ struct GoSheet: View {
                                     .lineLimit(2)
                             }
                         }
-                    } icon: { Image(systemName: "note.text") }
+                    } icon: { Image(systemName: note.pinned ? "pin.fill" : "note.text") }
                 }
             }
             Button {
@@ -343,6 +363,11 @@ struct GoSheet: View {
     private func go() {
         let query = trimmed
         guard !query.isEmpty else { return }
+        if offersSticky { focused = false; creatingSticky = true; return }
+        if StickyQuery.filter(query) != nil, let note = noteMatches(query).first {
+            finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
+            return
+        }
         if let passage = app.resolvePassage(query, preferring: preferredText) {
             finish { app.goToScripture(passage, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
         } else if let id = StrongsId.normalize(query) {

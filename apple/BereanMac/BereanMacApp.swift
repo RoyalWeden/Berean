@@ -47,6 +47,19 @@ struct BereanMacApp: App {
         }
         .windowResizability(.contentMinSize)
         .windowBackgroundDragBehavior(.enabled)
+        WindowGroup("Sticky Note", id: "sticky-note", for: String.self) { $id in
+            if let id {
+                MacStickyWindow(id: id)
+                    .environment(app).defaultAppStorage(UserLibrary.defaults).preferredColorScheme(app.colorScheme)
+                    .focusedSceneValue(\.bereanStudyWindow, false)
+            }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 360, height: 325)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
         Window("Messages", id: "chat") {
             ChatView().environment(app).defaultAppStorage(UserLibrary.defaults).preferredColorScheme(app.colorScheme)
                 .focusedSceneValue(\.bereanStudyWindow, false)

@@ -711,6 +711,7 @@ struct NoteDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     let noteId: String
     let sourceTabID: String
+    var stickyOnTop: Binding<Bool>? = nil
     var performDestination: ((@escaping () -> Void) -> Void)?
     /// The Scripture-owned sheet supplies its return route. Keep the save gate
     /// inside the editor, where the current native draft and baseline live.
@@ -819,14 +820,14 @@ struct NoteDetailView: View {
                         if let daily = dailyHeader(note) {
                             // A daily note's stored title ("Daily — 2026-11-14") is its calendar key; show the date
                             // instead and keep it read-only so renaming can't detach the note from its day.
-                            Text(daily).font(.largeTitle.bold()).textSelection(.enabled)
+                            Text(daily).font(stickyOnTop == nil ? .largeTitle.bold() : .title2.bold()).textSelection(.enabled)
                                 .accessibilityAddTraits(.isHeader)
                         } else {
                             TextField("Untitled", text: Binding(get: { title }, set: { value in
                                 // Wrap visually, while keeping the existing single-line title format.
                                 title = value.split(whereSeparator: \.isNewline).joined(separator: " ")
                             }), axis: .vertical)
-                                .font(.largeTitle.bold()).textFieldStyle(.plain)
+                                .font(stickyOnTop == nil ? .largeTitle.bold() : .title2.bold()).textFieldStyle(.plain)
                                 .lineLimit(1...5)
                                 .focused($focus, equals: .title)
                                 .submitLabel(.next)
@@ -880,9 +881,18 @@ struct NoteDetailView: View {
                 }
                 .onChange(of: Data(content.utf8)) { scheduleSave(); scheduleSnapshot() }
                 .frame(maxWidth: 720, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
+                .padding(.horizontal, stickyOnTop == nil ? 20 : 16)
+                .padding(.top, stickyOnTop == nil ? 20 : 44)
                 .frame(maxWidth: .infinity)
+                #if os(macOS)
+                .overlay(alignment: .topTrailing) {
+                    if let stickyOnTop {
+                        stickyControls(note, stickyOnTop)
+                            .padding(.trailing, 9).padding(.top, 5)
+                    }
+                }
+                .ignoresSafeArea(.container, edges: stickyOnTop == nil ? [] : .top)
+                #endif
             } else {
                 ContentUnavailableView("Note not found", systemImage: "note.text")
             }
@@ -895,7 +905,7 @@ struct NoteDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(returnFromSheet != nil)
         #endif
-        .toolbar { if ownsEditorCommands { noteToolbar } }
+        .toolbar { if stickyOnTop == nil && ownsEditorCommands { noteToolbar } }
         .alert("Custom Note Icon", isPresented: $choosingNoteIcon) {
             TextField("Emoji", text: $noteIconInput)
             Button("Set Icon") {
@@ -962,6 +972,7 @@ struct NoteDetailView: View {
         .onChange(of: app.notesRevision) {
             guard loadedId == noteId, let fresh = try? app.notes?.one(noteId), let note, fresh != note,
                   !hasDirtyDraft else { return }
+            if stickyOnTop != nil && fresh.deletedAt != nil { dismiss(); return }
             reload(); lastSnapshot = content
         }
         .onChange(of: scenePhase) { _, phase in
@@ -1226,6 +1237,35 @@ struct NoteDetailView: View {
             }
     }
 
+    #if os(macOS)
+    private func stickyControls(_ note: Note, _ onTop: Binding<Bool>) -> some View {
+        HStack(spacing: 1) {
+            Button { onTop.wrappedValue.toggle() } label: {
+                Image(systemName: onTop.wrappedValue ? "pin.fill" : "pin")
+                    .foregroundStyle(onTop.wrappedValue ? Color.accentColor : Color.primary)
+                    .frame(width: 30, height: 30)
+            }
+            .accessibilityLabel(onTop.wrappedValue ? "Stop Keeping on Top" : "Keep on Top")
+            .help(onTop.wrappedValue ? "Stop Keeping on Top" : "Keep on Top")
+            Button {
+                guard saveNow() != nil else { return }
+                showingHistory = true
+            } label: { Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.primary).frame(width: 30, height: 30) }
+            .accessibilityLabel("Version History").help("Version History")
+            Button {
+                trashNoteId = note.id
+                confirmingTrash = true
+            } label: { Image(systemName: "trash").foregroundStyle(Color.primary).frame(width: 30, height: 30) }
+            .accessibilityLabel("Move to Trash").help("Move to Trash")
+        }
+        .buttonStyle(.interactivePlain)
+        .font(.system(size: 14, weight: .medium))
+        .padding(.horizontal, 3).padding(.vertical, 1)
+        .background(.thinMaterial, in: Capsule())
+        .overlay { Capsule().stroke(.primary.opacity(0.09), lineWidth: 0.5).allowsHitTesting(false) }
+    }
+    #endif
+
     private func mountEditor() {
         guard mountedNoteId != noteId else { return }
         leaveEditor()
@@ -1234,7 +1274,9 @@ struct NoteDetailView: View {
         app.activeNoteDraftIDs.insert(draftID)
         app.mountNoteEditor(noteId, editor: editorToken)
         app.noteSaveHandlers[editorToken] = preserveDraftBeforeTermination
-        app.paneDeparture[editorToken] = { !ownsEditorCommands || saveDraftBeforeNavigation() }
+        if stickyOnTop == nil {
+            app.paneDeparture[editorToken] = { !ownsEditorCommands || saveDraftBeforeNavigation() }
+        }
     }
 
     private func leaveEditor() {
@@ -1259,7 +1301,7 @@ struct NoteDetailView: View {
         referenceCompletion = nil; dismissedReferenceCompletion = nil; preparedReference = nil
         scriptureBlocks = []
         // CC-05: a newly shown note starts at the top for the Presenter until it is scrolled.
-        if ownsEditorCommands, app.presenterOpen, loadedId != noteId {
+        if stickyOnTop == nil, ownsEditorCommands, app.presenterOpen, loadedId != noteId {
             app.presenterNoteViewport = PresenterNoteViewport(noteId: noteId, fraction: 0)
         }
         reload()
@@ -1315,10 +1357,10 @@ struct NoteDetailView: View {
                        onSlashCompletion: receiveSlashCompletion,
                        onTableContext: { editingTable = $0 },
                        onWikiLinkCommand: handleCompletionCommand, onLink: openLink,
-                       reportsScrollFraction: ownsEditorCommands && app.presenterOpen,
+                       reportsScrollFraction: stickyOnTop == nil && ownsEditorCommands && app.presenterOpen,
                        onScrollFraction: { fraction in
                            // Only while a Presenter is open; keyed by note so switches never reuse an old offset.
-                           guard ownsEditorCommands, app.presenterOpen else { return }
+                           guard stickyOnTop == nil, ownsEditorCommands, app.presenterOpen else { return }
                            let next = PresenterNoteViewport(noteId: noteId, fraction: (fraction * 1000).rounded() / 1000)
                            if app.presenterNoteViewport != next { app.presenterNoteViewport = next }
                        },
@@ -1783,7 +1825,7 @@ struct NoteDetailView: View {
                 return
             }
             try service.delete(id)
-            if performDestination != nil { dismiss() } else { app.openNote(nil) }
+            if stickyOnTop != nil || performDestination != nil { dismiss() } else { app.openNote(nil) }
         }
     }
 
@@ -1875,6 +1917,7 @@ struct NoteDetailView: View {
     /// Navigation and toolbar actions belong to the visible document. Saving on
     /// departure is intentionally independent, even after focus changes.
     private var ownsEditorCommands: Bool {
+        if stickyOnTop != nil { return true }
         guard let tab = app.activeTab, tab.id == sourceTabID else { return false }
         if performDestination != nil { return tab.tabType == .bible }
         return tab.tabType == .note && tab.state["noteId"]?.stringValue?.string == noteId

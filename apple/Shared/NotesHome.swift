@@ -94,6 +94,7 @@ struct NotesHomeView: View {
     @State private var restoredSearchVisit: ViewportVisit<SearchPosition>?
     @State private var visibleFolderRow: String?
     @ScaledMetric(relativeTo: .body) private var stickyHeight: CGFloat = 92
+    @Environment(\.openWindow) private var openStickyWindow
     @State private var creatingSticky = false
     @State private var stickySelection: String?
     @State private var visibleHomeRow: String?
@@ -894,7 +895,11 @@ struct NotesHomeView: View {
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button {
+                    #if os(macOS)
+                    openStickyWindow.sticky(app)
+                    #else
                     creatingSticky = true
+                    #endif
                 } label: {
                     Image(systemName: "plus").frame(width: 44, height: 44).contentShape(.circle)
                 }
@@ -906,9 +911,13 @@ struct NotesHomeView: View {
                     LazyHStack(spacing: 10) {
                         ForEach(pins) { note in
                             Button {
+                                #if os(macOS)
+                                openStickyWindow.sticky(app, noteID: note.id)
+                                #else
                                 guard ownsNotesHome, app.mayChangePane() else { return }
                                 app.notesFolderPositions[tabId, default: [:]][folderScrollContext] = "home:sticky"
                                 app.openNote(note.id, fromList: tabId, intent: .currentTab)
+                                #endif
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Self.noteTitle(note).font(.headline).lineLimit(1)
@@ -1801,6 +1810,9 @@ struct NotesHomeView: View {
         } else {
             app.notesFolderPositions[tabId, default: [:]][folderScrollContext] = "note:" + note.id
         }
+        #if os(macOS)
+        if note.pinned && !newTab { openStickyWindow.sticky(app, noteID: note.id); return }
+        #endif
         app.openNote(note.id, newTab: newTab, fromList: tabId, intent: intent)
     }
 

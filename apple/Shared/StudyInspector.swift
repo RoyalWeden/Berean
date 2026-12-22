@@ -688,7 +688,13 @@ struct CommandPalette: View {
         let needsNew = mode.newTab || (mode.currentTab && !current)
         if mode.kind == .notes {
             return response.notes.filter { $0.id != unavailableNoteID }.map { note in
-                Item(id: "browse-note-\(note.id)", group: "", title: NotesHomeView.rowTitle(note),
+                if note.pinned {
+                    return Item(id: "browse-note-\(note.id)", group: "", title: NotesHomeView.rowTitle(note),
+                                detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "pin.fill",
+                                excerpt: response.excerpts[note.id], notePreview: note,
+                                actionLabel: "Open Sticky Note") { _ in openWindow.sticky(app, noteID: note.id) }
+                }
+                return Item(id: "browse-note-\(note.id)", group: "", title: NotesHomeView.rowTitle(note),
                      detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
                      excerpt: response.excerpts[note.id], offersOpenMenu: true, notePreview: note,
                      opensNewTab: needsNew, actionLabel: needsNew ? "Open in New Tab" : current ? "Change Current Tab" : "Open Note") { inNewTab in
@@ -760,15 +766,29 @@ struct CommandPalette: View {
         }
         let excerpts = noteResults.flatMap { $0.query == trimmed ? $0.excerpts : nil } ?? [:]
         func noteItem(_ note: Note, group: String) -> Item {
-            Item(id: "note-\(note.id)", group: group, title: NotesHomeView.rowTitle(note),
+            if note.pinned {
+                return Item(id: "note-\(note.id)", group: "Sticky Notes", title: NotesHomeView.rowTitle(note),
+                            detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "pin.fill",
+                            excerpt: excerpts[note.id], notePreview: note, actionLabel: "Open Sticky Note") { _ in
+                    openWindow.sticky(app, noteID: note.id)
+                }
+            }
+            return Item(id: "note-\(note.id)", group: group, title: NotesHomeView.rowTitle(note),
                  detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
                  excerpt: excerpts[note.id], offersOpenMenu: true) { inNewTab in
                 app.openNote(note.id, newTab: inNewTab, preferActiveTab: preferActiveTab)
             }
         }
         // A note whose title is exactly what was typed comes before the word search, so Return opens it.
-        let exactNotes = noteHits.filter { $0.displayTitle.caseInsensitiveCompare(trimmed) == .orderedSame }
-        for n in exactNotes.prefix(3) {
+        let stickyFilter = StickyQuery.filter(trimmed)
+        if stickyFilter == "" || (trimmed.count > 4 && CommandSearch.isPreferred(trimmed, title: "New Sticky Note")) || trimmed.lowercased() == "sticky note" {
+            out.insert(Item(id: "new-sticky", group: "Sticky Notes", title: "New Sticky Note",
+                            detail: "Floating window", symbol: "plus.square", actionLabel: "Create Sticky Note") { _ in
+                openWindow.sticky(app)
+            }, at: 0)
+        }
+        let exactNotes = stickyFilter != nil ? noteHits : noteHits.filter { $0.displayTitle.caseInsensitiveCompare(trimmed) == .orderedSame }
+        for n in exactNotes.prefix(stickyFilter == nil ? 3 : 6) {
             out.append(noteItem(n, group: "Top Hit"))
         }
         if !trimmed.isEmpty, StrongsId.normalize(trimmed) == nil {
@@ -1082,7 +1102,7 @@ struct CommandPalette: View {
         let lookup = NoteLookupResult(query: query, service: app.notes, revision: app.notesRevision)
         let hits = lookup.notes
         let excerpts = hits.reduce(into: [String: String]()) { excerpts, note in
-            excerpts[note.id] = noteSearchPreview(note, query: query)
+            excerpts[note.id] = noteSearchPreview(note, query: StickyQuery.filter(query) ?? query)
         }
         noteResults = (query, hits, excerpts, lookup.unavailable, lookup.revision)
     }

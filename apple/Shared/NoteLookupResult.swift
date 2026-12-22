@@ -14,7 +14,11 @@ struct NoteLookupResult {
         guard query.count >= 2 else { notes = []; unavailable = false; return }
         guard let service else { notes = []; unavailable = true; return }
         do {
-            notes = try service.searchNative(query, limit: limit)
+            if let filter = StickyQuery.filter(query) {
+                notes = try service.stickyNotes(matching: filter, limit: limit)
+            } else {
+                notes = try service.searchNative(query, limit: limit)
+            }
             unavailable = false
         } catch {
             notes = []

@@ -845,3 +845,32 @@ public final class NotesService: @unchecked Sendable {
         try db.run("UPDATE notes SET pinned = ? WHERE id = ?", [.integer(pinned ? 1 : 0), .text(noteId)]); onChange("note", noteId, "upsert")
     }
 }
+
+/// Quick-open scope shared by the Mac palette and iPhone Go.
+public enum StickyQuery {
+    public static func filter(_ input: String) -> String? {
+        let words = input.split(whereSeparator: { $0.isWhitespace })
+        guard let first = words.first, ["sti", "stic", "stick", "sticky", "stickies", "pinned"].contains(first.lowercased()),
+              words.count == 1 || ["sticky", "stickies", "pinned"].contains(first.lowercased()) else { return nil }
+        let skip = words.count > 1 && words[1].lowercased() == "notes" ? 2 : 1
+        return words.dropFirst(skip).joined(separator: " ")
+    }
+}
+
+extension NotesService {
+    /// Filter before limiting so older pins can still be found in large libraries.
+    public func stickyNotes(matching filter: String, limit: Int = 6) throws -> [Note] {
+        guard limit > 0 else { return [] }
+        let order = " ORDER BY updated_at DESC, id ASC LIMIT ?"
+        let scope = " FROM notes WHERE pinned = 1 AND deleted_at IS NULL"
+        if filter.isEmpty {
+            return try db.query("SELECT *" + scope + order, [.integer(Int64(limit))]).map(Self.note)
+        }
+        // Keep matching literal (even for % and _) and avoid loading nonmatching note bodies.
+        let fields = "lower(coalesce(title,'') || ' ' || coalesce(content,''))"
+        let words = filter.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard words.count <= 64 else { return [] }
+        let matches = words.map { _ in " AND instr(\(fields),lower(?)) > 0" }.joined()
+        return try db.query("SELECT *" + scope + matches + order, words.map { .text($0) } + [.integer(Int64(limit))]).map(Self.note)
+    }
+}
