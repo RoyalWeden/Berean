@@ -17,10 +17,12 @@ private final class SearchHighlightCache {
     private(set) var failedVisit: SearchHighlightVisit?
     @ObservationIgnored private var visit: SearchHighlightVisit?
     @ObservationIgnored private var chapters: [ChapterEdition: [Int: [Highlight]]] = [:]
+    @ObservationIgnored private var chapterOrder: [ChapterEdition] = []
     @ObservationIgnored private var failedChapters: Set<ChapterEdition> = []
 
     func marks(_ hit: ScriptureHit, visit: SearchHighlightVisit, service: HighlightsService?) -> [Highlight]? {
         if self.visit != visit {
+            chapterOrder.removeAll(keepingCapacity: true)
             chapters.removeAll(keepingCapacity: true)
             failedChapters.removeAll(keepingCapacity: true)
             failedVisit = nil
@@ -34,6 +36,8 @@ private final class SearchHighlightCache {
             if failedVisit == nil { failedVisit = visit }
             return nil
         }
+        if chapterOrder.count >= 96 { chapters.removeValue(forKey: chapterOrder.removeFirst()) }
+        chapterOrder.append(key)
         chapters[key] = loaded
         return loaded[hit.verseNum] ?? []
     }
@@ -507,7 +511,7 @@ struct ScriptureSearchView: View {
             .presentationDetents([.large])
         }
         #endif
-        .onAppear { if query.isEmpty { fieldFocused = true } }
+        .onAppear { if query.isEmpty, app.activeTab?.id == tabId { fieldFocused = true } }
         .onChange(of: query) { _, newQuery in field = newQuery }
         .task(id: chapterValidationInput) { [chapterValidationInput] in await checkChapter(chapterValidationInput) }
         .task(id: activeSearchRequest) { [activeSearchRequest] in

@@ -123,7 +123,7 @@ struct LexiconSearchView: View {
         .onChange(of: context) { _, requested in startSearch(requested) }
         .onAppear {
             #if os(macOS)
-            focused = true
+            if app.activeTab?.id == tabId { focused = true }
             #endif
             startSearch(context)
         }
@@ -142,7 +142,22 @@ struct LexiconSearchView: View {
     }
 
     private func startSearch(_ requested: ScrollContext) {
-        guard ownsSearch(requested) else { return }
+        if !ownsSearch(requested) {
+            // A passive pane may have a cold cache. Hydrate only its local
+            // response without mutating history, focus or the saved query.
+            guard !requested.query.isEmpty, response?.context != requested,
+                  isPassive(requested) else { return }
+            searchTask?.cancel()
+            searchTask = Task { @MainActor in
+                let found = await app.lexicon.search(requested.query, lang: requested.lang)
+                guard !Task.isCancelled, isPassive(requested) else { return }
+                let seen = Set(found.map(\.strongsNum))
+                let folded = await app.lexicon.searchFoldedTransliteration(requested.query, lang: requested.lang)
+                guard !Task.isCancelled, isPassive(requested) else { return }
+                response = Response(context: requested, entries: folded.filter { !seen.contains($0.strongsNum) } + found)
+            }
+            return
+        }
         // An explicit navigation request owns the field before its onChange
         // hydration runs. A queued local edit must not replace that newer intent.
         if let pending = app.lexiconSearchRequest, pending.tabID == tabId,
@@ -181,6 +196,15 @@ struct LexiconSearchView: View {
             app.lexiconSearchEntries[requested] = entries
             response = Response(context: requested, entries: entries)
         }
+    }
+
+    private func isPassive(_ requested: ScrollContext) -> Bool {
+        guard context == requested, app.activeTab?.id != tabId, let tab = app.findTab(tabId),
+              tab.tabType == .lexicon, tab.state["strongsNum"]?.stringValue?.string.isEmpty != false else { return false }
+        if let live = app.lexiconSearches[tabId] {
+            return ScrollContext(query: live.query, lang: live.lang) == requested
+        }
+        return Self.savedContext(tab) == requested
     }
 
     private func ownsSearch(_ requested: ScrollContext) -> Bool {

@@ -347,7 +347,8 @@ final class AppModel {
         try Task.checkCancellation()
         // An edit during parsing must not publish stale note titles or resurrect trashed notes.
         guard notesRevision == revision else { return try await notesCitingStrongs(number) }
-        preparedStrongsNotes = (revision, index)
+        // A pressure purge can detach this task without cancelling live readers.
+        if strongsNotesIndex?.task == task { preparedStrongsNotes = (revision, index) }
         return index.notes(citing: number)
     }
 
@@ -478,7 +479,7 @@ final class AppModel {
     var crashReport: CrashSummary?
     @ObservationIgnored private var crashReporter: CrashReporter?
     @ObservationIgnored private var memoryPressure: DispatchSourceMemoryPressure?
-    @ObservationIgnored var visibleReaderEditions: [UUID: ChapterEdition] = [:]
+    @ObservationIgnored var visibleReaderEditions: [UUID: Set<ChapterEdition>] = [:]
 
     // Only derived data. Never discard open editors, pending saves, history,
     // selection, scroll anchors or a chapter on which a visible pane depends.
@@ -490,6 +491,7 @@ final class AppModel {
         scriptureSearchResults.removeAll()
         searchChapterAvailability.removeAll()
         strongsNotesIndex = nil
+        preparedStrongsNotes = nil
         NoteTableLayout.releaseCachedImages()
         #if os(iOS)
         navigationPageImages = Array(navigationPageImages.suffix(2))

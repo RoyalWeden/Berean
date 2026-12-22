@@ -254,7 +254,7 @@ extension AppModel {
 
     func trimReaderChapters(to limit: Int) {
         guard readerChapterOrder.count > limit else { return }
-        var protected = Set(visibleReaderEditions.values)
+        var protected = Set(visibleReaderEditions.values.joined())
         if let tab = activeTab, tab.tabType == .bible { protected.insert(ChapterEdition(BibleState(tab.state))) }
         while readerChapterOrder.count > limit,
               let index = readerChapterOrder.firstIndex(where: { !protected.contains($0) }) {
@@ -1004,7 +1004,9 @@ struct ScriptureView: View {
             } else { chapterBody(st) }
         }
         .overlay(alignment: .topLeading) { noteReturnPill(st) }
-        .onChange(of: edition, initial: true) { _, current in app.visibleReaderEditions[readerInstance] = current }
+        .onChange(of: Set(strongsEditions + [edition]), initial: true) { _, current in
+            app.visibleReaderEditions[readerInstance] = current
+        }
         .onDisappear { app.visibleReaderEditions.removeValue(forKey: readerInstance) }
         #if os(iOS)
         .navigationTitle(Reference.readerChapterLabel(st.bookId, st.chapter, textId: st.translation))
