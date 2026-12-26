@@ -48,25 +48,54 @@ precondition(padded.isSingleWord && padded.text == "faith" && padded.mode == .ph
 precondition(phrase.isPhrase)
 print("Scripture display checks passed for phrases, prefixes, numbers, mixed Strong’s, replacements and compact rows")
 
-// Set the first argument to the repository data directory to check the real
-// FTS engine as well. BibleService opens only the bundled edition, read-only.
+// Pass the repository data directory to check real FTS results. BibleService
+// opens the bundled editions read-only. No user library or sync is involved.
 if let directory = CommandLine.arguments.dropFirst().first {
-    let bible = BibleService { $0 == "kjva" ? directory + "/kjva.db" : nil }
-    let cases: [(String, WordMode)] = [("faith", .all), ("faith", .phrase),
-                                         ("“the beginning”", .any), ("faith hope", .all)]
-    for (raw, mode) in cases {
+    let bible = BibleService { id in
+        switch id {
+        case "kjva": directory + "/kjva.db"
+        case "lxx": directory + "/lxx_brenton.db"
+        default: nil
+        }
+    }
+    func check(_ raw: String, mode: WordMode, edition: String = "kjva",
+               section: String? = nil, allowedBooks: Set<String>? = nil) async -> Int {
         let query = ScriptureDisplayQuery(raw, mode: mode)
-        let result = await ScriptureSearch.run(query.text, in: ["kjva"], mode: query.mode,
+        let result = await ScriptureSearch.run(query.text, in: [edition], mode: query.mode, testament: section,
                                                 replacer: false, bible: bible)
         precondition(!result.hits.isEmpty)
         let display = ScriptureMatchDisplay(query: query, replacerEnabled: false, rules: [])
         for hit in result.hits {
+            precondition(hit.textId == edition && allowedBooks?.contains(hit.bookId) != false)
             let emphasis = display.ranges(in: hit.text)
             precondition(!emphasis.isEmpty, "Missing emphasis in \(hit.bookId) \(hit.chapter):\(hit.verseNum)")
             if query.mode == .phrase {
-                precondition(emphasis.allSatisfy { ScriptureSearch.stripForPhrase(String(hit.text[$0])) == query.text })
+                let expected = ScriptureSearch.stripForPhrase(query.text)
+                precondition(emphasis.allSatisfy { ScriptureSearch.stripForPhrase(String(hit.text[$0])) == expected })
             }
         }
-        print("KJVA \(raw) (\(query.mode.rawValue)): \(result.hits.count) matching verses checked")
+        return result.hits.count
     }
+    let prefix = await check("faith", mode: .all)
+    let whole = await check("faith", mode: .phrase)
+    let quoted = await check("“the beginning”", mode: .any)
+    let both = await check("faith hope", mode: .all)
+    precondition(prefix > whole)
+    print("KJVA faith prefix \(prefix), whole word \(whole), quoted phrase \(quoted), all words \(both)")
+
+    var sectionChecks = 0
+    for edition in ["kjva", "lxx"] {
+        let books = await bible.getBooks(edition)
+        if edition == "lxx" && books.isEmpty { print("LXX unavailable. Skipping LXX sections."); continue }
+        let sections = Set(books.map(\.testament))
+        precondition(sections.contains("OT") && sections.contains("Apocrypha"))
+        precondition(sections.contains("NT") == (edition == "kjva"))
+        for section in ["OT", "Apocrypha", "NT"] where sections.contains(section) {
+            let ids = Set(books.filter { $0.testament == section }.map(\.id))
+            for (raw, mode): (String, WordMode) in [("father", .all), ("father", .phrase), ("“the Lord”", .all)] {
+                sectionChecks += await check(raw, mode: mode, edition: edition, section: section, allowedBooks: ids)
+            }
+        }
+    }
+    print("\(sectionChecks) section-filtered result rows checked")
 }
