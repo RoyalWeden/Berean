@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SOURCE_TREES = ("apple", "Packages/BereanKit")
 FIXTURES = ("RouteCheck.swift", "MarkerCheck.swift", "LiveViewportCheck.swift", "VerseNoteCheck.swift", "DraftDepartureCheck.swift", "PaneCheck.swift",
-            "PairCheck.swift")
+            "PairCheck.swift", "HistoryCardCheck.swift")
 ROOT_ANCHORS = {
     "apple/BereanMac/MacRootView.swift": "        .background { NativeDividerCursorRegions() }",
     "apple/BereanIOS/IOSRootView.swift": (

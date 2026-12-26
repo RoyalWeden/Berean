@@ -58,11 +58,14 @@ The launch above runs the route matrix. For each additional fixture, repeat the 
 | Reader markers | `--markers-74` | `markers` |
 | Rejected note save and retry | `--draft-74` | `draft` |
 | Live viewport | `--live-74` | `live` |
+| History cards | `--cards-74` | `cards` |
 | Paired tabs | `--pairs-74` | `pairs` |
 | Nested verse editor | `--note-return-74` | `verse-nested` |
 | Direct verse editor | `--note-return-74 --direct-74` | `verse-direct` |
 
 Find the iPhone reports in `Documents` inside the data directory printed by `xcrun simctl get_app_container "$qa_udid" com.berean.native.ios.dev data`. On both platforms the reports are named `study-navigation-<profile>-<suffix>.txt`. Check for `START`, the fixture's summary (`MATRIX`, `MARKERS`, `DRAFT`, `LIVE`, or `EDITOR`), and `DONE` with zero failures. Both editor modes should finish with their own `EDITOR` line. A `DONE` line alone can follow a failed assertion.
+
+The `cards` fixture starts with two selected ranges. Verify a cancelled swipe, a replacement gesture, 128 progress updates, eight alternating releases, repeated release of each visit, and a memory-warning notification during another drag. The notification is sent only in the temporary simulator app. It tests cleanup and retry, without applying system memory pressure. Repeat with an actual finger to assess perceived smoothness.
 
 The `pairs` fixture shares the Mac split fixture's 14 documents. Expect 182 ordered pairs. Each one opens the partner, returns to the source, reselects the partner and unpairs without changing order or count. A view probe checks that only one tab host is visible. The first case also rejects leaving a document during pairing and during a side switch. Separately tap the passage controls, edit a note and try the two sides with VoiceOver. Only these interactive checks can establish whether the controls are accessible under the pair row.
 

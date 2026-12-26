@@ -10,7 +10,7 @@ enum StudyNavigationDebugHost {
     private static var started = false
 
     private enum Fixture: String {
-        case routes, markers, draft, panes, drops, scale, pairs, live, verseNested = "verse-nested", verseDirect = "verse-direct"
+        case routes, markers, draft, panes, drops, scale, pairs, cards, live, verseNested = "verse-nested", verseDirect = "verse-direct"
 
         static func requested(in arguments: [String]) -> Self {
             let markers = arguments.contains("--markers-74")
@@ -21,11 +21,13 @@ enum StudyNavigationDebugHost {
             let panes = arguments.contains("--panes-74")
             let drops = arguments.contains("--drops-74")
             let pairs = arguments.contains("--pairs-74")
+            let cards = arguments.contains("--cards-74")
             let scale = arguments.contains("--pane-scale-74")
-            guard [markers, live, verse, draft, panes, drops, scale, pairs].filter({ $0 }).count <= 1, !direct || verse else {
+            guard [markers, live, verse, draft, panes, drops, scale, pairs, cards].filter({ $0 }).count <= 1, !direct || verse else {
                 fatalError("Select one study-navigation fixture. --direct-74 requires --note-return-74.")
             }
             if pairs { return .pairs }
+            if cards { return .cards }
             if panes { return .panes }
             if drops { return .drops }
             if scale { return .scale }
@@ -53,7 +55,8 @@ enum StudyNavigationDebugHost {
 
     #if targetEnvironment(simulator)
     static func start(_ app: AppModel, phone: IOSRootView) async {
-        await start(app, split: { log in await phone.runStudyPairs(log: log) })
+        await start(app, split: { log in await phone.runStudyPairs(log: log) },
+                    cards: { log in await phone.runHistoryCardCheck(log: log) })
     }
     #endif
 
@@ -63,9 +66,9 @@ enum StudyNavigationDebugHost {
     }
     #endif
 
-    typealias SplitCheck = @MainActor (@MainActor (String) -> Void) async -> Void
+    typealias WindowCheck = @MainActor (@MainActor (String) -> Void) async -> Void
 
-    static func start(_ app: AppModel, split: SplitCheck? = nil) async {
+    static func start(_ app: AppModel, split: WindowCheck? = nil, cards: WindowCheck? = nil) async {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("--study-73"), !started else { return }
         let fixture = Fixture.requested(in: arguments)
@@ -112,6 +115,9 @@ enum StudyNavigationDebugHost {
             #endif
             guard let split else { fatalError("A study window is required.") }
             await split(log)
+        case .cards:
+            guard let cards else { fatalError("History card checks require the pinned simulator.") }
+            await cards(log)
         case .draft:
             await DraftDepartureCheck.run(app, log: log)
         case .live, .verseNested, .verseDirect:

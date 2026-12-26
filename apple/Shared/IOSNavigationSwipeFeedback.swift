@@ -409,25 +409,50 @@ struct IOSHistorySnapshotSource: UIViewRepresentable {
     func updateUIView(_ view: UIView, context: Context) { controller.anchor = view }
 }
 
-/// Interactive cards use the actual page image at the stored reading/search position.
-/// Only the foreground image moves during a drag; the model remains on its source visit.
-struct IOSHistoryPageTransition: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// Only the moving card observes progress. A drag should not reconstruct the
+/// navigation stack, reconfigure the recognizer or lay out the live reader
+/// for every change of the finger position.
+@MainActor @Observable
+final class IOSHistorySwipePreview {
+    let id = UUID()
+    private let began = CACurrentMediaTime()
+    let forward: Bool
+    var progress: CGFloat
+    let title: String
     let outgoing: UIImage?
     let destination: UIImage?
-    let title: String
-    let progress: CGFloat
-    let direction: CGFloat
+
+    init(forward: Bool, progress: CGFloat, title: String, outgoing: UIImage?, destination: UIImage?) {
+        self.forward = forward
+        self.progress = progress
+        self.title = title
+        self.outgoing = outgoing
+        self.destination = destination
+    }
+
+    var needsSettlement: Bool {
+        HorizontalNavigationIntent.needsSettlement(began: began, ended: CACurrentMediaTime())
+    }
+}
+
+/// Interactive cards use the actual page image at the stored reading/search position.
+/// Only the foreground image moves during a drag. The model remains on its source visit.
+struct IOSHistoryPageTransition: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+    let preview: IOSHistorySwipePreview
 
     var body: some View {
+        let progress = preview.progress
+        let direction: CGFloat = (preview.forward ? -1 : 1) * (layoutDirection == .rightToLeft ? -1 : 1)
         GeometryReader { geometry in
             let width = geometry.size.width
             ZStack {
                 Color(uiColor: .systemBackground)
-                page(destination, size: geometry.size)
+                page(preview.destination, size: geometry.size)
                     .offset(x: reduceMotion ? 0 : -direction * width * 0.22 * (1 - progress))
                     .overlay { Color.black.opacity(reduceMotion ? 0 : 0.12 * (1 - progress)) }
-                page(outgoing, size: geometry.size)
+                page(preview.outgoing, size: geometry.size)
                     .clipShape(.rect(cornerRadius: !reduceMotion && progress > 0 ? 18 : 0))
                     .shadow(color: .black.opacity(reduceMotion ? 0 : 0.22), radius: reduceMotion ? 0 : 14, x: -direction * 4)
                     .offset(x: reduceMotion ? 0 : direction * width * progress)
@@ -445,7 +470,7 @@ struct IOSHistoryPageTransition: View {
             // A page that never rendered (or whose bounded image expired) has no honest screenshot.
             VStack(spacing: 12) {
                 Image(systemName: "rectangle.on.rectangle").font(.largeTitle).foregroundStyle(.secondary)
-                Text(title).font(.headline).multilineTextAlignment(.center)
+                Text(preview.title).font(.headline).multilineTextAlignment(.center)
                 Text("Page preview unavailable").font(.callout).foregroundStyle(.secondary)
             }
             .padding(24).frame(width: size.width, height: size.height)

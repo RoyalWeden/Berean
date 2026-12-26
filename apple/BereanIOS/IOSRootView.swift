@@ -156,19 +156,7 @@ struct IOSRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var showArchive = false
-    private struct HistorySwipePreview {
-        let id = UUID()
-        let began = CACurrentMediaTime()
-        var needsSettlement: Bool {
-            HorizontalNavigationIntent.needsSettlement(began: began, ended: CACurrentMediaTime())
-        }
-        let forward: Bool
-        var progress: CGFloat
-        let title: String
-        let outgoing: UIImage?
-        let destination: UIImage?
-    }
-    @State private var historySwipe: HistorySwipePreview?
+    @State private var historySwipe: IOSHistorySwipePreview?
     @State private var completingHistorySwipe = false
     @State private var historySnapshotSource = IOSHistorySnapshotController()
 
@@ -311,6 +299,9 @@ struct IOSRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             app.chapterSwipePreview?.reset()
+            // Free both frames held by an uncommitted edge pull. An accepted
+            // release still owns its single navigation until it settles.
+            if !completingHistorySwipe { clearHistorySwipe() }
             historySnapshotSource.presentedSource = nil
         }
         .onDisappear {
@@ -320,9 +311,7 @@ struct IOSRootView: View {
         }
         .overlay {
             if let preview = historySwipe {
-                IOSHistoryPageTransition(outgoing: preview.outgoing, destination: preview.destination,
-                    title: preview.title, progress: preview.progress,
-                    direction: (preview.forward ? -1 : 1) * (layoutDirection == .rightToLeft ? -1 : 1))
+                IOSHistoryPageTransition(preview: preview)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -712,7 +701,7 @@ struct IOSRootView: View {
             if historySwipe == nil, let target = app.historyPagePreview(forward: forward) {
                 let outgoing = historySnapshotSource.frozenOutgoing ?? historySnapshotSource.capture()
                 historySnapshotSource.frozenOutgoing = outgoing
-                historySwipe = HistorySwipePreview(forward: forward, progress: progress,
+                historySwipe = IOSHistorySwipePreview(forward: forward, progress: progress,
                     title: target.title, outgoing: outgoing, destination: target.image)
             } else if !completingHistorySwipe { historySwipe?.progress = progress }
             app.exerciseNavigationGestureRaceIfRequested("history")
