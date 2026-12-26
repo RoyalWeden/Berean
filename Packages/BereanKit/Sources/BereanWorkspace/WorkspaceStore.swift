@@ -10,9 +10,13 @@ public final class WorkspaceStore {
     public var sessions: [Session] {
         // A navigation can replace the note being edited without changing
         // tab ID, count or order. Invalidate on every canonical write.
-        didSet { paneIndex = nil }
+        didSet {
+            paneIndex = nil
+            activePosition = nil
+        }
     }
     @ObservationIgnored private var paneIndex: WindowPanes.Index?
+    @ObservationIgnored private var activePosition: (workspace: Int, space: SpaceId, offset: Int)?
     public var displayOrders: [String: [String]]
     public var archivedGroups: [ArchivedGroup]
     public private(set) var orderKeys: TabPersistence.OrderKeyMaps
@@ -30,6 +34,23 @@ public final class WorkspaceStore {
     }
 
     public var canPersist: Bool { service != nil }
+
+    /// Toolbars, gestures and panes ask for the same selection many times
+    /// during one display pass. Remember only its address, and read the tab
+    /// itself from the observed session even when that address is warm.
+    public func activeTab(in workspace: Int, space: SpaceId) -> Tab? {
+        guard sessions.indices.contains(workspace) else { return nil }
+        let source = sessions[workspace]
+        guard let id = source.activeTabId[space] ?? nil else { return nil }
+        let tabs = source.tabs(in: space)
+        if let position = activePosition, position.workspace == workspace, position.space == space,
+           tabs.indices.contains(position.offset), tabs[position.offset].id == id {
+            return tabs[position.offset]
+        }
+        guard let offset = tabs.firstIndex(where: { $0.id == id }) else { return nil }
+        activePosition = (workspace, space, offset)
+        return tabs[offset]
+    }
 
     /// Retain at most one workspace's index across drag samples. Reading
     /// sessions on each call preserves observation even on a cache hit. The

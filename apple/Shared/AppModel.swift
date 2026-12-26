@@ -1274,7 +1274,7 @@ final class AppModel {
 
     func tabs(in space: SpaceId) -> [BereanWorkspace.Tab] { session.tabs(in: space) }
     func activeTabId(in space: SpaceId) -> String? { session.activeTabId[space] ?? nil }
-    var activeTab: BereanWorkspace.Tab? { activeTabId(in: activeSpace).flatMap { id in tabs(in: activeSpace).first { $0.id == id } } }
+    var activeTab: BereanWorkspace.Tab? { workspaceStore.activeTab(in: sessionIndex, space: activeSpace) }
 
     var activeReaderState: BibleState? {
         guard let tab = activeTab, tab.tabType == .bible else { return nil }
@@ -2647,8 +2647,9 @@ final class AppModel {
     }
 
     var navigationGestureVisit: NavigationGestureVisit {
-        NavigationGestureVisit(workspaceID: currentSessionId, tabID: activeTab?.id,
-            kind: activeTab?.type ?? "", location: activeTab.map(Self.navigationGestureLocation) ?? "",
+        let current = activeTab
+        return NavigationGestureVisit(workspaceID: currentSessionId, tabID: current?.id,
+            kind: current?.type ?? "", location: current.map(Self.navigationGestureLocation) ?? "",
             generation: navigationGestureGeneration)
     }
 

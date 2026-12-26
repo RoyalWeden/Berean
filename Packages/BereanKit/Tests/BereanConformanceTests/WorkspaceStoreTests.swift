@@ -75,6 +75,49 @@ struct WorkspaceStoreTests {
         #expect(probe.changes == 1)
     }
 
+    @Test func activeTabReadsCanonicalValueAcrossSpacesAndWorkspaceReplacement() {
+        var primary = fixture()
+        primary.tabs[.notes] = [Tab(id: "note", spaceId: .notes, type: "note", title: "Journal")]
+        primary.activeTabId[.notes] = "note"
+        var secondary = fixture()
+        secondary.id = "other"
+        secondary.activeTabId[.scripture] = "psalm"
+        let store = WorkspaceStore(sessions: [primary, secondary])
+        #expect(store.activeTab(in: 0, space: .scripture)?.id == "john")
+        #expect(store.activeTab(in: 0, space: .notes)?.id == "note")
+        #expect(store.activeTab(in: 1, space: .scripture)?.id == "psalm")
+        store.sessions[1].tabs[.scripture]?.reverse()
+        #expect(store.activeTab(in: 1, space: .scripture)?.id == "psalm")
+        store.sessions[1].tabs[.scripture]?[0].title = "New title"
+        #expect(store.activeTab(in: 1, space: .scripture)?.title == "New title")
+        store.sessions[1].activeTabId[.scripture] = "john"
+        #expect(store.activeTab(in: 1, space: .scripture)?.id == "john")
+        store.sessions.removeFirst()
+        #expect(store.activeTab(in: 1, space: .scripture) == nil)
+        #expect(store.activeTab(in: 0, space: .scripture)?.id == "john")
+        store.sessions[0].tabs[.scripture]?.removeLast()
+        #expect(store.activeTab(in: 0, space: .scripture) == nil)
+        #expect(store.activeTab(in: 0, space: .notes) == nil)
+        store.sessions.removeAll()
+        #expect(store.activeTab(in: 0, space: .scripture) == nil)
+    }
+
+    @Test func warmSelectionRemainsObservedAndPreservesFirstMatch() {
+        final class Probe: @unchecked Sendable { var changes = 0 }
+        let store = WorkspaceStore(sessions: [fixture()])
+        store.sessions[0].activeTabId[.scripture] = "psalm"
+        #expect(store.activeTab(in: 0, space: .scripture)?.title == "Psalm 3")
+        let probe = Probe()
+        withObservationTracking {
+            _ = store.activeTab(in: 0, space: .scripture)
+        } onChange: { probe.changes += 1 }
+        // Even a malformed older workspace with duplicate IDs must return
+        // the first canonical value, never a previously resolved offset.
+        store.sessions[0].tabs[.scripture]?[0].id = "psalm"
+        #expect(probe.changes == 1)
+        #expect(store.activeTab(in: 0, space: .scripture)?.title == "John 1")
+    }
+
     @Test func unavailablePersistenceDoesNotAcceptUncommittedOrderKeys() throws {
         let store = WorkspaceStore(sessions: [fixture()])
         #expect(!store.canPersist)
