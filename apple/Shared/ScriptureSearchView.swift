@@ -258,10 +258,15 @@ struct ScriptureSearchView: View {
     @Environment(AppModel.self) private var app
     let tabId: String
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var keyboardResult: String?
     @State private var editedField: String?
     private var field: String {
         get { editedField ?? query }
-        nonmutating set { editedField = newValue }
+        nonmutating set {
+            if newValue != field { keyboardResult = nil }
+            editedField = newValue
+        }
     }
     /// Verses of context shown around each result (original Compact / ±1 / ±2 modes); a local display preference.
     @AppStorage("searchResultContext") private var resultContext = 0
@@ -472,6 +477,9 @@ struct ScriptureSearchView: View {
             searchContent.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         #if os(macOS)
+        .onChange(of: fieldFocused) { if !fieldFocused { keyboardResult = nil } }
+        .onChange(of: scrollContext) { keyboardResult = nil }
+        .onChange(of: collapsedStore) { keyboardResult = nil }
         .navigationTitle(query.isEmpty ? "Search" : "Search: \(query)")
         #endif
         #if os(iOS)
@@ -555,6 +563,12 @@ struct ScriptureSearchView: View {
             }
             else if query.utf16.count < 2, !tagSelection.ids.isEmpty { taggedResults }
             else if query.isEmpty { historyView }
+            else if query.utf16.count < 2 {
+                Label("Enter at least two characters to search.", systemImage: "magnifyingglass")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
             else { VStack(spacing: 0) { resultsView } }
         }
     }
@@ -578,6 +592,19 @@ struct ScriptureSearchView: View {
                 TextField("Words, “exact phrase”, or Strong's number", text: Binding(get: { field }, set: { field = $0 }))
                     .textFieldStyle(.plain)
                     .focused($fieldFocused)
+                    #if os(macOS)
+                    .onKeyPress(.return) {
+                        guard keyboardResult != nil, field == query else { return .ignored }
+                        submit()
+                        return .handled
+                    }
+                    .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { key in
+                        guard key.modifiers.intersection([.shift, .command, .option, .control]).isEmpty,
+                              moveResult(by: key.key == .downArrow ? 1 : -1) else { return .ignored }
+                        return .handled
+                    }
+                    .accessibilityHint("Use Up and Down to choose a result, then Return to open it.")
+                    #endif
                     .onSubmit(submit)
                     .autocorrectionDisabled()
                     .frame(minWidth: 80)
@@ -723,7 +750,7 @@ struct ScriptureSearchView: View {
             Label(scopeLabel, systemImage: "books.vertical")
                 .foregroundStyle(hasNarrowedScope ? Color.accentColor : Color.primary)
                 .lineLimit(1)
-                .frame(maxWidth: 150)
+                .frame(maxWidth: 150, alignment: .trailing)
                 .padding(.horizontal, 6)
                 .frame(height: headerControlSize)
                 .contentShape(.rect)
@@ -952,7 +979,36 @@ struct ScriptureSearchView: View {
 
     // MARK: running
 
+    #if os(macOS)
+    // Keyboard traversal follows the same grouped order as the result list.
+    // An edited field must submit its new text, never open a stale selection.
+    private var keyboardHits: [ScriptureHit] {
+        guard fieldFocused, field == query, query.utf16.count >= 2,
+              chapterStatus == .ready, !searchPending, crossRefTarget == nil else { return [] }
+        let ordered = groups
+        let hidden = shownCollapsed(ordered, scrollContext)
+        return ordered.filter { !hidden.contains($0.title) }.flatMap(\.hits)
+    }
+
+    private func moveResult(by delta: Int) -> Bool {
+        let hits = keyboardHits
+        guard !hits.isEmpty else { return false }
+        let current = keyboardResult.flatMap { id in hits.firstIndex { resultID($0) == id } } ?? -1
+        let next = min(hits.count - 1, current + delta)
+        guard next >= 0 else { keyboardResult = nil; return current >= 0 }
+        keyboardResult = resultID(hits[next])
+        return true
+    }
+    #endif
+
     func submit() {
+        #if os(macOS)
+        if let id = keyboardResult, let hit = keyboardHits.first(where: { resultID($0) == id }) {
+            keyboardResult = nil
+            openResult(hit, passage: ResolvedPassage(textId: hit.textId, bookId: hit.bookId, chapter: hit.chapter, verse: hit.verseNum))
+            return
+        }
+        #endif
         let q = field.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else {
             clearQuery()
@@ -1246,7 +1302,7 @@ struct ScriptureSearchView: View {
                                     let id = "group:" + group.title
                                     app.searchResultAnchors[tabId]?.removeValue(forKey: scrollContext)
                                     app.rememberSearchViewport(tabId: tabId, context: scrollContext, row: id, persist: true)
-                                    withAnimation(.snappy) { proxy.scrollTo(id, anchor: .top) }
+                                    withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(id, anchor: .top) }
                                 }
                             }
                         } label: {
@@ -1264,6 +1320,11 @@ struct ScriptureSearchView: View {
                         .help("Jump to a \(grouping == "book" ? "book" : "text") in the results")
                     }
                 }
+                #if os(macOS)
+                .onChange(of: keyboardResult) { _, id in
+                    if let id, rowIDs.contains(id) { proxy.scrollTo(id) }
+                }
+                #endif
                 .modifier(SearchResultScrollRestoration(model: app, tabId: tabId, context: context, containsRow: rowIDs.contains))
             }
             .id(searchPending ? nil : scrollContext)
@@ -1301,14 +1362,17 @@ struct ScriptureSearchView: View {
     private func groupHeader(_ group: Group, collapsed: Bool, context: ScriptureSearchScrollContext) -> some View {
         Button { toggleGroup(group, context: context) } label: {
             HStack(spacing: 6) {
-                Text(group.title).font(.caption.weight(.semibold)).foregroundStyle(.primary)
+                Text(group.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Text(group.hits.count.formatted()).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     .rotationEffect(.degrees(collapsed ? -90 : 0))
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16).padding(.vertical, 8)
+            .padding(.horizontal, 20).padding(.vertical, 8)
+            #if os(iOS)
+            .frame(minHeight: 44)
+            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
         }
@@ -1337,7 +1401,7 @@ struct ScriptureSearchView: View {
                 app.rememberSearchViewport(tabId: tabId, context: context, row: "group:" + group.title, persist: true)
             }
         }
-        withAnimation(.snappy) { collapsedStore = set.isEmpty ? "" : ([key] + set.sorted()).joined(separator: "\n") }
+        withAnimation(reduceMotion ? nil : .snappy) { collapsedStore = set.isEmpty ? "" : ([key] + set.sorted()).joined(separator: "\n") }
     }
 
     var groups: [Group] {
@@ -1413,7 +1477,7 @@ struct ScriptureSearchView: View {
                             Text(passage.label)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Color.accentColor)
-                            if grouping != "text" || scope == nil {
+                            if scope?.count != 1 && focusText == nil {
                                 Text(edition.short).font(.caption2.weight(.medium)).foregroundStyle(.secondary)
                                     .padding(.horizontal, 5).padding(.vertical, 1).background(Color.secondary.opacity(0.12), in: .capsule)
                             }
@@ -1441,6 +1505,11 @@ struct ScriptureSearchView: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(SearchResultButtonStyle())
+                #if os(macOS)
+                .background(keyboardResult == resultID(h) ? Color.accentColor.opacity(0.15) : .clear,
+                            in: .rect(cornerRadius: 7))
+                .accessibilityAddTraits(keyboardResult == resultID(h) ? .isSelected : [])
+                #endif
                 .contextMenu {
                     resultActions(h, passage: passage, marks: marks)
                 }
@@ -1627,7 +1696,8 @@ private struct SearchResultVerse: View {
     }
 
     private func verseText(_ segment: ScriptureHit) -> some View {
-        Text(highlighted(segment)).font(.callout).foregroundStyle(.secondary)
+        Text(highlighted(segment)).font(.body).foregroundStyle(.primary)
+            .lineSpacing(2)
             .lineLimit(fullVerse ? nil : 4)
     }
 }
