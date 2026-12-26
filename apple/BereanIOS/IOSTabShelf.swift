@@ -34,6 +34,36 @@ struct IOSTabShelf {
         }
     }
 
+    /// List scrolls to a row, not an individual card in the middle of that
+    /// row. Pinned and ordinary cards start new rows independently.
+    struct Target: Equatable {
+        let id: String
+        let row: Int
+        var shouldRevealOnOpen: Bool { row >= 3 }
+    }
+
+    static func target<T: Identifiable>(_ current: String?, pinned: [T], ordinary: [T], columns: Int) -> Target?
+    where T.ID == String {
+        guard let current, columns > 0 else { return nil }
+        if let index = pinned.firstIndex(where: { $0.id == current }) {
+            return Target(id: pinned[(index / columns) * columns].id, row: index / columns)
+        }
+        guard let index = ordinary.firstIndex(where: { $0.id == current }) else { return nil }
+        let preceding = pinned.isEmpty ? 0 : 1 + (pinned.count - 1) / columns
+        return Target(id: ordinary[(index / columns) * columns].id, row: preceding + index / columns)
+    }
+
+    struct Strip<T: Identifiable>: Identifiable where T.ID == String {
+        let id: String
+        let tabs: ArraySlice<T>
+    }
+
+    static func strips<T: Identifiable>(_ tabs: [T], columns: Int) -> [Strip<T>] where T.ID == String {
+        rows(count: tabs.count, columns: columns).map { range in
+            Strip(id: tabs[range.lowerBound].id, tabs: tabs[range])
+        }
+    }
+
     /// Group only one horizontal strip into each lazy List cell. A 30-tab
     /// workspace should never measure or load the previews of all 30 at once.
     static func columns(width: CGFloat, largeText: Bool) -> Int {

@@ -22,6 +22,7 @@ mkdir -p "$out"
     sed -n '/^func textInfo(/,/^}/p' apple/Shared/AppModel.swift
     sed -n '/^struct ResolvedPassage: Equatable {/,/\/\/\/ Ordinary Go reuse/p' apple/Shared/PassageResolver.swift | sed '$d'
     echo '}'
+    sed -n '/^struct ChapterEdition: Hashable {/,/^}/p' apple/Shared/ScriptureView.swift
     sed -n '/^func consecutiveVerseRuns(/,/^}/p' apple/Shared/ScriptureView.swift
     echo 'extension Reference {'
     sed -n '/^    static func readerChapterLabel(/,/^    }/p' apple/Shared/PassagePicker.swift

@@ -29,3 +29,81 @@ func makeNote(_ title: String, _ text: String, ref: String? = nil, meaning: Stri
     print("Tab excerpts passed formatting, title removal, drafts, empty notes, attachments, idioms, tables, Unicode and length limits.")
 }
 check()
+
+@MainActor
+func checkShelfSearch() {
+    func scripture(_ title: String, book: String, chapter: Int, selected: Int? = nil,
+                   viewport: Int, text: String = "kjva", viewportKey: String? = nil,
+                   compare: Bool = false) -> BereanWorkspace.Tab {
+        var reader = BibleState(bookId: book, chapter: chapter)
+        reader.verse = selected
+        reader.translation = text
+        reader.compareMode = compare
+        let position = ReaderViewport(offset: 360, verse: viewport)!
+        let state = ReaderViewports.updating(reader.object, chapter: viewportKey ?? ChapterEdition(reader).key,
+                                            position: position)
+        return BereanWorkspace.Tab(id: title, spaceId: .scripture, type: TabType.bible.rawValue, title: title, state: state)
+    }
+
+    func matches(_ query: String, _ tab: BereanWorkspace.Tab, liveVerse: Int? = nil) -> Bool {
+        let terms = query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace)
+        return tab.matchesShelfSearch(terms, liveVerse: liveVerse)
+    }
+
+    let selected = scripture("Psalms 29:3", book: "PSA", chapter: 29, selected: 3, viewport: 2)
+    let chapter = scripture("Romans 8", book: "ROM", chapter: 8, viewport: 28)
+    func preview(_ tab: BereanWorkspace.Tab, live: Int? = nil) -> Int? {
+        IOSTabExcerpt.previewVerse(tab, reader: BibleState(tab.state), liveVerse: live)
+    }
+    precondition(preview(selected) == 3 && preview(selected, live: 1) == 3)
+    precondition(preview(chapter) == 28 && preview(chapter, live: 12) == 12)
+    precondition(matches("Psalm 29:2", selected) && matches("Psalm 29:3", selected))
+    let genesis = scripture("Exodus 1", book: "GEN", chapter: 1, selected: 5, viewport: 18)
+    precondition(matches("Gen 1:1", genesis))
+    precondition(matches(" kjva   Genesis 1:18 ", genesis))
+    precondition(matches("Genesis 1:5", genesis))
+    precondition(matches("Exodus 1", genesis))
+    precondition(!matches("Exodus 1:18", genesis))
+    precondition(matches("Genesis 1:27", genesis, liveVerse: 27))
+    precondition(!matches("Genesis 1:18", genesis, liveVerse: 27))
+    precondition(!genesis.navigationSearchText.contains("1:18"))
+
+    let wrongChapter = scripture("Genesis 1", book: "GEN", chapter: 1, selected: 5, viewport: 18,
+                                 viewportKey: "kjva|GEN|2")
+    let wrongEdition = scripture("Genesis 1", book: "GEN", chapter: 1, selected: 5, viewport: 18,
+                                 viewportKey: "lxx|GEN|1")
+    let compare = scripture("Genesis 1", book: "GEN", chapter: 1, selected: 5, viewport: 18, compare: true)
+    for tab in [wrongChapter, wrongEdition, compare] {
+        precondition(!matches("Genesis 1:18", tab))
+        precondition(matches("Genesis 1:5", tab))
+    }
+
+    let psalm = scripture("Psalm 3", book: "PSA", chapter: 3, selected: 2, viewport: 5, text: "lxx")
+    precondition(matches("Brenton Psalm 3:4", psalm))
+    precondition(!matches("Psalm 3:5", psalm))
+
+    let merged = scripture("Psalm 115", book: "PSA", chapter: 115, selected: 1, viewport: 4, text: "lxx")
+    precondition(matches("Psalm 115:4–5 LXX", merged))
+    precondition(matches("Psalm 115:4", merged))
+    precondition(matches("Psalm 115:5", merged))
+
+    let recognitions = scripture("Recognitions", book: "RCL3", chapter: 10, selected: 1, viewport: 3, text: "recog_clement")
+    precondition(matches("Rec 3 20:3", recognitions))
+    precondition(!matches("Rec 3 10:3", recognitions))
+
+    let hermas = scripture("Hermas", book: "HER_MAN", chapter: 9, selected: 1, viewport: 7, text: "hermas_taylor")
+    precondition(matches("Taylor Mandate 5.2:7", hermas))
+    precondition(!matches("Mandate 5.1:7", hermas))
+
+    let letter = scripture("Letter of Jeremiah", book: "LJE", chapter: 1, selected: 1, viewport: 17, text: "lxx")
+    precondition(matches("Letter of Jeremiah 1:17", letter))
+    precondition(matches("Baruch 6:17", letter))
+    precondition(!matches("Letter of Jeremiah 6:17", letter))
+
+    let note = BereanWorkspace.Tab(id: "draft", spaceId: .notes, type: TabType.note.rawValue, title: "Study draft")
+    precondition(matches("draft Notes", note))
+    precondition(matches(" ", note))
+    precondition(!matches("Study 1:27", note, liveVerse: 27))
+    print("Tab search passed partial references, viewport precedence and isolation, aliases, reader numbering, and existing title and selection matches.")
+}
+checkShelfSearch()

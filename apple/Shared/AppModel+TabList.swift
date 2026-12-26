@@ -58,10 +58,19 @@ extension AppModel {
     func matchingOpenTabs(_ query: String, space: SpaceId? = nil) -> [BereanWorkspace.Tab] {
         let terms = query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace)
         return orderedTabs.filter { tab in
-            guard space == nil || tab.spaceId == space else { return false }
-            let searchableText = tab.navigationSearchText
-            return terms.allSatisfy { searchableText.localizedStandardContains(String($0)) }
+            (space == nil || tab.spaceId == space) && matchesOpenTab(tab, terms: terms)
         }
+    }
+
+    /// Match the visible excerpt as well as the saved title and selection.
+    /// Never load chapters or notes while filtering a workspace.
+    func matchesOpenTab(_ tab: BereanWorkspace.Tab, terms: [Substring], metadata: String? = nil) -> Bool {
+        guard !terms.isEmpty else { return true }
+        let liveVerse: Int?
+        if tab.tabType == .bible, let positions = scriptureReadingPositions[tab.id] {
+            liveVerse = positions[ChapterEdition(BibleState(tab.state)).key]?.verse
+        } else { liveVerse = nil }
+        return tab.matchesShelfSearch(terms, liveVerse: liveVerse, metadata: metadata)
     }
 
     struct WorkspaceTabMatch: Identifiable {
@@ -128,12 +137,15 @@ extension AppModel {
         return sameTitleIndices
     }
 
-    func matchingWorkspaceTabs(_ query: String) -> [WorkspaceTabMatch] {
+    func matchingWorkspaceTabs(_ query: String, excludingCurrent: Bool = false) -> [WorkspaceTabMatch] {
         let terms = query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace)
         guard !terms.isEmpty else { return [] }
         var direct: [WorkspaceTabMatch] = []
         var workspaceMatches: [WorkspaceTabMatch] = []
+        let activeID = activeTab?.id
+        if excludingCurrent && sessions.count < 2 { return [] }
         for (workspace, item) in zip(sessions, liveWorkspaceItems) {
+            if excludingCurrent && workspace.id == currentSessionId { continue }
             let tabsByID = Dictionary(uniqueKeysWithValues: workspace.allTabs.map { ($0.id, $0) })
             let displayName = item.displayName.replacingOccurrences(of: "–", with: "-")
             // A passage by itself should find the workspace and matching tabs, without listing every tab it contains.
@@ -144,8 +156,8 @@ extension AppModel {
             for tab in ordered {
                 let tabText = tab.navigationSearchText
                 let match = WorkspaceTabMatch(workspaceID: workspace.id, workspaceName: item.tabDestinationName, tab: tab,
-                                              sameTitleIndex: sameTitleIndices[tab.id], isCurrent: tab.id == activeTab?.id)
-                if terms.allSatisfy({ tabText.localizedStandardContains(String($0)) }) {
+                                              sameTitleIndex: sameTitleIndices[tab.id], isCurrent: tab.id == activeID)
+                if matchesOpenTab(tab, terms: terms, metadata: tabText) {
                     direct.append(match)
                 } else if terms.allSatisfy({ (tabText + " " + workspaceText).localizedStandardContains(String($0)) }) {
                     workspaceMatches.append(match)

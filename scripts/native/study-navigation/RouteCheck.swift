@@ -669,7 +669,25 @@ enum StudyRouteCheck {
                    "fixture did not warm detached workspace")
             // Exercise archive projection, search aliases, stable identity and
             // partial restore on real app records in the disposable workspace.
-            let first = app.openTab(.bible, in: .scripture, title: "Micah 7", state: BibleState(bookId: "MIC", chapter: 7).object)
+            let micah = BibleState(bookId: "MIC", chapter: 7)
+            let location = ChapterEdition(micah)
+            let saved = ReaderViewports.updating(micah.object, chapter: location.key,
+                                                   position: ReaderViewport(offset: 950, verse: 13))
+            let first = app.openTab(.bible, in: .scripture, title: "Micah 7", state: saved)
+            expect(app.matchingOpenTabs("Micah 7:13", space: .scripture).map(\.id) == [first],
+                   "tab filter failed to find saved reading position")
+            app.saveScripturePosition(tabId: first, edition: location,
+                                      position: ScriptureReadingPosition(offset: 1620, verse: 19))
+            let unfiltered = app.orderedTabs
+            expect(app.matchingOpenTabs("Micah 7:13").isEmpty &&
+                   app.matchingOpenTabs("Micah 7:19", space: .scripture).map(\.id) == [first] &&
+                   app.matchingOpenTabs("Micah 7:19", space: .notes).isEmpty,
+                   "tab search mixed stale and live positions or ignored its space")
+            expect(app.matchingWorkspaceTabs("Micah 7:19").contains { $0.tab.id == first && $0.isCurrent } &&
+                   !app.matchingWorkspaceTabs("Micah 7:19", excludingCurrent: true).contains { $0.tab.id == first },
+                   "other-workspaces section repeated the active tab")
+            expect(app.orderedTabs == unfiltered && app.activeTab?.id == first,
+                   "filtering changed tab order, state or selection")
             var searchState = JSObject()
             searchState["query"] = "Mercy test"
             let second = app.openTab(.search, in: .search, title: "Mercy test", state: searchState)
@@ -695,6 +713,9 @@ enum StudyRouteCheck {
                        "restore all left stale archive contents")
             } else { expect(false, "missing QA archive") }
             app.switchSession(originalWorkspace)
+            expect(app.matchingWorkspaceTabs("Micah 7:19", excludingCurrent: true).contains {
+                $0.workspaceID == disposable && $0.tab.id == first && !$0.isCurrent
+            }, "restoring or switching workspaces lost the saved address")
             expect(visitCount(scratch.id) == 900, "switching workspace released open tabs")
             app.deleteSession(disposable)
             expect(visitCount(scratch.id) == 0 && app.tabNavEntryCount == beforeScratchWorkspace,

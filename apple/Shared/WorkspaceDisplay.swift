@@ -1,4 +1,6 @@
 import SwiftUI
+import BereanBible
+import BereanReference
 import BereanWorkspace
 import BereanNotes
 
@@ -108,6 +110,40 @@ extension BereanWorkspace.Tab {
         let edition = tabType == .bible ? textInfo(BibleState(state).translation).name : ""
         return "\(title) \(navigationLabel) \(navigationDetail) \(edition) \(studyLocation ?? "")"
             .replacingOccurrences(of: "–", with: "-")
+    }
+
+    func shelfViewportVerse(in edition: ChapterEdition, liveVerse: Int? = nil) -> Int? {
+        liveVerse ?? ReaderViewports.position(in: state, chapter: edition.key)?.verse
+    }
+
+    func matchesShelfSearch(_ terms: [Substring], liveVerse: Int? = nil, metadata: String? = nil) -> Bool {
+        guard !terms.isEmpty else { return true }
+        let text = metadata ?? navigationSearchText
+        if terms.allSatisfy({ text.localizedStandardContains(String($0)) }) { return true }
+        guard tabType == .bible else { return false }
+        let reader = BibleState(state)
+        let edition = ChapterEdition(reader)
+        guard !reader.compareMode, let verse = shelfViewportVerse(in: edition, liveVerse: liveVerse) else { return false }
+
+        let numbers = PsalmSuperscription.readerVerseNumbers(verse, bookId: edition.book, chapter: edition.chapter,
+                                                              textId: edition.text)
+        let addresses = PassageAliases.annotationChapters(edition.book, chapter: edition.chapter,
+                                                         from: edition.text, to: edition.text)
+        let hermas = HermasText(textId: edition.text)
+        let context = "\(navigationDetail) \(textInfo(edition.text).name)"
+        // Keep each viewport address separate from imported titles and other
+        // aliases so their words and numbers cannot describe a different book.
+        return addresses.contains { address in
+            let first = Reference.bookChapterVerseLabel(address.bookId, chapter: address.chapter,
+                                                       verse: numbers.lowerBound, hermas: hermas)
+            var text = "\(first) \(context)"
+            if numbers.lowerBound != numbers.upperBound {
+                let last = Reference.bookChapterVerseLabel(address.bookId, chapter: address.chapter,
+                                                          verse: numbers.upperBound, hermas: hermas)
+                text = "\(first)-\(numbers.upperBound) \(last) \(context)"
+            }
+            return terms.allSatisfy { text.localizedStandardContains(String($0)) }
+        }
     }
 }
 

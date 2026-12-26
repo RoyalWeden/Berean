@@ -1090,6 +1090,18 @@ struct TabCardsSheet: View {
     @AppStorage("tabCardsLayout") private var layout = "automatic"
     @State private var openingCount: Int?
     @State private var shelfWidth: CGFloat = 390
+    @State private var shelfEditMode: EditMode = .inactive
+    @State private var revealRequest: RevealRequest?
+    @State private var listReady = false
+    @State private var showWorkspaces = false
+    @State private var showArchivedTabs = false
+
+    private struct RevealRequest: Equatable {
+        let workspace: String
+        let active: String
+        let explicit: Bool
+        let id = UUID()
+    }
     @ScaledMetric(relativeTo: .subheadline) private var cardBodyHeight: CGFloat = 146
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// "custom" = workspace order (drag in list mode); "recent" = most recently used first (original Recent/Custom sort).
@@ -1107,7 +1119,7 @@ struct TabCardsSheet: View {
         guard let undoArchiveID else { return nil }
         return app.archivedGroups.first { $0.id == undoArchiveID }
     }
-    private var showsTabSearch: Bool { !isSelecting && movedTabsNotice == nil && undoArchiveGroup == nil }
+    private var showsTabSearch: Bool { !shelfEditMode.isEditing && !isSelecting && movedTabsNotice == nil && undoArchiveGroup == nil }
     private var bottomClearance: CGFloat {
         showsTabSearch ? dockMetrics.clearance : max(dockMetrics.clearance, actionDockHeight + 12)
     }
@@ -1118,9 +1130,10 @@ struct TabCardsSheet: View {
     }
 
     private func shown(_ ordered: [BereanWorkspace.Tab], repeated: [String: Int]) -> [BereanWorkspace.Tab] {
-        let candidates = hasQuery ? app.matchingOpenTabs(query, space: spaceFilter) : ordered
-        return candidates.filter {
+        let terms = query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace)
+        return ordered.filter {
             matchesFilters($0) && (!repeatedTitlesOnly || repeated[$0.id] != nil)
+                && app.matchesOpenTab($0, terms: terms)
         }
     }
 
@@ -1150,6 +1163,20 @@ struct TabCardsSheet: View {
     }
 
     var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                shelfContent(proxy)
+            }
+            .navigationDestination(isPresented: $showWorkspaces) { SessionsPage(closeTabs: { dismiss() }) }
+            .navigationDestination(isPresented: $showArchivedTabs) { ArchivedTabsPage(onOpen: { dismiss() }) }
+        }
+    }
+
+    private var gridColumns: Int {
+        IOSTabShelf.columns(width: shelfWidth, largeText: dynamicTypeSize >= .xxLarge)
+    }
+
+    private func shelfContent(_ proxy: ScrollViewProxy) -> some View {
         let ordered = app.orderedTabs
         let size = openingCount ?? ordered.count
         let grid = IOSTabShelf.showsGrid(preference: layout, workspaceSize: size)
@@ -1157,111 +1184,162 @@ struct TabCardsSheet: View {
         let sameTitleIndices = AppModel.sameTitleTabIndices(ordered)
         let visibleTabs = shown(ordered, repeated: sameTitleIndices)
         let eligible = selectableIDs(in: visibleTabs)
-        let otherMatches = isSelecting || repeatedTitlesOnly ? [] : app.matchingWorkspaceTabs(query).filter {
-            $0.workspaceID != app.currentSessionId && matchesFilters($0.tab)
+        let otherMatches = isSelecting || repeatedTitlesOnly ? [] : app.matchingWorkspaceTabs(query, excludingCurrent: true)
+            .filter { matchesFilters($0.tab) }
+        let pinned = shelf.sorted(visibleTabs.filter(\.isPinned), byRecent: tabSort == "recent")
+        let others = shelf.sorted(visibleTabs.filter { !$0.isPinned }, byRecent: tabSort == "recent")
+        return List {
+            if isFiltering {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { activeFilters }
+                        .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) { activeFilters }
+                }
+            }
+            if isSelecting && !eligible.isEmpty {
+                let allSelected = eligible.isSubset(of: selectedTabIDs)
+                let title = allSelected ? "Deselect All" : (isFiltering || hasQuery ? "Select Matches" : "Select All")
+                Button(title, systemImage: allSelected ? "circle" : "checkmark.circle") {
+                    if allSelected { selectedTabIDs.subtract(eligible) }
+                    else { selectedTabIDs.formUnion(eligible) }
+                }
+                .accessibilityHint("\(eligible.count) eligible tabs in this view")
+            }
+            Section {
+                if grid {
+                    if !pinned.isEmpty {
+                        groupTitle("Pinned")
+                        cardGrid(pinned, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
+                    }
+                    if !others.isEmpty {
+                        if !pinned.isEmpty { groupTitle(tabSort == "recent" ? "Recently Used" : "Tabs") }
+                        cardGrid(others, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
+                    }
+                } else {
+                    tabRows(pinned, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
+                    tabRows(others, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
+                }
+                if visibleTabs.isEmpty && (isSelecting || otherMatches.isEmpty) {
+                    emptyTabResults
+                }
+            }
+            if !isSelecting { WorkspaceTabResults(matches: otherMatches, onOpen: { dismiss() }) }
+            if !isSelecting, !hasQuery, !isFiltering, !shelfEditMode.isEditing {
+                let elsewhere = app.recentWorkspaceTabs.filter { $0.workspaceID != app.currentSessionId }
+                WorkspaceTabResults(title: "Recent in Other Workspaces", matches: Array(elsewhere.prefix(3)),
+                                    onOpen: { dismiss() })
+            }
         }
-        return NavigationStack {
-            List {
-                if isFiltering {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { activeFilters }
-                            .fixedSize(horizontal: true, vertical: false)
-                        VStack(alignment: .leading, spacing: 4) { activeFilters }
-                    }
-                }
-                if isSelecting && !eligible.isEmpty {
-                    let allSelected = eligible.isSubset(of: selectedTabIDs)
-                    let title = allSelected ? "Deselect All" : (isFiltering || hasQuery ? "Select Matches" : "Select All")
-                    Button(title, systemImage: allSelected ? "circle" : "checkmark.circle") {
-                        if allSelected { selectedTabIDs.subtract(eligible) }
-                        else { selectedTabIDs.formUnion(eligible) }
-                    }
-                    .accessibilityHint("\(eligible.count) eligible tabs in this view")
-                }
-                if !isSelecting {
-                    workspaceSwitcher(showsOrder: size >= IOSTabShelf.listThreshold)
-                }
-                Section {
-                    let pinned = shelf.sorted(visibleTabs.filter(\.isPinned), byRecent: tabSort == "recent")
-                    let others = shelf.sorted(visibleTabs.filter { !$0.isPinned }, byRecent: tabSort == "recent")
-                    if grid {
-                        if !pinned.isEmpty {
-                            groupTitle("Pinned")
-                            cardGrid(pinned, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
-                        }
-                        if !others.isEmpty {
-                            if !pinned.isEmpty { groupTitle(tabSort == "recent" ? "Recently Used" : "Tabs") }
-                            cardGrid(others, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
-                        }
-                    } else {
-                        tabRows(pinned, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
-                        tabRows(others, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
-                    }
-                    if visibleTabs.isEmpty && (isSelecting || otherMatches.isEmpty) {
-                        emptyTabResults
-                    }
-                }
-                if !isSelecting { WorkspaceTabResults(matches: otherMatches, onOpen: { dismiss() }) }
-                // Workspace cleanup and recents follow the working set.
-                if !isSelecting, !hasQuery, !isFiltering {
-                    workspaceActions
-                    let elsewhere = app.recentWorkspaceTabs.filter { $0.workspaceID != app.currentSessionId }
-                    WorkspaceTabResults(title: "Recent in Other Workspaces", matches: Array(elsewhere.prefix(3)),
-                                        onOpen: { dismiss() })
-                }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if width > 0 { shelfWidth = width }
+        }
+        .environment(\.editMode, $shelfEditMode)
+        .onChange(of: app.currentSessionId, initial: true) { _, _ in
+            openingCount = ordered.count
+            requestCurrentTab()
+        }
+        .onChange(of: layout) { _, _ in requestCurrentTab() }
+        .onChange(of: tabSort) { _, _ in requestCurrentTab() }
+        .onScrollGeometryChange(for: Bool.self) {
+            $0.containerSize.height > 0 && $0.contentSize.height > 0
+        } action: { _, ready in
+            listReady = ready
+        }
+        .onScrollPhaseChange { _, phase in
+            if phase == .tracking || phase == .interacting { revealRequest = nil }
+        }
+        .task(id: listReady ? revealRequest : nil) {
+            // List can mount before it has measured its rows. Request only
+            // once after layout, never again as preview text loads.
+            guard listReady, let request = revealRequest else { return }
+            await Task.yield()
+            guard !Task.isCancelled, request == revealRequest,
+                  request.workspace == app.currentSessionId, request.active == app.activeTab?.id,
+                  !isSelecting, !searchFocused, !isFiltering, !hasQuery, !shelfEditMode.isEditing,
+                  let target = IOSTabShelf.target(request.active, pinned: pinned, ordinary: others,
+                                                  columns: grid ? gridColumns : 1),
+                  request.explicit || target.shouldRevealOnOpen ||
+                    (target.row > 0 && (grid || dynamicTypeSize.isAccessibilitySize)) else { return }
+            var transaction = Transaction(animation: request.explicit && !reduceMotion ? .snappy : nil)
+            transaction.disablesAnimations = !request.explicit || reduceMotion
+            withTransaction(transaction) { proxy.scrollTo(target.id, anchor: .center) }
+            if revealRequest == request { revealRequest = nil }
+        }
+        .contentMargins(.top, 12, for: .scrollContent)
+        .contentMargins(.bottom, bottomClearance, for: .scrollContent)
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: eligible) { _, eligible in selectedTabIDs.formIntersection(eligible) }
+        .overlay(alignment: .bottom) { if !shelfEditMode.isEditing { bottomDock } }
+        .onChange(of: showsTabSearch) { _, shown in
+            if !shown { searchFocused = false }
+        }
+        .sheet(isPresented: $showTabCleanup) { TabCleanupView(onOpen: { dismiss() }) }
+        .navigationTitle("Tabs")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { shelfTools(grid: grid, eligible: !eligible.isEmpty, total: ordered.count, visible: visibleTabs.count) }
+    }
+
+    @ToolbarContentBuilder
+    private func shelfTools(grid: Bool, eligible: Bool, total: Int, visible: Int) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if isSelecting {
+                Button("Cancel", action: finishSelection)
+            } else if !shelfEditMode.isEditing {
+                tabActions(grid: grid, eligible: eligible)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                if width > 0 { shelfWidth = width }
+        }
+        ToolbarItem(placement: .principal) {
+            if shelfEditMode.isEditing {
+                Text("Reorder Tabs").font(.headline)
+            } else if isSelecting {
+                Text("Select Tabs").font(.headline)
+            } else {
+                workspaceTitle(total: total, visible: visible)
             }
-            .onChange(of: app.currentSessionId, initial: true) { _, _ in openingCount = ordered.count }
-            .contentMargins(.bottom, bottomClearance, for: .scrollContent)
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: eligible) { _, eligible in selectedTabIDs.formIntersection(eligible) }
-            .overlay(alignment: .bottom) { bottomDock }
-            .onChange(of: showsTabSearch) { _, shown in
-                if !shown { searchFocused = false }
-            }
-            .sheet(isPresented: $showTabCleanup) { TabCleanupView(onOpen: { dismiss() }) }
-            .navigationTitle("Tabs")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if isSelecting {
-                        Button("Cancel", action: finishSelection)
-                    } else {
-                        HStack {
-                            if !grid && canReorder { EditButton() }
-                            Button("Select", systemImage: "checkmark.circle") {
-                                searchFocused = false
-                                isSelecting = true
-                            }
-                            .labelStyle(.iconOnly)
-                            .disabled(eligible.isEmpty)
-                        }
-                    }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if !isSelecting && !shelfEditMode.isEditing {
+                Button("New Tab", systemImage: "plus") {
+                    searchFocused = false
+                    onNewTab()
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(grid ? "Show as List" : "Show as Grid", systemImage: grid ? "list.bullet" : "square.grid.2x2") {
-                        withAnimation(reduceMotion ? nil : .snappy) { layout = grid ? "list" : "grid" }
-                    }
+                .labelStyle(.iconOnly)
+            }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            if shelfEditMode.isEditing {
+                Button("Done") { shelfEditMode = .inactive }
+            } else if !isSelecting {
+                Button("Done", systemImage: "checkmark") { dismiss() }
                     .labelStyle(.iconOnly)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if !isSelecting {
-                        Button {
-                            searchFocused = false
-                            onNewTab()
-                        } label: {
-                            Image(systemName: "plus")
-                                .frame(width: 44, height: 44)
-                                .contentShape(.rect)
-                        }
-                        .accessibilityLabel("New Tab")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) { if !isSelecting { Button("Done") { dismiss() } } }
             }
         }
+    }
+
+    private func workspaceTitle(total: Int, visible: Int) -> some View {
+        let title = app.currentWorkspace?.displayName ?? app.session.name
+        let count = isFiltering || hasQuery ? "\(visible) of \(total) tabs" : "\(total) tab\(total == 1 ? "" : "s")"
+        return Button {
+            searchFocused = false
+            showWorkspaces = true
+        } label: {
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.down.circle.fill")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Text(count).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.interactivePlain)
+        .accessibilityLabel("Workspaces, \(title)")
+        .accessibilityValue(count)
+        .accessibilityHint("Switch, create or manage workspaces")
     }
 
     private var bottomDock: some View {
@@ -1319,6 +1397,15 @@ struct TabCardsSheet: View {
                     .contentShape(.circle)
                     .buttonStyle(.interactivePlain)
                     .glassEffectCompat(interactive: true)
+            } else if (openingCount ?? 0) >= IOSTabShelf.listThreshold || hasQuery || isFiltering {
+                Button("Show Current Tab", systemImage: "scope") { requestCurrentTab(explicit: true) }
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 20, weight: .medium))
+                    .frame(width: dockMetrics.controlHeight, height: dockMetrics.controlHeight)
+                    .contentShape(.circle)
+                    .buttonStyle(.interactivePlain)
+                    .glassEffectCompat(interactive: true)
+                    .accessibilityHint(hasQuery || isFiltering ? "Clears search and filters" : "Scrolls to the tab you’re reading")
             }
         }
         .padding(.horizontal, dockMetrics.horizontalPadding)
@@ -1342,21 +1429,6 @@ struct TabCardsSheet: View {
                     ForEach(TabType.allCases, id: \.self) { type in
                         Text(type.navigationTitle).tag(Optional(type))
                     }
-                }
-                .pickerStyle(.inline)
-            }
-            Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                Picker("Sort", selection: $tabSort) {
-                    Text("Custom Order").tag("custom")
-                    Text("Recently Used").tag("recent")
-                }
-                .pickerStyle(.inline)
-            }
-            Menu("View", systemImage: "rectangle.grid.2x2") {
-                Picker("Layout", selection: $layout) {
-                    Text("Automatic").tag("automatic")
-                    Text("Grid").tag("grid")
-                    Text("List").tag("list")
                 }
                 .pickerStyle(.inline)
             }
@@ -1503,52 +1575,68 @@ struct TabCardsSheet: View {
         repeatedTitlesOnly = false
     }
 
-    private func workspaceSwitcher(showsOrder: Bool) -> some View {
-        let workspace = app.currentWorkspace
-        return Section {
-            NavigationLink { SessionsPage(closeTabs: { dismiss() }) } label: {
-                LabeledContent {
-                    Text(workspace?.tabCountLabel ?? "")
-                } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(workspace?.displayName ?? app.session.name)
-                                .fontWeight(.semibold)
-                                .lineLimit(1)
-                            if let active = app.activeTab {
-                                Text("Current · \(active.navigationLabel)")
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                    } icon: {
-                        Image(systemName: WorkspaceIcon.symbol(app.session.icon))
-                    }
+    private func requestCurrentTab(explicit: Bool = false) {
+        guard let active = app.activeTab else { return }
+        if explicit {
+            searchFocused = false
+            query = ""
+            clearTabFilters()
+        }
+        revealRequest = RevealRequest(workspace: app.currentSessionId, active: active.id, explicit: explicit)
+    }
+
+    private func tabActions(grid: Bool, eligible: Bool) -> some View {
+        Menu {
+            Button("Select Tabs", systemImage: "checkmark.circle") {
+                searchFocused = false
+                isSelecting = true
+            }
+            .disabled(!eligible)
+            if !grid && canReorder {
+                Button("Reorder Tabs", systemImage: "arrow.up.arrow.down") {
+                    searchFocused = false
+                    shelfEditMode = .active
                 }
             }
-            .accessibilityHint("Switch, create or manage workspaces")
-            if showsOrder && !dynamicTypeSize.isAccessibilitySize {
-                Picker("Tab order", selection: $tabSort) {
+            Button("Show Current Tab", systemImage: "scope") { requestCurrentTab(explicit: true) }
+            Divider()
+            Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                Picker("Sort", selection: $tabSort) {
                     Text("My Order").tag("custom")
                     Text("Recently Used").tag("recent")
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .pickerStyle(.inline)
             }
-        }
-    }
-
-    private var workspaceActions: some View {
-        Section {
+            Menu("View", systemImage: "rectangle.grid.2x2") {
+                Picker("Layout", selection: $layout) {
+                    Text("Automatic").tag("automatic")
+                    Text("Grid").tag("grid")
+                    Text("List").tag("list")
+                }
+                .pickerStyle(.inline)
+            }
+            Divider()
+            Button("Workspaces", systemImage: "square.stack") {
+                searchFocused = false
+                showWorkspaces = true
+            }
             if !app.inactiveTabs.isEmpty {
-                Button { showTabCleanup = true } label: { Label("Review Tabs & Duplicates…", systemImage: "archivebox") }
-            }
-            if !app.archivedGroups.isEmpty {
-                NavigationLink { ArchivedTabsPage(onOpen: { dismiss() }) } label: {
-                    Label("Archived Tabs", systemImage: "archivebox").badge(app.archivedGroups.count)
+                Button("Review Tabs & Duplicates", systemImage: "rectangle.on.rectangle") {
+                    searchFocused = false
+                    showTabCleanup = true
                 }
             }
+            if !app.archivedGroups.isEmpty {
+                Button("Archived Tabs", systemImage: "archivebox") {
+                    searchFocused = false
+                    showArchivedTabs = true
+                }
+                .badge(app.archivedGroups.count)
+            }
+        } label: {
+            Label("Tab Actions", systemImage: "ellipsis")
         }
+        .labelStyle(.iconOnly)
     }
 
     @ViewBuilder
@@ -1635,8 +1723,10 @@ struct TabCardsSheet: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(.rect)
         }
+        .buttonStyle(.interactivePlain)
         .disabled(isSelecting && !eligible)
-        .accessibilityAddTraits(isSelecting && selectedTabIDs.contains(tab.id) ? .isSelected : [])
+        .listRowBackground(current && !isSelecting ? Color.accentColor.opacity(0.10) : Color(uiColor: .secondarySystemGroupedBackground))
+        .accessibilityAddTraits((isSelecting ? selectedTabIDs.contains(tab.id) : current) ? .isSelected : [])
         .swipeActions(edge: .trailing) {
             if !isSelecting {
                 Button("Close", role: .destructive) { app.close(tab.id) }
@@ -1667,9 +1757,9 @@ struct TabCardsSheet: View {
 
     private func cardGrid(_ tabs: [BereanWorkspace.Tab], eligible: Set<String>,
                           sameTitleIndices: [String: Int], recent: Set<String>) -> some View {
-        let columns = IOSTabShelf.columns(width: shelfWidth, largeText: dynamicTypeSize >= .xxLarge)
-        let rows = IOSTabShelf.rows(count: tabs.count, columns: columns).map { tabs[$0] }
-        return ForEach(rows, id: \.first?.id) { row in
+        let columns = gridColumns
+        return ForEach(IOSTabShelf.strips(tabs, columns: columns)) { strip in
+            let row = strip.tabs
             HStack(alignment: .top, spacing: 12) {
                 ForEach(row) { tab in
                     card(tab, eligible: eligible.contains(tab.id), sameTitleIndex: sameTitleIndices[tab.id],
@@ -1744,8 +1834,7 @@ struct TabCardsSheet: View {
                         .frame(width: 44, height: 44).contentShape(.rect)
                 }
                 .buttonStyle(.interactivePlain)
-                .padding(.top, 0).padding(.trailing, 0)
-                .accessibilityLabel("Close \(tab.navigationLabel)")
+                .accessibilityLabel("Close \(tab.navigationLabel)" + (sameTitleIndex.map { ", tab \($0)" } ?? ""))
             }
         }
         .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
@@ -1804,7 +1893,11 @@ private struct WorkspaceTabResults: View {
                         } icon: {
                             Image(systemName: match.tab.symbol).foregroundStyle(match.tab.tint)
                         }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .multilineTextAlignment(.leading)
+                        .contentShape(.rect)
                     }
+                    .buttonStyle(.interactivePlain)
                 }
             }
         }

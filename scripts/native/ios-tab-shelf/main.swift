@@ -42,3 +42,28 @@ precondition(IOSTabShelf.columns(width: .infinity, largeText: false) == 1)
 precondition(IOSTabShelf.columns(width: .nan, largeText: false) == 1)
 precondition(IOSTabShelf.rows(count: 4, columns: 0).isEmpty)
 print("Tab shelf passed layout overrides, recent order, current/pinned isolation, 10 workspace sizes and 11 widths.")
+
+var checkedTargets = 0
+for size in [0, 1, 3, 10, 12, 15, 32, 80, 302] {
+    let tabs = (0..<size).map { Tab(id: String($0), pinned: $0 % 3 == 0) }
+    let shelf = IOSTabShelf(open: tabs.map(\.id), current: tabs.last?.id, recent: ["stale", "4", "3"])
+    for recent in [false, true] {
+        let pinned = shelf.sorted(tabs.filter(\.pinned), byRecent: recent)
+        let ordinary = shelf.sorted(tabs.filter { !$0.pinned }, byRecent: recent)
+        for columns in 1...4 {
+            let strips = IOSTabShelf.strips(pinned, columns: columns) + IOSTabShelf.strips(ordinary, columns: columns)
+            precondition(strips.flatMap(\.tabs) == pinned + ordinary)
+            precondition(IOSTabShelf.target(nil, pinned: pinned, ordinary: ordinary, columns: columns) == nil)
+            precondition(IOSTabShelf.target("gone", pinned: pinned, ordinary: ordinary, columns: columns) == nil)
+            for (row, values) in strips.enumerated() {
+                for tab in values.tabs {
+                    let actual = IOSTabShelf.target(tab.id, pinned: pinned, ordinary: ordinary, columns: columns)
+                    precondition(actual?.id == values.tabs.first?.id && actual?.row == row)
+                    precondition(actual?.shouldRevealOnOpen == (row >= 3))
+                    checkedTargets += 1
+                }
+            }
+        }
+    }
+}
+print("\(checkedTargets) current tab targets verified across both orders, pinned groups and 1–4 columns.")

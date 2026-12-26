@@ -18,6 +18,13 @@ struct IOSTabExcerpt {
         text = AttributedString(String(string.prefix(360)))
     }
 
+    /// Quote the selection in the title, even if centering it leaves an
+    /// earlier verse at the top of the reader. Chapter tabs instead resume
+    /// at the reading position. Both addresses remain searchable.
+    static func previewVerse(_ tab: BereanWorkspace.Tab, reader: BibleState, liveVerse: Int?) -> Int? {
+        reader.verse ?? tab.shelfViewportVerse(in: ChapterEdition(reader), liveVerse: liveVerse)
+    }
+
     struct Request: Equatable {
         let tab: BereanWorkspace.Tab
         let notesRevision: Int
@@ -39,9 +46,9 @@ struct IOSTabExcerpt {
         let scripture = tab.tabType == .bible
         let reader = scripture ? BibleState(tab.state) : nil
         let verse = reader.flatMap { state in
-            let key = ChapterEdition(state).key
-            return app.scriptureReadingPositions[tab.id]?[key]?.verse
-                ?? ReaderViewports.position(in: tab.state, chapter: key)?.verse ?? state.verse
+            let edition = ChapterEdition(state)
+            let liveVerse = app.scriptureReadingPositions[tab.id]?[edition.key]?.verse
+            return previewVerse(tab, reader: state, liveVerse: liveVerse)
         }
         return Request(tab: tab, notesRevision: tab.tabType == .note ? app.notesRevision : 0,
                        draftRevision: activeDraft(tab, app: app)?.revision, verse: verse,
@@ -69,8 +76,19 @@ struct IOSTabExcerpt {
             let chapter = Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text)
             // Imported labels can be generic or describe an earlier location.
             // Keep the stored label and include the actual chapter in that case.
-            let place = tab.navigationLabel.contains(chapter)
-                ? "Verse " + row.readerVerseLabel : chapter + ":" + row.readerVerseLabel
+            let place: String?
+            if state.verse == row.verseNum {
+                // navigationLabel already renders the selected reference, even
+                // for singular/plural Psalm titles and folded verse numbers.
+                place = nil
+            } else if state.verse != nil {
+                // A stale selection fell back to the first available row.
+                place = chapter + ":" + row.readerVerseLabel
+            } else if tab.navigationLabel.contains(chapter) {
+                place = "Verse " + row.readerVerseLabel
+            } else {
+                place = chapter + ":" + row.readerVerseLabel
+            }
             let caption = [state.translation == "lxx" ? "LXX" : nil, place]
                 .compactMap { $0 }.joined(separator: " · ")
             return Self(verse, caption: caption)
