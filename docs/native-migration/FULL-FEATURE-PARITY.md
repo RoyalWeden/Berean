@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC73f.** Reader and Presenter follow active selection changes, including after holding or hiding the audience. Daily and Journal keys tested across locale changes. The new Calendar controls and memory work still need live acceptance. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73e.** Same-tab Go and Back verified on both apps. Tap selections retain their viewport on iPhone. Note restore includes byte checks and recoverability. Presenter follows short-source travel in the model. Physical display movement and real phone input still need acceptance. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73d.** Reader word study and local conversation drafts preserve selected verses and edition. Setup can reopen without mutating existing tabs. Coverage is live Mac and dedicated simulator with fixture checks. Real phone rotation and physical monitor acceptance remain open. [Evidence and scope](DESIGN-DELIVERY.md).

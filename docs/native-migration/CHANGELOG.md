@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC73f.** Improve wireless iPhone discovery and the explanation when Xcode cannot list devices. Keep daily notes attached to the intended day and prevent two different pictures from sharing a preview. Presenter now follows the last selected verse or word when resuming. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73e.** Preview passages and word entries in Go. Compare saved and current note paragraphs, restore and undo. Keep verse numbers aligned with personal-study counts, preserve taps and page position at relaunch, and improve the last screen of Presenter scrolling. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73d.** Look up a word directly on the page, see the first matches sooner, resume guided tasks, or take selected passages into Study Tools and a local draft. Fixed an iPhone freeze when inserting those references. [Evidence and scope](DESIGN-DELIVERY.md).
