@@ -3505,21 +3505,20 @@ extension ScriptureView {
         var previews: [ReaderStudyPreview] = []
         for (index, link) in links.enumerated() {
             guard !Task.isCancelled else { return [] }
-            // Citation text is human input; ResolvedPassage stores raw annotation
-            // identities. Convert exactly once for the displayed label.
+            // Both typed citations and reverse links now arrive as stored rows,
+            // so the hover preview and the inspector open the same passage.
             let passage = ResolvedPassage(textId: link.textId, bookId: link.bookId, chapter: link.chapter,
-                                          verse: link.verse, endVerse: link.endVerse).convertingReaderNumbersToStored
+                                          verse: link.verse, endVerse: link.endVerse)
             let reference = passage.label + (link.textId == "lxx" ? " LXX" : "")
             let raw = await app.bible.queryReaderChapter(link.bookId, link.chapter, textId: link.textId)
             guard !Task.isCancelled else { return [] }
+            let prepared = PsalmSuperscription.apply(raw, textId: link.textId, bookId: link.bookId, chapter: link.chapter)
             let rows: [ChapterVerseRow]
-            if let first = link.verse, first > 0, first <= 999 {
-                let last = min(999, max(first, link.endVerse ?? first))
-                rows = PsalmSuperscription.readerSelection(Set(first...last), rows: raw,
-                    textId: link.textId, bookId: link.bookId, chapter: link.chapter) ?? []
+            if let first = link.verse, first > 0 {
+                let last = max(first, link.endVerse ?? first)
+                rows = prepared.filter { first <= $0.verseNum && $0.verseNum <= last }
             } else {
-                rows = Array(PsalmSuperscription.apply(raw, textId: link.textId,
-                    bookId: link.bookId, chapter: link.chapter).prefix(3))
+                rows = Array(prepared.prefix(3))
             }
             let text = rows.map { row in
                 let title = row.title.map { $0.replacingOccurrences(of: "\n", with: " ") + " " } ?? ""

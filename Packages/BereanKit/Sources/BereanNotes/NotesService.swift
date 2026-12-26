@@ -313,8 +313,12 @@ public final class NotesService: @unchecked Sendable {
     }
 
     /// Native inspector lookup for single, range and comma-separated attachments.
-    public func attachedNotes(_ bookId: String, _ chapter: Int, textId: String, verse: Int? = nil) throws -> [Note] {
+    func readerAttachments(_ target: ReaderNoteChapter) throws -> [(note: Note, spans: [ReaderNoteChapter.Span])] {
+        let (bookId, chapter, textId) = (target.book, target.chapter, target.text)
         var candidates = try byChapter(bookId, chapter, textId: textId)
+        if let boundary = target.boundaryChapter, let edition = target.counterpart {
+            candidates += try chapterNotes(bookId, boundary, tid: Self.tidClause(edition))
+        }
         if PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter), ChapterMap.isKjv(textId) || ChapterMap.isLxx(textId) {
             // Read both historical spellings. Never rewrite attachment or sync identities.
             let aliases = try db.query("SELECT * FROM notes WHERE deleted_at IS NULL AND (verse_ref LIKE '%BAR.6%' OR verse_ref LIKE '%LJE.1%')").map(Self.note)
@@ -325,64 +329,44 @@ public final class NotesService: @unchecked Sendable {
                                  [.text("%" + bookId + ".%")]).map(Self.note)
         var seen = Set(candidates.map(\.id))
         candidates += multi.filter { seen.insert($0.id).inserted }
-        let matches = candidates.filter {
-            Self.attachments($0, bookId: bookId, chapter: chapter, textId: textId).contains {
-                guard let verse else { return true }
-                guard let first = $0.verse else { return false }
-                return (first...($0.endVerse ?? first)).contains(verse)
-            }
+        return candidates.compactMap { note in
+            let spans = target.attachments(of: note)
+            return spans.isEmpty ? nil : (note, spans)
         }
-        return Self.stableSort(matches, verse == nil ? Self.refLess : { $0.createdAt < $1.createdAt })
+    }
+
+    public func attachedNotes(_ bookId: String, _ chapter: Int, textId: String, verse: Int? = nil) throws -> [Note] {
+        if let verse { return try coveringVerses(bookId, chapter, [verse], textId: textId) }
+        let matches = try readerAttachments(.init(bookId, chapter, textId)).map(\.note)
+        return Self.stableSort(matches, Self.refLess)
     }
 
     public func coveringVerse(_ bookId: String, _ chapter: Int, _ verse: Int, textId: String) throws -> [Note] {
-        try attachedNotes(bookId, chapter, textId: textId, verse: verse)
+        try coveringVerses(bookId, chapter, [verse], textId: textId)
     }
 
     public func coveringVerses(_ bookId: String, _ chapter: Int, _ verses: Set<Int>, textId: String) throws -> [Note] {
-        let matches = try attachedNotes(bookId, chapter, textId: textId).filter { note in
-            Self.attachments(note, bookId: bookId, chapter: chapter, textId: textId).contains { attachment in
-                guard let first = attachment.verse else { return false }
-                return verses.contains(where: (first...(attachment.endVerse ?? first)).contains)
+        guard !verses.isEmpty else { return [] }
+        let matches = try readerAttachments(.init(bookId, chapter, textId)).filter { match in
+            match.spans.contains { span in
+                guard let range = span.range else { return false }
+                return verses.contains(where: range.contains)
             }
-        }
+        }.map(\.note)
         return Self.stableSort(matches) { $0.createdAt < $1.createdAt }
     }
 
-    /// Counts the same attachments the inspector displays, bounded by the installed chapter's verses.
+    /// Count each note once, even across overlapping attachments and merged verse rows.
     public func coveringVerseCounts(_ bookId: String, _ chapter: Int, verses: Set<Int>, textId: String) throws -> [Int: Int] {
+        guard !verses.isEmpty else { return [:] }
         var counts: [Int: Int] = [:]
-        for note in try attachedNotes(bookId, chapter, textId: textId) {
-            let ranges = Self.attachments(note, bookId: bookId, chapter: chapter, textId: textId).compactMap { attachment in
-                attachment.verse.map { $0...(attachment.endVerse ?? $0) }
-            }
+        for match in try readerAttachments(.init(bookId, chapter, textId)) {
+            let ranges = match.spans.compactMap(\.range)
             for verse in verses where ranges.contains(where: { $0.contains(verse) }) {
                 counts[verse, default: 0] += 1
             }
         }
         return counts
-    }
-
-    static func attachments(_ note: Note, bookId: String, chapter: Int, textId: String)
-        -> [(bookId: String, chapter: Int, verse: Int?, endVerse: Int?)] {
-        if PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter),
-           (ChapterMap.isKjv(textId) || ChapterMap.isLxx(textId)),
-           (ChapterMap.isKjv(note.textId) || ChapterMap.isLxx(note.textId)) {
-            return (note.verseRef ?? "").split(separator: ",").compactMap {
-                Reference.parseNoteAttachment(String($0))
-            }.filter { PassageAliases.isLetterOfJeremiah($0.bookId, chapter: $0.chapter) }
-        }
-        let chapters: [Int]
-        if note.textId == textId {
-            chapters = [chapter]
-        } else if (textId == "kjva" && note.textId == "lxx") || (textId == "lxx" && note.textId == "kjva") {
-            chapters = ChapterMap.equivalentChapters(bookId, chapter, from: textId, to: note.textId)
-        } else {
-            return []
-        }
-        return (note.verseRef ?? "").split(separator: ",").compactMap {
-            Reference.parseNoteAttachment(String($0))
-        }.filter { $0.bookId == bookId && chapters.contains($0.chapter) }
     }
 
     func verseRefs(_ bookId: String, _ chapter: Int, tid: String, param: String? = nil) throws -> [String] {
