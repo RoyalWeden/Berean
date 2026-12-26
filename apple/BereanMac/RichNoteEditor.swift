@@ -32,6 +32,7 @@ struct RichNoteEditor: NSViewRepresentable {
     var referenceContext = ""
     var onReferencePreview: @MainActor (URL) async -> NoteReferencePreview? = { _ in nil }
     var positionAnchor: NoteEditorPositions.Anchor? = nil
+    var writing: MacWritingWorkspace? = nil
 
     var editorLabel = "Note text"
 
@@ -86,6 +87,8 @@ struct RichNoteEditor: NSViewRepresentable {
                 coordinator.scheduleScrollReport()
             }
         }
+        writing?.editor = tv
+        writing?.hasInsertionPoint = false
         context.coordinator.restoreSelection()
         context.coordinator.scheduleScrollReport()
         return scroll
@@ -163,6 +166,7 @@ struct RichNoteEditor: NSViewRepresentable {
         if contentChanged {
             c.pendingPosition = nil
             tv.string = text
+            if writing?.editor === tv { writing?.hasInsertionPoint = false }
         }
         if contentChanged || styleChanged { c.restyle() }
         if contentChanged { c.publishWikiLinkQuery() }
@@ -186,6 +190,7 @@ struct RichNoteEditor: NSViewRepresentable {
         func restoreSelection() {
             guard let tv = textView, let position = positionAnchor?.attach(self, text: tv.string) else { return }
             tv.setSelectedRange(position.selection)
+            parent.writing?.hasInsertionPoint = true
             pendingPosition = position
         }
 
@@ -412,6 +417,7 @@ struct RichNoteEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
             pendingPosition = nil
+            if parent.writing?.editor === tv { parent.writing?.hasInsertionPoint = true }
             editing = true
             parent.text = tv.string
             restyle()
@@ -472,6 +478,9 @@ struct RichNoteEditor: NSViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
+            if let tv = textView, parent.writing?.editor === tv, tv.window?.firstResponder === tv {
+                parent.writing?.hasInsertionPoint = true
+            }
             publishWikiLinkQuery()
         }
 
@@ -612,7 +621,23 @@ final class NoteTextView: ReferenceCursorTextView {
         let point = convert(event.locationInWindow, from: nil)
         guard let layout = imageLayout, let frame = activeImageFrame(),
               NoteTableLayout.handleRect(for: frame.rect).insetBy(dx: -4, dy: -4).contains(point) else {
+            // A link that only updated the companion must not move the draft's
+            // insertion point to the link itself. Native selection drags still win.
+            let writing = coordinator?.parent.writing
+            let count = writing?.followedLinks
+            let prior = selectedRange()
+            let hadPoint = writing?.hasInsertionPoint == true
             super.mouseDown(with: event)
+            if let writing, writing.editor === self, !hasMarkedText() {
+                if count != writing.followedLinks {
+                    if selectedRange() != prior, NoteEditorPosition(text: string, selection: prior, offsetY: 0) != nil {
+                        setSelectedRange(prior)
+                    }
+                    writing.hasInsertionPoint = hadPoint
+                } else if window?.firstResponder === self {
+                    writing.hasInsertionPoint = true
+                }
+            }
             return
         }
         // Drag the handle: live preview, then one "Resize Image" edit on release (Escape cancels).

@@ -737,6 +737,7 @@ struct NoteDetailView: View {
     @State private var showingHistory = false
     #if os(macOS)
     @State private var shareRequest: NativeShareRequest?
+    @State private var writing = MacWritingWorkspace()
     #endif
     @State private var confirmingTrash = false
     @State private var trashNoteId: String?
@@ -901,6 +902,12 @@ struct NoteDetailView: View {
         }
         #if os(macOS)
         .focusedSceneValue(\.printFocusedNote, focusedNotePrintCommand)
+        .modifier(MacWritingLayout(writing: writing, available: canUseWritingPane, preferredText: note?.textId) { value, block in
+            guard canUseWritingPane, writing.flow.visible,
+                  writing.insert(value, block: block, in: content, noteID: noteId) else { return false }
+            focus = .body
+            return true
+        })
         #endif
         .navigationTitle(note.flatMap(dailyHeader) ?? (title.isEmpty ? "Untitled" : title))
         #if os(iOS)
@@ -1014,6 +1021,22 @@ struct NoteDetailView: View {
                 }
             }
             #if os(macOS)
+            if canUseWritingPane {
+                ToolbarItem {
+                    Button {
+                        if writing.flow.visible { writing.flow.close() } else { writing.flow.show() }
+                    } label: {
+                        Label(writing.flow.visible ? "Close Sources" : "Write with Sources",
+                              systemImage: writing.flow.enabled ? "book.pages.fill" : "book.pages")
+                    }
+                    .help(writing.flow.visible ? "Close Sources" : "Read passages and Strong’s entries beside this note")
+                    .contextMenu {
+                        if writing.flow.enabled {
+                            Button("Stop Following Note Links") { writing.flow.close() }
+                        }
+                    }
+                }
+            }
             if #available(macOS 26.0, *) { ToolbarSpacer(.fixed) }
             #endif
             if let note {
@@ -1367,7 +1390,8 @@ struct NoteDetailView: View {
                            let next = PresenterNoteViewport(noteId: noteId, fraction: (fraction * 1000).rounded() / 1000)
                            if app.presenterNoteViewport != next { app.presenterNoteViewport = next }
                        },
-                       referenceContext: noteId, onReferencePreview: referencePreview, positionAnchor: editorPosition)
+                       referenceContext: noteId, onReferencePreview: referencePreview, positionAnchor: editorPosition,
+                       writing: stickyOnTop == nil && performDestination == nil ? writing : nil)
             .focused($focus, equals: .body)
         #else
         RichNoteEditorIOS(text: $content, fontFamily: app.notesFontFamily, detectVerseReferences: app.noteVerseRefsEnabled,
@@ -1385,6 +1409,14 @@ struct NoteDetailView: View {
     }
 
     #if os(macOS)
+    private var canUseWritingPane: Bool {
+        stickyOnTop == nil && performDestination == nil && ownsLoadedNote
+    }
+
+    private func followInWritingPane(_ source: MacWritingSource) -> Bool {
+        canUseWritingPane && writing.follow(source)
+    }
+
     private func referencePreview(_ url: URL) async -> NoteReferencePreview? {
         guard case .lexicon(let number) = DeepLink.parse(url.absoluteString, hermas: app.hermasEdition),
               let entry = await app.lexicon.entry(number) else { return nil }
@@ -1834,6 +1866,9 @@ struct NoteDetailView: View {
 
     /// Wikilinks open the note with that title; verse references and web links open where they belong.
     private func followAttachment(_ passage: ResolvedPassage) {
+        #if os(macOS)
+        if followInWritingPane(.passage(passage)) { return }
+        #endif
         guard saveDraftBeforeNavigation() else { return }
         let id = noteId, name = title
         routeFromEditor { app.visitScripture(passage, fromNote: id, title: name) }
@@ -1846,13 +1881,12 @@ struct NoteDetailView: View {
     func openLink(_ url: URL) {
         guard ownsEditorCommands, mountedNoteId == noteId else { return }
         if url.scheme == "berean-note" {
-            guard saveDraftBeforeNavigation() else { return }
             let title = String(url.absoluteString.dropFirst("berean-note:".count)).removingPercentEncoding ?? ""
             if let passage = app.resolvePassage(title, preferring: note?.textId) {
-                let id = noteId, name = self.title
-                routeFromEditor { app.visitScripture(passage, fromNote: id, title: name) }
+                followAttachment(passage)
                 return
             }
+            guard saveDraftBeforeNavigation() else { return }
             guard let notes = app.notes else {
                 app.userMessage = "The notes library is unavailable."
                 return
@@ -1875,6 +1909,14 @@ struct NoteDetailView: View {
             return
         }
         let route = DeepLink.parse(url.absoluteString, hermas: app.hermasEdition)
+        #if os(macOS)
+        if writing.flow.enabled, canUseWritingPane {
+            if case .lexicon(let number) = route, followInWritingPane(.word(number)) { return }
+            if case .verse(_, _, _, _, _, false) = route,
+               let passage = app.resolveLinkedPassage(route, preferring: note?.textId),
+               followInWritingPane(.passage(passage)) { return }
+        }
+        #endif
         if route != nil || AppModel.isBereanLink(url) {
             guard saveDraftBeforeNavigation() else { return }
             routeFromEditor { app.openBereanLink(route) }
@@ -1926,7 +1968,7 @@ struct NoteDetailView: View {
         return tab.tabType == .note && tab.state["noteId"]?.stringValue?.string == noteId
     }
 
-    private var canPrintCurrentNote: Bool {
+    private var ownsLoadedNote: Bool {
         ownsEditorCommands && mountedNoteId == noteId && loadedId == noteId && note?.id == noteId && note?.deletedAt == nil
     }
 
@@ -1936,7 +1978,7 @@ struct NoteDetailView: View {
 
     #if os(macOS)
     private var focusedNotePrintCommand: FocusedNotePrintCommand? {
-        guard canPrintCurrentNote else { return nil }
+        guard ownsLoadedNote else { return nil }
         return FocusedNotePrintCommand(editorToken: editorToken, noteID: noteId,
                                        title: note.flatMap(dailyHeader) ?? title, body: content,
                                        scriptureBlocks: printableScriptureBlocks,
@@ -1945,7 +1987,7 @@ struct NoteDetailView: View {
     #endif
 
     private func printCurrentNote() {
-        guard canPrintCurrentNote, let saved = saveNow() else { return }
+        guard ownsLoadedNote, let saved = saveNow() else { return }
         saveTask?.cancel()
         let document = NotePresentationDocument(note: saved)
         printNote(title: dailyHeader(saved) ?? saved.displayTitle, body: document.body,
