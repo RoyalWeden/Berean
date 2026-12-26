@@ -31,10 +31,19 @@ public enum DeepLink {
             CharacterSet(charactersIn: "+&="))) ?? ""
     }
 
+    /// Stored IDs are not all names. Hermas uses HER_VIS, HER_MAN and HER_SIM
+    /// in the database but their typed aliases use spaces. Accept a literal
+    /// catalog ID on verse routes without changing the free-text parser.
+    private static func passageBook(_ token: String) -> String? {
+        let id = token.uppercased()
+        if token.utf8.allSatisfy({ $0 < 128 }), Reference.idToName[id] != nil { return id }
+        return Reference.resolveBookToken(token)
+    }
+
     /// Creates a native Dev passage link that includes its edition and optional verse range.
     public static func nativeDevPassageURL(bookId: String, chapter: Int, verse: Int? = nil,
                                            endVerse: Int? = nil, textId: String) -> URL? {
-        guard let book = Reference.resolveBookToken(bookId),
+        guard let book = passageBook(bookId),
               chapter > 0 || (chapter == 0 && ["SIR", "1CL"].contains(book)),
               verse.map({ $0 >= 0 }) ?? true,
               endVerse.map({ end in verse.map { end >= $0 } ?? false }) ?? true,
@@ -94,7 +103,7 @@ public enum DeepLink {
 
         switch head.lowercased() {
         case "verse":
-            guard parts.count >= 2, let book = Reference.resolveBookToken(parts[0]),
+            guard parts.count >= 2, let book = passageBook(parts[0]),
                   let number = nonnegativeNumber(parts[1]), let chapter = Int(exactly: number),
                   chapter > 0 || book == "SIR" || book == "1CL" else { return nil }
             let match = parts.dropFirst(2).first.flatMap { verseSpec.match($0) }
