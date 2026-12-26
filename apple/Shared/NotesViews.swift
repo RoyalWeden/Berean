@@ -2214,13 +2214,18 @@ enum NoteTypography {
 /// Measure wrapped cells at the same bounded width used to place them. A Grid
 /// inside a horizontal scroller otherwise asks for a single-line ideal height.
 private struct NoteTableCellLayout: Layout {
+    let maxColumnWidth: CGFloat
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let cell = subviews.first else { return .zero }
         let ideal = cell.sizeThatFits(.unspecified)
-        let offered = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 240
-        let width = max(88, min(240, offered, ideal.width))
+        // Return the natural width for measurement. During placement, let the
+        // cell fill its Grid column so the header tint reaches both dividers.
+        let offered = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? ideal.width
+        let width = max(88, min(maxColumnWidth, offered))
         let measured = cell.sizeThatFits(ProposedViewSize(width: width, height: nil))
-        return CGSize(width: width, height: measured.height)
+        let rowHeight = proposal.height.flatMap { $0.isFinite ? $0 : nil } ?? 0
+        return CGSize(width: width, height: max(measured.height, rowHeight))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -2256,6 +2261,9 @@ struct RichNotePreviewConfiguration: Equatable {
 struct NotePreviewTypography: Equatable {
     let family: String
     let bodySize: CGFloat
+
+    var captionFont: Font { ScriptureFont.font(family, size: max(12, bodySize * 0.76)) }
+    var tableColumnWidth: CGFloat { min(448, max(240, bodySize * 13)) }
 
     func headingFont(_ level: Int) -> Font {
         ScriptureFont.font(family, size: bodySize * NoteTypography.headingScale(level)).weight(.semibold)
@@ -2493,7 +2501,7 @@ struct MarkdownText: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Image(systemName: scripture ? "book" : "character.book.closed")
-                    .font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    .font(typography?.captionFont ?? .caption).foregroundStyle(.secondary).accessibilityHidden(true)
                 referenceHeading(card)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -2551,7 +2559,7 @@ struct MarkdownText: View {
     @ViewBuilder private func tableView(_ table: NotePreviewTable) -> some View {
         if !compact {
             ScrollView(.horizontal) {
-                tableGrid(table).fixedSize(horizontal: false, vertical: true)
+                tableGrid(table).fixedSize(horizontal: true, vertical: true)
             }
             .fixedSize(horizontal: false, vertical: true)
             .scrollIndicators(.hidden)
@@ -2596,7 +2604,7 @@ struct MarkdownText: View {
                 .padding(.horizontal, 6).padding(.vertical, 4)
                 .frame(maxWidth: 240, alignment: alignment.frame)
         } else {
-            NoteTableCellLayout {
+            NoteTableCellLayout(maxColumnWidth: typography?.tableColumnWidth ?? 240) {
                 inline(source, semibold: header)
                     .multilineTextAlignment(alignment.text).lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2644,7 +2652,7 @@ struct MarkdownText: View {
            let url = URL(string: image.source) {
             VStack(alignment: .leading, spacing: 4) {
                 RemoteNoteImagePreview(url: url, caption: image.alt, width: image.width)
-                if !image.alt.isEmpty { Text(image.alt).font(.caption).foregroundStyle(.secondary) }
+                if !image.alt.isEmpty { Text(image.alt).font(typography?.captionFont ?? .caption).foregroundStyle(.secondary) }
                 if let remainder = leading?.remainder, !remainder.trimmingCharacters(in: .whitespaces).isEmpty {
                     if NoteImages.leadingImage(in: remainder.trimmingCharacters(in: .whitespaces)) != nil {
                         MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation, typography: typography)
@@ -2656,7 +2664,7 @@ struct MarkdownText: View {
         } else if let image = leading?.image, prefix == "data:image/" {
             VStack(alignment: .leading, spacing: 4) {
                 PreviewImage(source: image.source, caption: image.alt, width: image.width, compact: compact)
-                if !image.alt.isEmpty { Text(image.alt).font(.caption).foregroundStyle(.secondary) }
+                if !image.alt.isEmpty { Text(image.alt).font(typography?.captionFont ?? .caption).foregroundStyle(.secondary) }
                 if let remainder = leading?.remainder, !remainder.trimmingCharacters(in: .whitespaces).isEmpty {
                     if NoteImages.leadingImage(in: remainder.trimmingCharacters(in: .whitespaces)) != nil {
                         MarkdownText(remainder, expands: expands, maxBlocks: maxBlocks, interactive: interactive, presentation: presentation, typography: typography)
