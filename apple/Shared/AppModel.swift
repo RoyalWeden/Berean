@@ -2884,8 +2884,9 @@ final class AppModel {
     }
 
     func inspectStrongs(_ id: String, in tabId: String, textId: String, bookId: String, chapter: Int, verse: Int? = nil,
-                        comparisonSelection: [Int]? = nil, column: CompareBookmarkColumn? = nil) {
-        guard !id.isEmpty, let tab = findTab(tabId), tab.tabType == .bible else { return }
+                        readerSelection: [Int]? = nil, comparisonSelection: [Int]? = nil, column: CompareBookmarkColumn? = nil) {
+        guard !id.isEmpty, let tab = activeTab, tab.id == tabId, tab.tabType == .bible,
+              studyPaneVisit(in: tabId)?.held == nil else { return }
         let reader = BibleState(tab.state)
         let key = StudyPanelSlots.lexiconKey(in: tab.state)
         if let comparisonSelection {
@@ -2908,6 +2909,14 @@ final class AppModel {
                 rememberLexiconEntry(in: tabId, key: key, next: id)
             }
         } else {
+            guard !reader.compareMode, reader.translation == textId, reader.bookId == bookId,
+                  reader.chapter == chapter else { return }
+            if let readerSelection, let verse {
+                guard readerSelection.contains(verse) else { return }
+                let changed = studyStrongsVerses(in: tabId, state: reader) != readerSelection
+                focusStudyVerse(verse, in: tabId, selectedVerses: readerSelection, lookup: UUID())
+                if changed { clearLexiconEntry(in: tabId, key: key) }
+            }
             rememberLexiconEntry(in: tabId, key: key, next: id)
         }
         let source = RecentPassage(textId: textId, bookId: bookId, chapter: chapter, verse: verse)

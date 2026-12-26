@@ -279,7 +279,8 @@ struct StudyInspector: View {
                 .help(description)
             Picker("Study passage", selection: Binding(get: { holding }, set: { hold in
                 guard live.isCurrent(in: app), displayed(live) == source else { return }
-                held = hold ? live : nil
+                if hold { held = live }
+                else { app.resumeStudyFollowing(live, displaying: source) }
             })) {
                 Text("Follow").tag(false)
                 Text("Hold").tag(true)
@@ -473,7 +474,8 @@ extension AppModel {
     /// should show the passage requested, even after searching All Notes.
     func showPassageStudy(_ tool: InspectorTool, in tabID: String, source: ChapterEdition,
                           verse: Int?, selected: [Int], column: CompareBookmarkColumn? = nil) {
-        guard let tab = activeTab, tab.id == tabID, tab.tabType == .bible else { return }
+        guard let tab = activeTab, tab.id == tabID, tab.tabType == .bible,
+              studyPaneVisit(in: tabID)?.held == nil else { return }
         let reader = BibleState(tab.state)
         guard reader.compareMode || ChapterEdition(reader) == source else { return }
         focusStudyVerse(verse, in: tabID, selectedVerses: selected, source: source, column: column)
@@ -488,6 +490,149 @@ extension AppModel {
         }
     }
 }
+
+#if os(macOS)
+/// A reader action may target a different passage from a held inspector, or
+/// a tool the current layout deliberately omits. Keep the layout and inspector
+/// intact. Package the first definition with the item shown by the sheet.
+@Observable final class PassageStudyPreview: Identifiable {
+    let id = UUID()
+    let visit: NavigationGestureVisit
+    let tool: InspectorTool
+    let source: ChapterEdition
+    let verse: Int?
+    let selected: [Int]
+    var word: (number: String, verse: Int?)?
+
+    init(visit: NavigationGestureVisit, tool: InspectorTool, source: ChapterEdition,
+         verse: Int?, selected: [Int], word: String?) {
+        self.visit = visit
+        self.tool = tool
+        self.source = source
+        self.verse = verse
+        self.selected = selected
+        self.word = word.map { ($0, verse) }
+    }
+
+    var passage: ResolvedPassage {
+        ResolvedPassage(textId: source.text, bookId: source.book, chapter: source.chapter,
+                        verse: verse, verseGroups: consecutiveVerseRuns(Set(selected)))
+    }
+}
+
+extension AppModel {
+    func studyPreviewIfNeeded(_ tool: InspectorTool, in tabID: String, source: ChapterEdition,
+                              verse: Int?, selected: [Int], word: String? = nil) -> PassageStudyPreview? {
+        guard let tab = activeTab, tab.id == tabID, tab.tabType == .bible else { return nil }
+        let reader = BibleState(tab.state)
+        guard reader.compareMode || ChapterEdition(reader) == source else { return nil }
+        let layout = ScriptureLayout(rawValue: reader.scriptureLayout) ?? .standard
+        let supportsTool = switch tool {
+        case .notes: layout.showsNotes
+        case .lexicon: layout.showsLexicon
+        case .crossrefs: layout.showsReferences
+        }
+        guard !supportsTool || studyPaneVisit(in: tabID)?.held != nil else { return nil }
+        return PassageStudyPreview(visit: navigationGestureVisit, tool: tool, source: source,
+                                   verse: verse, selected: selected, word: word)
+    }
+
+    func resumeStudyFollowing(_ live: StudyPassage, displaying held: StudyPassage) {
+        let id = live.owner.tab
+        guard live.isCurrent(in: self), studyPaneVisit(in: id)?.held == held,
+              let tab = activeTab else { return }
+        studyPaneState(for: id).visit.held = nil
+        if live != held {
+            // Releasing Hold onto an empty chapter selection also retires
+            // the old word. No future view update should have to infer it.
+            clearLexiconEntry(in: id, key: StudyPanelSlots.lexiconKey(in: tab.state))
+        }
+    }
+}
+
+struct PassageStudySheet: ViewModifier {
+    @Environment(AppModel.self) private var app
+    let tabID: String
+    @Binding var presented: PassageStudyPreview?
+    @State private var pending = DeferredTabDestination()
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $presented, onDismiss: {
+            let action = pending.take(at: app.navigationGestureVisit)
+            action?()
+        }) { detail in
+            preview(detail)
+                .onChange(of: app.navigationGestureVisit) { _, visit in
+                    if visit != detail.visit, presented?.id == detail.id { presented = nil }
+                }
+        }
+    }
+
+    private func preview(_ detail: PassageStudyPreview) -> some View {
+        let source = detail.source
+        let title = switch detail.tool {
+        case .notes: "Verse Notes"
+        case .lexicon: "Study Words"
+        case .crossrefs: "Cross References"
+        }
+        let description = detail.passage.label + " · " + textInfo(source.text).short
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline)
+                    Text(description).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(2).truncationMode(.middle).help(description)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                Button("Done") { presented = nil }
+                    .controlSize(.large).keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            Divider()
+            if detail.tool == .notes {
+                VerseNotesView(bookId: source.book, chapter: source.chapter, verse: detail.verse, textId: source.text,
+                               selectedVerses: Set(detail.selected), allowsChapterScope: true,
+                               editInSheet: { id in
+                                   finish(detail) { app.openNote(id, fromList: tabID, intent: .currentTab) }
+                               })
+            } else if detail.tool == .lexicon {
+                if let word = detail.word {
+                    let passage = ResolvedPassage(textId: source.text, bookId: source.book, chapter: source.chapter,
+                                                  verse: word.verse)
+                    ReaderWordDefinition(word: passage.label, numbers: [word.number], open: { id in
+                        finish(detail) { app.openLexicon(id, intent: .currentTab) }
+                    }, done: { detail.word = nil }, doneTitle: "Back to Words")
+                    .id(word.number)
+                    .padding()
+                    Divider()
+                }
+                SelectedVersesStrongsView(bookId: source.book, chapter: source.chapter,
+                    textId: source.text, verses: detail.selected, openWord: { number, verse in
+                        guard presented?.id == detail.id, app.navigationGestureVisit == detail.visit else { return }
+                        app.recordStudyStrongsLookup(number, from: source, verse: verse)
+                        detail.word = (number, verse)
+                    }, openSearch: {
+                        finish(detail) { app.openLexiconSearch(intent: .currentTab) }
+                    })
+            } else {
+                CrossRefsView(bookId: source.book, chapter: source.chapter, verse: detail.verse, textId: source.text,
+                              selectedVerses: detail.selected, sourceTabID: tabID,
+                              performDestination: { action in finish(detail, action) })
+            }
+        }
+        .frame(minWidth: 396, idealWidth: 470, minHeight: 380, idealHeight: 540, alignment: .top)
+        .accessibilityIdentifier("Study.Preview")
+    }
+
+    private func finish(_ detail: PassageStudyPreview, _ action: @escaping () -> Void) {
+        guard presented?.id == detail.id, detail.visit == app.navigationGestureVisit,
+              pending.enqueue(from: tabID, visit: detail.visit, action: action) else { return }
+        presented = nil
+    }
+}
+#endif
 
 struct StudyLexiconContent: View {
     @Environment(AppModel.self) private var app

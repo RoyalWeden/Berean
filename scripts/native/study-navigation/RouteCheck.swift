@@ -138,12 +138,31 @@ enum StudyRouteCheck {
         app.goBackInLexicon(tabId: tab, key: key)
         guard let reader = app.activeReaderState else { expect(false, "no live reader after leaving Compare"); return }
         let live = StudyPassage(app, tab: tab, reader: reader)
+        let visible = ChapterEdition(reader)
+        for tool in InspectorTool.allCases {
+            let preview = app.studyPreviewIfNeeded(tool, in: tab, source: visible, verse: 2,
+                                                    selected: [2, 4], word: tool == .lexicon ? "H3068" : nil)
+            expect(preview?.visit == app.navigationGestureVisit && preview?.source == visible &&
+                   preview?.selected == [2, 4] && preview?.tool == tool, "missing reader preview for \(tool)")
+            if tool == .lexicon {
+                expect(preview?.word?.number == "H3068" && preview?.word?.verse == 2, "first preview missed the word")
+            }
+            app.showPassageStudy(tool, in: tab, source: visible, verse: 2, selected: [2, 4])
+            expect(app.studyPaneVisit(in: tab)?.held == held && StudyPassage(app, tab: tab, reader: reader) == live,
+                   "late study action changed Hold or the underlying focus")
+        }
+        app.inspectStrongs("H3068", in: tab, textId: visible.text, bookId: visible.book,
+                           chapter: visible.chapter, verse: 2, readerSelection: [2])
+        expect(app.activeTab?.state[key] == nil, "reader lookup replaced held Words")
         app.openStudyWord("G5101", verse: 1, from: held, slot: key)
         expect(app.activeTab?.state[key]?.stringValue?.string == "G5101" &&
                StudyPassage(app, tab: tab, reader: reader) == live,
                "held Words link changed the live reader")
-        app.studyPaneState(for: tab).visit.held = nil
-        app.clearLexiconEntry(in: tab, key: key)
+        app.resumeStudyFollowing(live, displaying: held)
+        expect(app.activeTab?.state[key] == nil && app.studyPaneVisit(in: tab)?.held == nil &&
+               !app.canGoBackInLexicon(tabId: tab, key: key), "Follow left a definition from the held passage")
+        expect(app.studyPreviewIfNeeded(.lexicon, in: tab, source: visible, verse: 2, selected: [2]) == nil,
+               "unheld reader intercepted an ordinary word")
         app.openStudyWord("G5101", verse: 1, from: held, slot: key)
         expect(app.activeTab?.state[key] == nil, "old held word wrote after Follow")
         #else
@@ -354,7 +373,13 @@ enum StudyRouteCheck {
             let key = StudyPanelSlots.lexiconKey(in: reader.state)
             func entry() -> String? { app.activeTab?.state[key]?.stringValue?.string }
             app.clearLexiconEntry(in: target.id, key: key)
-            app.inspectStrongs("G3056", in: target.id, textId: "kjva", bookId: "JHN", chapter: 1, verse: 1)
+            app.inspectStrongs("G3056", in: target.id, textId: "kjva", bookId: "JHN", chapter: 2,
+                               verse: 1, readerSelection: [1])
+            expect(entry() == nil, "stale word from another chapter")
+            app.inspectStrongs("G3056", in: target.id, textId: "kjva", bookId: "JHN", chapter: 1,
+                               verse: 1, readerSelection: [1, 2, 3])
+            let clicked = StudyPassage(app, tab: target.id, reader: BibleState(reader.state))
+            expect(clicked.verse == 1 && clicked.words == [1, 2, 3], "reader lookup lost its range")
             app.navigateLexicon("G3004", in: target.id)
             app.openNote(note, fromList: target.id, intent: .currentTab)
             expect(!app.canGoBackInLexicon(tabId: target.id, key: key), "editor retained the reader's word trail")
@@ -401,6 +426,22 @@ enum StudyRouteCheck {
             expect(entry() == "H430" && app.lexiconBackReturnsToVerses(tabId: target.id, key: key),
                    "dedicated layout lost split lookup")
             app.navigateLexicon("H433", in: target.id)
+            if let state = app.activeReaderState {
+                for preset in ScriptureLayout.allCases {
+                    layout(preset)
+                    let chapter = ChapterEdition(state)
+                    for tool in InspectorTool.allCases {
+                        let expected = switch tool {
+                        case .notes: !preset.showsNotes
+                        case .lexicon: !preset.showsLexicon
+                        case .crossrefs: !preset.showsReferences
+                        }
+                        let preview = app.studyPreviewIfNeeded(tool, in: target.id, source: chapter,
+                                                               verse: 1, selected: [1])
+                        expect((preview != nil) == expected, "\(preset) handled \(tool) incorrectly")
+                    }
+                }
+            }
             layout(.standard)
             expect(app.activeTab?.state[secondary]?.stringValue?.string == "H433",
                    "split did not receive updated definition from dedicated layout")

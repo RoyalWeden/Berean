@@ -920,6 +920,9 @@ struct ScriptureView: View {
     @State private var chapterFindResult = (current: 0, total: 0)
     @FocusState private var chapterFindFocused: Bool
 
+    #if os(macOS)
+    @State private var separateStudy: PassageStudyPreview?
+    #endif
     #if os(iOS)
     private struct TappedTag: Identifiable {
         let tag: TagLite
@@ -1102,6 +1105,9 @@ struct ScriptureView: View {
             app.readerEditionAvailability[books] = availability
             loadedEditionAvailability = availability
         }
+        #if os(macOS)
+        .modifier(PassageStudySheet(tabID: tabId, presented: $separateStudy))
+        #endif
         .sheet(isPresented: Binding(get: { tagging != nil }, set: { if !$0 { tagging = nil } })) {
             if let t = tagging { TagPickerView(ranges: t.ranges, label: t.label, kind: t.kind) }
         }
@@ -2258,14 +2264,14 @@ struct ScriptureView: View {
             },
             reference: { VerseClipboard.reference(copyRangeLabel(st, first: $0, last: $1), textId: st.translation) },
             wordAction: wordAction(st),
-            onStrongs: { id, verse in showLexicon(id, verse: verse) },
-            onOpenStrongsTab: { id, verse in showLexicon(id, verse: verse, newTab: true) },
-            onNotes: { openInspector("notes", verse: $0) },
+            onStrongs: { id, verse in showLexicon(id, verse: verse, from: ChapterEdition(st)) },
+            onOpenStrongsTab: { id, verse in showLexicon(id, verse: verse, from: ChapterEdition(st), newTab: true) },
+            onNotes: { openInspector("notes", verse: $0, from: ChapterEdition(st)) },
             onChapterNotes: openChapterStudy,
             onNumberingInfo: { numberingExplanation = ChapterMap.readerNumberingNote(st.bookId, st.chapter, textId: st.translation) },
             onCitations: { verse in
                 crossRefSource = "notes"
-                openInspector("crossrefs", verse: verse)
+                openInspector("crossrefs", verse: verse, from: ChapterEdition(st))
             },
             onVerseTap: { verseClick($0, shift: false) },
             onTextSelection: { clearVerseSelection() },
@@ -2878,42 +2884,40 @@ struct ScriptureView: View {
         }
     }
 
-    func showLexicon(_ id: String, verse: Int?, newTab: Bool = false) {
-        let reader = state
-        app.recordStudyStrongsLookup(id, from: ChapterEdition(reader), verse: verse)
+    func showLexicon(_ id: String, verse: Int?, from origin: ChapterEdition? = nil, newTab: Bool = false) {
+        guard let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible, !id.isEmpty else { return }
+        let reader = BibleState(tab.state)
+        let source = ChapterEdition(reader)
+        guard !reader.compareMode, origin == nil || origin == source else { return }
+        app.recordStudyStrongsLookup(id, from: source, verse: verse)
         if newTab {
-            app.openLexicon(id, from: app.findTab(tabId), intent: .newTab)
-
-        } else {
-            app.inspectStrongs(id, in: tabId, textId: reader.translation, bookId: reader.bookId, chapter: reader.chapter, verse: verse)
+            app.openLexicon(id, from: tab, intent: .newTab)
+            return
         }
+        let selected = verse.map { selection.contains($0) ? selection.sorted() : [$0] } ?? []
+        #if os(macOS)
+        if let preview = app.studyPreviewIfNeeded(.lexicon, in: tabId, source: source, verse: verse,
+                                                   selected: selected, word: id) {
+            separateStudy = preview
+            return
+        }
+        #endif
+        app.inspectStrongs(id, in: tabId, textId: source.text, bookId: source.book, chapter: source.chapter,
+                           verse: verse, readerSelection: selected)
     }
-    func openInspector(_ tab: String, verse: Int? = nil, selectedVerses: [Int] = []) {
-        if tab == "crossrefs" || tab == "notes" {
-            app.focusStudyVerse(verse, in: tabId, selectedVerses: selectedVerses)
-            if tab == "notes" { app.resetPassageNoteScope(in: tabId) }
+
+    func openInspector(_ tab: String, verse: Int? = nil, selectedVerses: [Int] = [], from origin: ChapterEdition? = nil) {
+        guard let tool = InspectorTool(rawValue: tab), app.activeTab?.id == tabId else { return }
+        let reader = state
+        let source = ChapterEdition(reader)
+        guard !reader.compareMode, origin == nil || origin == source else { return }
+        #if os(macOS)
+        if let preview = app.studyPreviewIfNeeded(tool, in: tabId, source: source, verse: verse, selected: selectedVerses) {
+            separateStudy = preview
+            return
         }
-        app.update(tabId, recordHistory: false) { source in
-            var reader = BibleState(source.state)
-            #if os(macOS)
-            if tab == "notes", let layout = ScriptureLayout(rawValue: reader.scriptureLayout), !layout.showsNotes {
-                reader.scriptureLayout = ScriptureLayout.standard.rawValue
-            }
-            if tab == "crossrefs", let layout = ScriptureLayout(rawValue: reader.scriptureLayout) {
-                switch layout {
-                case .reading, .scriptureFocus, .notesBottom, .compareNotes, .notesTop, .commentary, .tripleCol, .splitBottom:
-                    reader.scriptureLayout = ScriptureLayout.standard.rawValue
-                default:
-                    break
-                }
-            }
-            #endif
-            reader.rightPanelOpen = true
-            source.state = reader.merged(into: source.state)
-            if let panel = InspectorTool(rawValue: tab) {
-                StudyPanelSlots.focus(panel, in: &source.state)
-            }
-        }
+        #endif
+        app.showPassageStudy(tool, in: tabId, source: source, verse: verse, selected: selectedVerses)
     }
 
     private var hideKJVASuppliedWords: Bool {
@@ -3615,16 +3619,16 @@ extension ScriptureView {
             strongsTooltips: st.showStrongs ? strongsTooltips : [:],
             onStudyPreview: studyPreviewItems,
             wordAction: wordAction(st),
-            onStrongs: { id, verse in showLexicon(id, verse: verse) },
-            onOpenStrongsTab: { id, verse in showLexicon(id, verse: verse, newTab: true) },
+            onStrongs: { id, verse in showLexicon(id, verse: verse, from: ChapterEdition(st)) },
+            onOpenStrongsTab: { id, verse in showLexicon(id, verse: verse, from: ChapterEdition(st), newTab: true) },
             onIdiom: { app.openNote($0) },
             onNewIdiom: { app.idiomDraft = ($0, "") },
-            onNotes: { openInspector("notes", verse: $0) },
+            onNotes: { openInspector("notes", verse: $0, from: ChapterEdition(st)) },
             onChapterNotes: openChapterStudy,
             onNumberingInfo: { numberingExplanation = ChapterMap.readerNumberingNote(st.bookId, st.chapter, textId: st.translation) },
             onCitations: { verse in
                 crossRefSource = "notes"
-                openInspector("crossrefs", verse: verse)
+                openInspector("crossrefs", verse: verse, from: ChapterEdition(st))
             },
             onVerseClick: { v, shift in verseClick(v, shift: shift) },
             onCopySelectedVerses: { confirmSelectionCopy(.verses) },
@@ -3705,8 +3709,8 @@ extension ScriptureView {
         })
         m.addItem(.separator())
         m.addItem(ClosureMenuItem("Add Note", image: "square.and.pencil") { app.newNote(verseRef: "\(v.bookId).\(v.chapter).\(v.verseNum)", textId: st.translation) })
-        m.addItem(ClosureMenuItem("Verse Notes") { openInspector("notes", verse: v.verseNum) })
-        m.addItem(ClosureMenuItem("Cross References", image: "arrow.triangle.branch") { openInspector("crossrefs", verse: v.verseNum) })
+        m.addItem(ClosureMenuItem("Verse Notes") { openInspector("notes", verse: v.verseNum, from: ChapterEdition(st)) })
+        m.addItem(ClosureMenuItem("Cross References", image: "arrow.triangle.branch") { openInspector("crossrefs", verse: v.verseNum, from: ChapterEdition(st)) })
         m.addItem(.separator())
         m.addItem(ClosureMenuItem("Compare This Verse", image: "rectangle.split.2x1") { compareVerse(v, in: st) })
         m.addItem(ClosureMenuItem("Open in New Tab") { app.openScripture(bookId: v.bookId, chapter: v.chapter, verse: v.verseNum, textId: st.translation, intent: .newTab) })

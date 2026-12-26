@@ -1124,27 +1124,7 @@ struct CompareView: View {
     #endif
 
     #if os(macOS)
-    // Deliver the initial word with the sheet. A separate parent @State can
-    // still be nil the first time SwiftUI builds the sheet's content.
-    @Observable fileprivate final class ColumnStudy: Identifiable {
-        let id = UUID()
-        let tool: InspectorTool
-        let source: ChapterEdition
-        let verse: Int
-        let selected: [Int]
-        var word: (number: String, verse: Int)?
-
-        init(tool: InspectorTool, source: ChapterEdition, verse: Int, selected: [Int], word: String?) {
-            self.tool = tool
-            self.source = source
-            self.verse = verse
-            self.selected = selected
-            self.word = word.map { ($0, verse) }
-        }
-    }
-
-    @State private var separateStudy: ColumnStudy?
-    @State private var afterStudy = DeferredTabDestination()
+    @State private var separateStudy: PassageStudyPreview?
     #endif
 
     private struct VerseTagTarget: Identifiable {
@@ -1502,12 +1482,7 @@ struct CompareView: View {
         .onCopyCommand {
             comparisonShare.map { [NSItemProvider(object: $0.formattedText as NSString)] } ?? []
         }
-        .sheet(item: $separateStudy, onDismiss: {
-            let action = afterStudy.take(at: app.navigationGestureVisit)
-            action?()
-        }) { detail in
-            columnStudySheet(detail)
-        }
+        .modifier(PassageStudySheet(tabID: tabId, presented: $separateStudy))
         #endif
         .sheet(item: columnPickerBinding(for: .sheet)) { opening in
             NavigationStack {
@@ -3443,16 +3418,9 @@ struct CompareView: View {
         guard app.activeTab?.id == tabId else { return }
         if let word { app.recordStudyStrongsLookup(word, from: source, verse: verse) }
         #if os(macOS)
-        // Hold and dedicated layouts are deliberate choices. Show a separate
-        // peek if following this action would replace either of them.
-        let layout = ScriptureLayout(rawValue: state.scriptureLayout) ?? .standard
-        let supportsTool = switch tool {
-        case .notes: layout.showsNotes
-        case .lexicon: layout.showsLexicon
-        case .crossrefs: layout.showsReferences
-        }
-        if !supportsTool || app.studyPaneVisit(in: tabId)?.held != nil {
-            separateStudy = ColumnStudy(tool: tool, source: source, verse: verse, selected: selected, word: word)
+        if let preview = app.studyPreviewIfNeeded(tool, in: tabId, source: source, verse: verse,
+                                                   selected: selected, word: word) {
+            separateStudy = preview
             return
         }
         #endif
@@ -3464,59 +3432,6 @@ struct CompareView: View {
                                  column: column.selectionBookmarkColumn)
         }
     }
-
-    #if os(macOS)
-    private func columnStudySheet(_ detail: ColumnStudy) -> some View {
-        let source = detail.source
-        return VStack(spacing: 0) {
-            HStack {
-                Text(detail.tool == .notes ? "Verse Notes" : detail.tool == .lexicon ? "Study Words" : "Cross References")
-                    .font(.headline)
-                Text(textInfo(source.text).short).font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("Done") { separateStudy = nil }.keyboardShortcut(.cancelAction)
-            }
-            .padding()
-            Divider()
-            if detail.tool == .notes {
-                VerseNotesView(bookId: source.book, chapter: source.chapter, verse: detail.verse, textId: source.text,
-                               selectedVerses: Set(detail.selected), allowsChapterScope: true,
-                               editInSheet: { id in
-                                   finishColumnStudy { app.openNote(id, fromList: tabId, intent: .currentTab) }
-                               })
-            } else if detail.tool == .lexicon {
-                if let word = detail.word {
-                    let passage = ResolvedPassage(textId: source.text, bookId: source.book, chapter: source.chapter,
-                                                  verse: word.verse)
-                    ReaderWordDefinition(word: passage.label, numbers: [word.number], open: { id in
-                        finishColumnStudy { app.openLexicon(id, intent: .currentTab) }
-                    }, done: { detail.word = nil }, doneTitle: "Back to Words")
-                    .id(word.number)
-                    .padding()
-                    Divider()
-                }
-                SelectedVersesStrongsView(bookId: source.book, chapter: source.chapter,
-                    textId: source.text, verses: detail.selected, openWord: { number, verse in
-                        guard separateStudy?.id == detail.id else { return }
-                        app.recordStudyStrongsLookup(number, from: source, verse: verse)
-                        detail.word = (number, verse)
-                    }, openSearch: {
-                        finishColumnStudy { app.openLexiconSearch(intent: .currentTab) }
-                    })
-            } else {
-                CrossRefsView(bookId: source.book, chapter: source.chapter, verse: detail.verse, textId: source.text,
-                              selectedVerses: detail.selected, sourceTabID: tabId, performDestination: finishColumnStudy)
-            }
-        }
-        .frame(minWidth: 380, idealWidth: 460, minHeight: 380, idealHeight: 540)
-    }
-
-    private func finishColumnStudy(_ action: @escaping () -> Void) {
-        guard separateStudy != nil,
-              afterStudy.enqueue(from: tabId, visit: app.navigationGestureVisit, action: action) else { return }
-        separateStudy = nil
-    }
-    #endif
 
     private func openReader(_ row: ChapterVerseRow, in column: CompareColumn) {
         openReader(ResolvedPassage(textId: column.text, bookId: row.bookId,

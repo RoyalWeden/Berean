@@ -159,28 +159,50 @@ struct StudyPanel: View {
         let state = app.findTab(tabId)?.state ?? JSObject()
         let st = BibleState(state)
         Group {
-            switch kind {
-            case .tabbed: StudyInspector(tabId: tabId)
-            case .notes:
-                let source = StudyPassage(app, tab: tabId, reader: st)
-                VerseNotesView(bookId: source.book, chapter: source.chapter, verse: source.verse,
-                               textId: source.text, selectedVerses: Set(source.selected),
-                               allowsChapterScope: true, studyState: app.studyPaneState(for: tabId)).id(tabId)
-            case .lexicon:
-                let selection = StudyWordSelection(source: StudyPassage(app, tab: tabId, reader: st), state: state,
-                                                   lookup: app.studyLookupID(in: tabId, state: st))
-                StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: selection.slot, passage: selection.source)
-                    .onChange(of: selection) { old, current in
-                        current.clearPreviousEntry(after: old, in: app)
+            if kind == .tabbed {
+                StudyInspector(tabId: tabId)
+            } else {
+                let live = StudyPassage(app, tab: tabId, reader: st)
+                let held = app.studyPaneState(for: tabId).visit.held
+                let source = held?.owner == live.owner ? (held ?? live) : live
+                VStack(spacing: 0) {
+                    if held?.owner == live.owner {
+                        let caption = source.passage.label + (source.text == "lxx" ? " LXX" : "")
+                        HStack(spacing: 8) {
+                            Label(caption, systemImage: "pin.fill")
+                                .font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                .help("Holding " + caption)
+                            Spacer(minLength: 0)
+                            Button("Follow") { app.resumeStudyFollowing(live, displaying: source) }
+                                .buttonStyle(OptionButtonStyle()).help("Follow the current passage")
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 6)
                     }
-            case .crossrefs:
-                let source = StudyPassage(app, tab: tabId, reader: st)
-                CrossRefsView(bookId: source.book, chapter: source.chapter, verse: source.verse,
-                              textId: source.text, selectedVerses: source.selected, sourceTabID: tabId)
+                    dedicatedPanel(source, state: state, reader: st)
+                }
             }
         }
         .frame(minWidth: MacLayoutLimits.studyPanelMinimum, minHeight: 160)
         .background(.background.secondary)
+    }
+
+    @ViewBuilder private func dedicatedPanel(_ source: StudyPassage, state: JSObject, reader: BibleState) -> some View {
+        switch kind {
+        case .tabbed: EmptyView()
+        case .notes:
+            VerseNotesView(bookId: source.book, chapter: source.chapter, verse: source.verse,
+                           textId: source.text, selectedVerses: Set(source.selected),
+                           allowsChapterScope: true, studyState: app.studyPaneState(for: tabId)).id(source.owner)
+        case .lexicon:
+            let selection = StudyWordSelection(source: source, state: state, lookup: app.studyLookupID(in: tabId, state: reader))
+            StudyLexiconContent(tabId: tabId, reader: reader, lexiconKey: selection.slot, passage: source)
+                .onChange(of: selection) { old, current in
+                    current.clearPreviousEntry(after: old, in: app)
+                }
+        case .crossrefs:
+            CrossRefsView(bookId: source.book, chapter: source.chapter, verse: source.verse,
+                          textId: source.text, selectedVerses: source.selected, sourceTabID: tabId)
+        }
     }
 }
 
