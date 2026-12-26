@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -80,34 +81,34 @@ def corephones(response):
                     paired and connected, reason)
 
 
+def _scan(tool, report, deadline):
+    timeout = 8 if tool == "devicectl" else 9
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+        if timeout <= 0:
+            raise subprocess.TimeoutExpired(tool, 0)
+    if tool == "devicectl":
+        subprocess.run(["xcrun", tool, "list", "devices", "--timeout", "5",
+                        "--json-output", report], capture_output=True, check=True, timeout=timeout)
+        return list(corephones(json.loads(report.read_text())))
+    result = subprocess.run(["xcrun", tool, "list", "--timeout", "3"],
+                            capture_output=True, check=True, timeout=timeout)
+    return list(xcphones(json.loads(result.stdout)))
+
+
 def probe(deadline=None, blocked=None):
-    # The device can be ready on Wi-Fi while devicectl reports "disconnected".
-    # A fresh xcdevice record is authoritative, including lock/trust errors.
+    # Both are read-only. Start together so Wi-Fi discovery need not wait on
+    # CoreDevice. Always merge both responses before choosing a destination.
     if blocked is None:
         blocked = {}
     observations = {}
     errors = []
-    with tempfile.TemporaryDirectory(prefix="berean-devices-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="berean-devices-") as tmp, ThreadPoolExecutor(max_workers=2) as pool:
         report = Path(tmp) / "devices.json"
-        for tool in ("devicectl", "xcdevice"):
+        scans = {tool: pool.submit(_scan, tool, report, deadline) for tool in ("devicectl", "xcdevice")}
+        for tool, scan in scans.items():
             try:
-                timeout = 8 if tool == "devicectl" else 9
-                if deadline is not None:
-                    # Leave at least half of a short final interval for
-                    # xcdevice. Never start a probe after the deadline.
-                    remaining = deadline - time.monotonic()
-                    timeout = min(timeout, remaining / 2 if tool == "devicectl" else remaining)
-                    if timeout <= 0:
-                        raise subprocess.TimeoutExpired(tool, 0)
-                if tool == "devicectl":
-                    subprocess.run(["xcrun", tool, "list", "devices", "--timeout", "5",
-                                    "--json-output", report], capture_output=True, check=True, timeout=timeout)
-                    found = corephones(json.loads(report.read_text()))
-                else:
-                    result = subprocess.run(["xcrun", tool, "list", "--timeout", "3"],
-                                            capture_output=True, check=True, timeout=timeout)
-                    found = xcphones(json.loads(result.stdout))
-                for phone in found:
+                for phone in scan.result():
                     key = phone.identifier.upper()
                     observations.setdefault(key, {}).setdefault(tool, []).append(phone)
             except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -154,6 +155,8 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
     while True:
         phones, errors = probe_devices() if probe_devices else probe(deadline if wait > 0 else None, blocked)
         if listing:
+            if len(errors) == 2:
+                break
             for phone in phones:
                 print(phone.describe(full=True))
             if not phones:
@@ -180,6 +183,8 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
     if len(errors) == 2:
         raise ValueError("Xcode could not list devices through " + ", ".join(errors)
                          + ". Open Xcode and check Settings → Locations → Command Line Tools.")
+    if errors:
+        print("Xcode discovery unavailable via " + ", ".join(errors), file=sys.stderr)
     for phone in phones:
         print(phone.describe(), file=sys.stderr)
     if target:

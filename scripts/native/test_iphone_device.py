@@ -2,6 +2,7 @@
 import contextlib
 import io
 import unittest
+from threading import Barrier
 from unittest.mock import patch
 
 from iphone_device import choose, corephones, discover, xcphones, probe
@@ -157,10 +158,14 @@ class PhoneDiscoveryTests(unittest.TestCase):
             now += seconds
         def run(command, timeout, **kwargs):
             calls.append((command[1], now, timeout))
-            advance(min(8 if command[1] == "xcdevice" else 7.5, timeout))
+            # The two read-only tools must actually overlap, and neither
+            # may choose a destination before the other has responded.
+            both_started.wait(timeout=3)
+            if command[1] == "xcdevice":
+                advance(min(8, timeout))
             raise subprocess.TimeoutExpired(command, timeout)
         for budget in (5, 35):
-            now, calls = 0, []
+            now, calls, both_started = 0, [], Barrier(2)
             with self.subTest(budget=budget), patch("iphone_device.time.monotonic", side_effect=lambda: now), \
                     patch("iphone_device.time.sleep", side_effect=advance), \
                     patch("iphone_device.subprocess.run", side_effect=run), \
@@ -168,7 +173,15 @@ class PhoneDiscoveryTests(unittest.TestCase):
                 discover(wait=budget)
             self.assertLessEqual(now, budget)
             self.assertTrue(all(start < budget for _, start, _ in calls))
-            self.assertEqual([tool for tool, _, _ in calls], ["devicectl", "xcdevice"] * (2 if budget == 35 else 1))
+            self.assertCountEqual([tool for tool, _, _ in calls], ["devicectl", "xcdevice"] * (4 if budget == 35 else 1))
+            for first, second in zip(calls[::2], calls[1::2]):
+                self.assertEqual(first[1], second[1])
+
+    def test_listing_failure_does_not_claim_there_are_no_phones(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaisesRegex(ValueError, "Xcode could not list"):
+            discover(listing=True, probe_devices=lambda: ([], ["devicectl", "xcdevice"]))
+        self.assertFalse(output.getvalue())
 
     @patch("iphone_device.time.sleep")
     def test_timeout_or_omission_cannot_revive_a_blocked_tunnel(self, sleep):
