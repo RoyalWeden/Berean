@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC73d.** Look up a word directly on the page, see the first matches sooner, resume guided tasks, or take selected passages into Study Tools and a local draft. Fixed an iPhone freeze when inserting those references. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73c.** Study references preview two destinations, occurrences identify translated wording, unnamed workspaces display their contents and the device installer recovers a lost Xcode destination. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73b.** Added named Back and Forward jumps, in-place study links, Write with Sources, Follow and Hold, one contextual phone dock and safer Compare defaults. [Evidence and scope](DESIGN-DELIVERY.md).

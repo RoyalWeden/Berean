@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC73d.** Reader word study and local conversation drafts preserve selected verses and edition. Setup can reopen without mutating existing tabs. Coverage is live Mac and dedicated simulator with fixture checks. Real phone rotation and physical monitor acceptance remain open. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73c.** Mac source hold, resume, insertion and native undo exercised. Phone selection, cross-reference list, word drill-in and return exercised. No phone hardware acceptance implied. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73b.** Current-tab B1 checked on both. C1 and C2 are integrated with focused harnesses. D1 selection smoke passed. E2 mappings passed. Split widths, actual Undo and full inspector flows still require live checks. [Evidence and scope](DESIGN-DELIVERY.md).

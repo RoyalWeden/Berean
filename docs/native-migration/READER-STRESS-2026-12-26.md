@@ -25,3 +25,21 @@ Physical footprint / resident memory in MiB, rounded, from task_vm_info. These a
 - H7225 loaded 49 rows, H3068 loaded 5,517, and G3588 loaded 27,490. Time from opening to observing those rows included an 80 ms poll and 300 ms settle. G3588 took 16.6 s then 14.9 s on Mac and 8.8 s then 8.7 s on the simulator. Profile separately before drawing conclusions about throughput. Avoid caching the full large entries.
 - Clearing the last selection left the offset unchanged on both. The Mac selected range stayed visible in this configuration. On iPhone the first display of codes ended at y 717.6 under the dock at y 666.0. Subsequent toggles measured y 725.7 for the lower viewport boundary and exposed both verses. Keep this as a cold-run regression case.
 - Local raw measurements are in the ignored build/apple/cc73/{mac,iphone}-stress-1.txt. Older scenarios and simulator limitations are in [December 22](READER-STRESS-2026-12-22.md).
+
+## CC73d · Repeat after 7bdd636c and 1efca275
+
+Same scenario and test profiles. The reader now checks the selected range after TextKit has committed the changed height. On the first iPhone toggle the last line ended at 717.65 and the readable viewport at 725.67. All three on / off pairs kept the selection in view on each platform. Clearing the selection at the bottom left the simulator at 26.0 points and the Mac at −6.0.
+
+The lexicon now installs the first 40 marked previews before building the rest of its index. “First” measures when the app installed that data, not the time pixels reached the display. Full includes polling and 300 ms settle as before. Times are seconds. Debug builds and host contention make exact times variable.
+
+| Visit | Mac first | Mac full | iPhone simulator first | iPhone simulator full |
+| --- | ---: | ---: | ---: | ---: |
+| H7225 · 49 verses | 0.384 | 0.694 | 0.550 | 0.863 |
+| H3068 · 5,517 | 0.314 | 3.506 | 0.233 | 2.309 |
+| G3588 · 27,490 | 0.536 | 7.071 | 0.317 | 6.340 |
+| H7225 again | 0.223 | 0.538 | 0.129 | 0.436 |
+| G3588 again | 0.379 | 7.063 | 0.384 | 6.988 |
+
+- Footprint / RSS in MiB at the first completed G3588 on Mac was 143.1 / 273.4 and on simulator 70.9 / 480.9. At repeat, 122.3 / 275.4 and 54.2 / 482.3. At idle, 125.7 / 277.3 and 58.8 / 486.5. Mac idle footprint was higher than the baseline. The smaller large-entry samples do not prove a general reduction or a peak limit.
+- The 87 navigation calls took 1.2 ms median and 2.2 ms p95 on Mac, 56.1 and 75.6 ms on simulator. Both kept the same tab count, identity and destinations. All 40 simulator Back targets had previews. Cleanup left one image. A layer-only capture experiment dropped floating controls, so keep the existing full hierarchy until a replacement preserves the scene.
+- Raw local evidence is under build/apple/cc73/{mac,iphone}-stress-2.txt and iphone-pair-fix1.txt. The runners in scripts/native/lexicon-occurrence and scripts/native/reader-word-lookup use installed read-only texts. Do not time tests against personal notes, the owner’s live library or a production app.
