@@ -73,6 +73,22 @@ enum VerseNoteCheck {
                 log("FAIL \(label) position \(result?.selection.location ?? -1) at \(Int(result?.offsetY ?? -1))")
             }
         }
+        // Stale links must not commit a dismissal or an invisible history
+        // visit. Check both a missing note and a real soft-deleted record.
+        guard let retired = try? notes.create(.init(type: "note", title: UUID().uuidString, content: "Retired")),
+              !retired.existed else { log("FAIL missing retired-note fixture"); return }
+        do { try notes.delete(retired.note.id) }
+        catch { log("FAIL trash link fixture"); return }
+        let generation = app.navigationGestureGeneration
+        for (label, url) in [("MISSING", "berean://note/\(UUID().uuidString)"),
+                             ("TRASH", "berean://note/\(retired.note.id)"),
+                             ("UNKNOWN", "berean://not-a-destination/id")] {
+            first.parent.onLink(URL(string: url)!)
+            await pause(1100)
+            guard page.window != nil, app.hasMountedNoteEditor(id), app.navigationGestureGeneration == generation,
+                  app.activeReaderState?.chapter == 1 else { log("FAIL \(label) dismissed the verse editor"); return }
+            check(label, first)
+        }
         first.parent.onLink(URL(string: "berean://verse/Gen/2/1")!)
         await pause(1000)
         guard !app.hasMountedNoteEditor(id), let state = app.activeReaderState,

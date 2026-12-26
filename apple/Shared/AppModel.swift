@@ -3380,63 +3380,71 @@ final class AppModel {
         return schemes.contains(url.scheme?.lowercased() ?? "")
     }
 
+    /// Resolve local links before a sheet commits a departure. A missing
+    /// target is feedback for the current editor, not a new history visit.
+    enum PreparedLink {
+        case ready(@MainActor () -> Void)
+        case unavailable(String)
+    }
+
     func openBereanLink(_ route: DeepLinkRoute?, returningTo sourceTabID: String? = nil) {
+        switch prepareBereanLink(route, returningTo: sourceTabID) {
+        case .ready(let visit): visit()
+        case .unavailable(let message): userMessage = message
+        }
+    }
+
+    func prepareBereanLink(_ route: DeepLinkRoute?, returningTo sourceTabID: String? = nil) -> PreparedLink {
         switch route {
         case .verse:
             guard let passage = resolveLinkedPassage(route) else {
-                userMessage = "This Scripture link is unavailable."
-                return
+                return .unavailable("This Scripture link is unavailable.")
             }
-            visitScripture(passage, returningTo: sourceTabID)
+            return .ready { self.visitScripture(passage, returningTo: sourceTabID) }
         case .note(let id):
-            guard (try? notes?.one(id)) != nil else {
-                userMessage = "This note is unavailable."
-                return
-            }
-            openNote(id, fromList: sourceTabID)
+            guard let target = try? notes?.one(id) else { return .unavailable("This note is unavailable.") }
+            guard target.deletedAt == nil else { return .unavailable("This note is in Trash. Restore it in Notes to open it.") }
+            return .ready { self.openNote(id, fromList: sourceTabID) }
         case .lexicon(let id):
-            openLexicon(id, reuseTab: true)
-
+            return .ready { self.openLexicon(id, reuseTab: true) }
         case .search(let query):
-            openSearch(query, reuseTab: true)
-
+            return .ready { self.openSearch(query, reuseTab: true) }
         case .daily:
-            openTodayDailyNote()
+            return .ready { self.openTodayDailyNote() }
         case .workspace(let name):
             guard let workspace = workspaceItems.first(where: { $0.name.localizedStandardCompare(name) == .orderedSame }) else {
-                userMessage = "This workspace is unavailable."
-                return
+                return .unavailable("This workspace is unavailable.")
             }
-            open(workspace)
+            return .ready { self.open(workspace) }
         case .session(let id):
-            guard sessions.contains(where: { $0.id == id }) else {
-                userMessage = "This workspace is unavailable."
-                return
-            }
-            switchSession(id)
+            guard sessions.contains(where: { $0.id == id }) else { return .unavailable("This workspace is unavailable.") }
+            return .ready { self.switchSession(id) }
         case .pdf(let id, let page):
-            guard let pdf = try? pdfs?.get(id) else {
-                userMessage = "This PDF isn’t in your library on this device."
-                return
-            }
-            openPdf(pdf.id, title: pdf.title, page: page)
+            guard let pdf = try? pdfs?.get(id) else { return .unavailable("This PDF isn’t in your library on this device.") }
+            return .ready { self.openPdf(pdf.id, title: pdf.title, page: page) }
         case .video(let id, let start):
-            openYouTubeVideo(id, startMs: Int((start ?? 0) * 1000))
+            guard let ms = Int(exactly: ((start ?? 0) * 1000).rounded(.towardZero)), ms >= 0 else {
+                return .unavailable("This video start time is invalid.")
+            }
+            return .ready { self.openYouTubeVideo(id, startMs: ms) }
         case .trail(let id):
             guard (try? studyTrailService?.trails())?.contains(where: { $0.id == id }) ?? false else {
-                userMessage = "This study trail is unavailable."
-                return
+                return .unavailable("This study trail is unavailable.")
             }
-            studyTrailOpenRequest = id
-            showStudyTrail = true
+            return .ready {
+                self.studyTrailOpenRequest = id
+                self.showStudyTrail = true
+            }
         case .chat:
-            #if os(iOS)
-            chatShown = true
-            #else
-            chatWindowRequest += 1
-            #endif
+            return .ready {
+                #if os(iOS)
+                self.chatShown = true
+                #else
+                self.chatWindowRequest += 1
+                #endif
+            }
         default:
-            userMessage = "This Berean link can’t be opened here."
+            return .unavailable("This Berean link can’t be opened here.")
         }
     }
 

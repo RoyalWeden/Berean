@@ -728,6 +728,45 @@ private struct NoteSaveFailureAlert: ViewModifier {
     }
 }
 
+private struct NoteLinkIssue: Identifiable {
+    let id = UUID()
+    let message: String
+}
+
+/// Feedback stays with a verse sheet. A modal alert would interrupt typing
+/// and a scene-level notice would wait for this sheet to be dismissed.
+private struct NoteLinkNotice: ViewModifier {
+    @Binding var issue: NoteLinkIssue?
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if let current = issue {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
+                    Text(current.message).font(.callout).lineLimit(4)
+                    Button { issue = nil } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary).frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss")
+                }
+                .padding(.leading, 14).padding(.vertical, 4)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                .padding(.horizontal, 12).padding(.top, 4)
+                .task(id: current.id) {
+                    AccessibilityNotification.Announcement(current.message).post()
+                    try? await Task.sleep(for: .seconds(6))
+                    guard !Task.isCancelled, issue?.id == current.id else { return }
+                    issue = nil
+                }
+            }
+        }
+    }
+}
+
 /// One note with a native rich editor and version history.
 struct NoteDetailView: View {
     @Environment(AppModel.self) private var app
@@ -753,6 +792,7 @@ struct NoteDetailView: View {
     @State private var noteSaveError: String?
     @State private var saveTask: Task<Void, Never>?
     @State private var sheetSaveError: String?
+    @State private var sheetLinkIssue: NoteLinkIssue?
     @State private var snapshotTask: Task<Void, Never>?
     /// Content of the last version snapshot (or as opened) — a snapshot is only taken after edits.
     @State private var lastSnapshot: String?
@@ -1021,6 +1061,7 @@ struct NoteDetailView: View {
             if phase == .background { saveNow() }
         }
         .modifier(NoteSaveFailureAlert(message: $sheetSaveError))
+        .modifier(NoteLinkNotice(issue: $sheetLinkIssue))
         .onDisappear { leaveEditor() }
     }
 
@@ -1921,8 +1962,14 @@ struct NoteDetailView: View {
         performDestination(action)
     }
 
+    private func reportLinkIssue(_ message: String) {
+        if performDestination != nil { sheetLinkIssue = NoteLinkIssue(message: message) }
+        else { app.userMessage = message }
+    }
+
     func openLink(_ url: URL) {
         guard ownsEditorCommands, mountedNoteId == noteId else { return }
+        sheetLinkIssue = nil
         if url.scheme == "berean-note" {
             let title = String(url.absoluteString.dropFirst("berean-note:".count)).removingPercentEncoding ?? ""
             if let passage = app.resolvePassage(title, preferring: note?.textId) {
@@ -1931,17 +1978,17 @@ struct NoteDetailView: View {
             }
             guard saveDraftBeforeNavigation() else { return }
             guard let notes = app.notes else {
-                app.userMessage = "The notes library is unavailable."
+                reportLinkIssue("The notes library is unavailable.")
                 return
             }
             do {
                 guard let target = try notes.wikiLinkTargetID(for: title) else {
-                    app.userMessage = "No note matches “\(title)”. Check the title or look in Trash."
+                    reportLinkIssue("No note matches “\(title)”. Check the title or look in Trash.")
                     return
                 }
                 routeFromEditor { app.openNote(target) }
             } catch {
-                app.userMessage = "Couldn’t look up this note. Try opening the link again."
+                reportLinkIssue("Couldn’t look up this note. Try opening the link again.")
             }
             return
         }
@@ -1962,8 +2009,13 @@ struct NoteDetailView: View {
             return
         }
         if route != nil || AppModel.isBereanLink(url) {
-            guard saveDraftBeforeNavigation() else { return }
-            routeFromEditor { app.openBereanLink(route) }
+            switch app.prepareBereanLink(route) {
+            case .unavailable(let message):
+                reportLinkIssue(message)
+            case .ready(let visit):
+                guard saveDraftBeforeNavigation() else { return }
+                routeFromEditor { visit() }
+            }
             return
         }
         #if os(macOS)

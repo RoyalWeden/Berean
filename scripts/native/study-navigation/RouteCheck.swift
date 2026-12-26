@@ -235,6 +235,20 @@ enum StudyRouteCheck {
                "note attachment consumed a playback link")
         expect(app.noteAttachment(.verse(bookId: "GEN", chapter: 1, textId: "missing"), in: "lxx") == nil,
                "unknown explicit edition silently fell back")
+        let beforePlan = app.activeTab
+        func ready(_ route: DeepLinkRoute?) -> Bool {
+            if case .ready = app.prepareBereanLink(route) { return true }
+            return false
+        }
+        expect(!ready(.note(id: UUID().uuidString)), "missing note accepted")
+        expect(!ready(.session(id: UUID().uuidString)), "missing workspace accepted")
+        expect(!ready(.verse(bookId: "GEN", chapter: 1, textId: "missing")), "missing edition accepted")
+        expect(!ready(.video(id: "unused", startTime: 1e300)), "unrepresentable video start time accepted")
+        expect(!ready(nil) && !ready(.share), "unknown or unsupported link accepted")
+        expect(ready(.note(id: note)) && ready(.verse(bookId: "GEN", chapter: 1)) &&
+               ready(.lexicon(strongsNum: "G3056")) && ready(.video(id: "unused", startTime: 0.525)),
+               "valid local link not ready")
+        expect(app.activeTab == beforePlan, "preparing a link changed the active tab")
         func place() -> String {
             guard let tab = app.activeTab else { return "none" }
             var place = "\(tab.type) \(AppModel.location(tab))"
