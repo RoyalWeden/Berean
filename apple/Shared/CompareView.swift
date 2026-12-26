@@ -2259,7 +2259,7 @@ struct CompareView: View {
         return CompareBookmarkAnchor(verse: row.address.verse, columnID: row.address.columnID, precision: precision)
     }
 
-    private func correctSharedCrop(_ scope: SharedViewportScope) {
+    private func correctSharedCrop(_ scope: SharedViewportScope, proxy: ScrollViewProxy) {
         guard var placement = sharedPrecisionPlacement, placement.scope == scope, restoredSharedScroll == scope,
               isCurrentSharedViewport(scope), let precision = placement.anchor.precision,
               let (native, measured) = coherentSharedGeometry(scope), let target = measured.target,
@@ -2287,6 +2287,18 @@ struct CompareView: View {
         placement.attempts += 1
         placement.stamp = UUID()
         sharedPrecision.acknowledgedStamp = nil
+        #if os(macOS)
+        // A raw point command can be superseded by the lazy stack's original
+        // ID request after the returned viewport has already been measured.
+        // Keep the same row as the anchor for the initial correction.
+        if placement.attempts == 1, scope.layout == .aligned,
+           let unit = CompareRowPlacement.anchorY(crop: crop + requested - native.offset,
+                                                  row: row.height, viewport: native.height) {
+            proxy.scrollTo(row.address.verse, anchor: UnitPoint(x: 0.5, y: unit))
+            sharedPrecisionPlacement = placement
+            return
+        }
+        #endif
         sharedScrollPosition.scrollTo(y: requested)
         sharedPrecisionPlacement = placement
     }
@@ -2341,7 +2353,7 @@ struct CompareView: View {
         case .aligned:
             guard rows[anchor.verse] != nil else { return false }
             if let compatible { sharedScrollPosition.scrollTo(y: compatible.offset) }
-            else { scrollAligned(to: anchor.verse, proxy: proxy) }
+            else { scrollAligned(to: anchor, scope: scope, proxy: proxy) }
         case .stacked:
             guard let target = stackedTarget(for: anchor) else { return false }
             if let compatible { sharedScrollPosition.scrollTo(y: compatible.offset) }
@@ -2417,12 +2429,25 @@ struct CompareView: View {
         return nil
     }
 
-    private func scrollAligned(to verse: Int, proxy: ScrollViewProxy) {
+    private func scrollAligned(to anchor: CompareBookmarkAnchor, scope: SharedViewportScope, proxy: ScrollViewProxy) {
+        let verse = anchor.verse
         #if os(iOS)
         // The first row follows the column headers. Restoring that row at the
         // viewport edge would scroll the headers and opening lines under chrome.
         if verse == rows.keys.min() {
             sharedScrollPosition.scrollTo(edge: .top)
+            return
+        }
+        #else
+        // During lazy reflow AppKit can reapply the first ID request after a
+        // later correction. Ask for the saved reading line on the first pass
+        // when the new viewport already has the same row layout. The measured
+        // placement below still handles clamping and late geometry.
+        if let saved = anchor.precision, let sample = sharedPrecision.native, sample.scope == scope,
+           sharedLayoutFingerprint(scope, native: sample.viewport) == saved.layout,
+           let unit = CompareRowPlacement.anchorY(crop: CGFloat(saved.crop), row: CGFloat(saved.rowHeight),
+                                                 viewport: sample.viewport.height) {
+            proxy.scrollTo(verse, anchor: UnitPoint(x: 0.5, y: unit))
             return
         }
         #endif
@@ -2434,7 +2459,7 @@ struct CompareView: View {
         let topMargin = alignedHeaderClearance(columns)
         return ZStack(alignment: .top) {
             ScrollViewReader { proxy in
-            restoredCompareScroll(scope, topMargin: topMargin, initialJump: {
+            restoredCompareScroll(scope, proxy: proxy, topMargin: topMargin, initialJump: {
                 if placePickedColumnJump(scope, proxy: proxy) { return }
                 if placeSelectedSharedVisit(scope, proxy: proxy) {
                     arrivingAlignedAnchor = nil
@@ -2543,7 +2568,7 @@ struct CompareView: View {
     }
 
     private func restoredCompareScroll<Content: View>(_ scope: SharedViewportScope,
-                                                      topMargin: CGFloat = 0,
+                                                      proxy: ScrollViewProxy, topMargin: CGFloat = 0,
                                                       initialJump: @escaping () -> Void,
                                                       @ViewBuilder content: () -> Content) -> some View {
         let taskScope = SharedViewportTaskScope(viewport: scope, ready: isCurrentSharedViewport(scope))
@@ -2586,7 +2611,7 @@ struct CompareView: View {
                     sharedPrecision.userOffset = offset
                     saveSharedBookmark(scope)
                 }
-                correctSharedCrop(scope)
+                correctSharedCrop(scope, proxy: proxy)
                 publishSharedPresenterSample(presenter, scope: scope)
             }
             .onPreferenceChange(ComparePresenterFramesKey.self) { measured in
@@ -2596,7 +2621,7 @@ struct CompareView: View {
             .onPreferenceChange(SharedMeasurementKey.self) { measurement in
                 guard isCurrentSharedViewport(scope), measurement.content?.scope == scope else { return }
                 sharedPrecision.measured = measurement
-                correctSharedCrop(scope)
+                correctSharedCrop(scope, proxy: proxy)
                 if let userOffset = sharedPrecision.userOffset, userOffset == sharedPrecision.native?.viewport.offset,
                    coherentSharedGeometry(scope) != nil {
                     saveSharedBookmark(scope)
@@ -2642,7 +2667,7 @@ struct CompareView: View {
                 guard !Task.isCancelled, sharedPrecisionPlacement?.stamp == placement.stamp,
                       restoredSharedScroll == scope, isCurrentSharedViewport(scope) else { return }
                 sharedPrecision.acknowledgedStamp = placement.stamp
-                correctSharedCrop(scope)
+                correctSharedCrop(scope, proxy: proxy)
                 publishSharedPresenterSample(presenter, scope: scope)
             }
     }
@@ -2826,7 +2851,7 @@ struct CompareView: View {
     private func stackedIndependentComparison(_ state: BibleState, _ columns: [CompareColumn], passage: String) -> some View {
         let scope = sharedViewportScope(passage, layout: .stacked)
         return ScrollViewReader { proxy in
-            restoredCompareScroll(scope, initialJump: {
+            restoredCompareScroll(scope, proxy: proxy, initialJump: {
                 if placePickedColumnJump(scope, proxy: proxy) { return }
                 if placeSelectedSharedVisit(scope, proxy: proxy) {
                     arrivingStackedAnchor = nil
