@@ -10,7 +10,7 @@ enum StudyNavigationDebugHost {
     private static var started = false
 
     private enum Fixture: String {
-        case routes, markers, draft, live, verseNested = "verse-nested", verseDirect = "verse-direct"
+        case routes, markers, draft, panes, live, verseNested = "verse-nested", verseDirect = "verse-direct"
 
         static func requested(in arguments: [String]) -> Self {
             let markers = arguments.contains("--markers-74")
@@ -18,9 +18,11 @@ enum StudyNavigationDebugHost {
             let live = arguments.contains("--live-74")
             let verse = arguments.contains("--note-return-74")
             let direct = arguments.contains("--direct-74")
-            guard [markers, live, verse, draft].filter({ $0 }).count <= 1, !direct || verse else {
+            let panes = arguments.contains("--panes-74")
+            guard [markers, live, verse, draft, panes].filter({ $0 }).count <= 1, !direct || verse else {
                 fatalError("Select one study-navigation fixture. --direct-74 requires --note-return-74.")
             }
+            if panes { return .panes }
             if draft { return .draft }
             if markers { return .markers }
             if live { return .live }
@@ -43,7 +45,15 @@ enum StudyNavigationDebugHost {
     }
     #endif
 
-    static func start(_ app: AppModel) async {
+    #if os(macOS)
+    static func start(_ app: AppModel, panes: MacStudyPanes) async {
+        await start(app, split: { log in await StudyPaneCheck.run(app, panes: panes, log: log) })
+    }
+    #endif
+
+    typealias SplitCheck = @MainActor (@MainActor (String) -> Void) async -> Void
+
+    static func start(_ app: AppModel, split: SplitCheck? = nil) async {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("--study-73"), !started else { return }
         let fixture = Fixture.requested(in: arguments)
@@ -52,7 +62,7 @@ enum StudyNavigationDebugHost {
               UserLibrary.directory.lastPathComponent == "BereanNativeQA-" + profile else {
             fatalError("Study-navigation QA requires the pinned Mac profile.")
         }
-        guard fixture == .routes || fixture == .markers || fixture == .draft else {
+        guard fixture == .routes || fixture == .markers || fixture == .draft || fixture == .panes else {
             fatalError("Live viewport and verse-editor checks require the pinned simulator.")
         }
         let directory = UserLibrary.directory
@@ -84,6 +94,9 @@ enum StudyNavigationDebugHost {
             if StudyRouteCheck.run(app, log: log) == nil { log("FAIL no route") }
         case .markers:
             await ReaderMarkerCheck.run(app, log: log)
+        case .panes:
+            guard let split else { fatalError("Split checks require a Mac window.") }
+            await split(log)
         case .draft:
             await DraftDepartureCheck.run(app, log: log)
         case .live, .verseNested, .verseDirect:

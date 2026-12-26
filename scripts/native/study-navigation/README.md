@@ -16,9 +16,12 @@ mac="$stage/DerivedData/Build/Products/Debug/BereanMac.app/Contents/MacOS/Berean
 "$mac" --study-73
 "$mac" --study-73 --markers-74
 "$mac" --study-73 --draft-74
+"$mac" --study-73 --panes-74
 ```
 
-The three launches run the route matrix, marker checks and an editor save test. The editor test uses a temporary SQLite trigger on one synthetic note, verifies a blocked save leaves the editor open, then removes the trigger and retries. The Mac opens the pinned QA profile even when started without arguments, and only runs a fixture with `--study-73`. Each run writes its report into its profile's `BereanNativeQA-<profile>` directory under the Mac app container's `Data/Library/Application Support`. The fixture exits the copied app when done.
+The four launches run the route matrix, marker checks, an editor save test and a split-window check. The editor test uses a temporary SQLite trigger on one synthetic note, verifies a blocked save leaves the editor open, then removes the trigger and retries. The Mac opens the pinned QA profile even when started without arguments, and only runs a fixture with `--study-73`. Each run writes its report into its profile's `BereanNativeQA-<profile>` directory under the Mac app container's `Data/Library/Application Support`. The fixture exits the copied app when done.
+
+The split report should reach 182 ordered pairs from 14 real document views, rotating among the four edges. It checks that the two native views mount without overlapping, the intended tab has focus, only the active note editor accepts edits, and removing the split restores the original tab without changing the order. It exercises the split command directly. Also test dragging a tab from the sidebar, cancelling at the center, resizing the divider and changing focus by clicking the other document. The fixture excludes PDFs and network video.
 
 ## iPhone Simulator
 

@@ -47,6 +47,9 @@ struct RichNoteEditor: NSViewRepresentable {
         container.widthTracksTextView = true
         layout.addTextContainer(container)
         let tv = NoteTextView(frame: .zero, textContainer: container)
+        // The secondary pane is a separate AppKit host. SwiftUI's disabled
+        // state alone does not gate first responder or native file drops.
+        tv.isEditable = context.environment.isEnabled
         tv.isRichText = false            // the storage is Markdown; formatting is applied by the styler
         tv.allowsUndo = true
         tv.isAutomaticQuoteSubstitutionEnabled = false
@@ -113,10 +116,13 @@ struct RichNoteEditor: NSViewRepresentable {
         let referenceContextChanged = c.parent.referenceContext != referenceContext
         let previousRequest = c.parent.formatRequest
         c.parent = self
-        if let request = formatRequest, request != previousRequest {
+        if let editor = c.textView, editor.isEditable != context.environment.isEnabled {
+            editor.isEditable = context.environment.isEnabled
+        }
+        if context.environment.isEnabled, let request = formatRequest, request != previousRequest {
             DispatchQueue.main.async { [weak c] in
                 guard let c, c.parent.formatRequest == request, let editor = c.textView,
-                      let window = editor.window else { return }
+                      editor.isEditable, let window = editor.window else { return }
                 switch request.action {
                 case .inline(let open, let close): editor.wrapSelection(open, close)
                 case .link(let destination, let selection):
@@ -545,6 +551,8 @@ private final class NoteEditorScrollView: NSScrollView {
 
 /// The editor's text view: Markdown-aware formatting commands, copy/paste and drawing of multi-character labels.
 final class NoteTextView: ReferenceCursorTextView {
+    override var acceptsFirstResponder: Bool { isEditable && super.acceptsFirstResponder }
+
     weak var coordinator: RichNoteEditor.Coordinator?
     let referenceHover = NoteReferenceHover()
     private var referenceTracking: NSTrackingArea?
@@ -619,6 +627,7 @@ final class NoteTextView: ReferenceCursorTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard isEditable else { return }
         referenceHover.cancel()
         let point = convert(event.locationInWindow, from: nil)
         guard let layout = imageLayout, let frame = activeImageFrame(),
@@ -762,7 +771,7 @@ final class NoteTextView: ReferenceCursorTextView {
     /// Register the inverse explicitly so later typing cannot extend its undo range.
     func replaceSource(_ range: NSRange, with replacement: String, select selection: NSRange, actionName: String = "Insert Note Link") {
         let source = string as NSString
-        guard let storage = textStorage,
+        guard isEditable, let storage = textStorage,
               range.location != NSNotFound, range.location >= 0, range.length >= 0, range.location <= source.length,
               range.length <= source.length - range.location else { return }
         let resultingLength = source.length - range.length + replacement.utf16.count
@@ -849,9 +858,9 @@ final class NoteTextView: ReferenceCursorTextView {
 
     /// Dropping picture files inserts them as inline images at the drop point (original drop handler).
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard isEditable else { return false }
         let pb = sender.draggingPasteboard
-        guard isEditable,
-              let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true,
+        guard let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true,
                   .urlReadingContentsConformToTypes: [UTType.image.identifier]]) as? [URL], !urls.isEmpty else {
             return super.performDragOperation(sender)
         }
@@ -890,6 +899,7 @@ final class NoteTextView: ReferenceCursorTextView {
 
     /// Paste: a note's own copy pastes its Markdown (formatting kept); anything else pastes as plain text.
     override func paste(_ sender: Any?) {
+        guard isEditable else { return }
         let pb = NSPasteboard.general
         // A picture (screenshot, copied image or image file) becomes inline image Markdown, as the original.
         if pb.string(forType: Self.markdownType) == nil, pb.string(forType: .string) == nil,

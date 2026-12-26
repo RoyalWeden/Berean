@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SOURCE_TREES = ("apple", "Packages/BereanKit")
-FIXTURES = ("RouteCheck.swift", "MarkerCheck.swift", "LiveViewportCheck.swift", "VerseNoteCheck.swift", "DraftDepartureCheck.swift")
+FIXTURES = ("RouteCheck.swift", "MarkerCheck.swift", "LiveViewportCheck.swift", "VerseNoteCheck.swift", "DraftDepartureCheck.swift", "PaneCheck.swift")
 ROOT_ANCHORS = {
     "apple/BereanMac/MacRootView.swift": "        .background { NativeDividerCursorRegions() }",
     "apple/BereanIOS/IOSRootView.swift": (
@@ -78,16 +78,27 @@ def prepare(destination, profile, simulator):
 
     fixtures = "\n".join((HERE / name).read_text(encoding="utf-8") for name in FIXTURES)
     original_profile = "BereanNativeQA-codex-study-73"
-    if fixtures.count(original_profile) != 3:
-        raise ValueError("Expected the route, marker and editor fixtures to guard the original Mac QA profile")
+    if fixtures.count(original_profile) != 4:
+        raise ValueError("Expected the route, marker, editor and split fixtures to guard the original Mac QA profile")
     fixtures = fixtures.replace(original_profile, f"BereanNativeQA-{profile}")
     host = (HERE / "DebugHost.swift").read_text(encoding="utf-8")
     host = replace_once(host, "__QA_PROFILE__", profile, "DebugHost.swift")
     host = replace_once(host, "__QA_SIMULATOR__", simulator, "DebugHost.swift")
 
+    # Observe the active and secondary hosting boundaries in the staged
+    # Mac target only. No test entry point or overlay goes in the shipping app.
+    canvas = destination / "apple/BereanMac/MacPaneCanvas.swift"
+    content = canvas.read_text(encoding="utf-8")
+    for tab, active in (("frame.tabID", "true"), ("tabID", "false")):
+        host_call = f"MacTabContentHost(tabID: {tab})"
+        probe = f".background(StudyPaneProbe(tab: {tab}, active: {active}))"
+        content = replace_once(content, host_call, host_call + probe, canvas.name)
+    canvas.write_text(content, encoding="utf-8")
+
     for relative, anchor in ROOT_ANCHORS.items():
         path = destination / relative
-        task = anchor + "\n        .task { await StudyNavigationDebugHost.start(app) }"
+        parameters = "app, panes: panes" if path.name == "MacRootView.swift" else "app"
+        task = anchor + "\n        .task { await StudyNavigationDebugHost.start(" + parameters + ") }"
         staged = replace_once(path.read_text(encoding="utf-8"), anchor, task, relative)
         if path.name == "IOSRootView.swift" and not simulator:
             staged += '\n#error("Prepare this checkout with --simulator-udid to enable iOS QA.")\n'
