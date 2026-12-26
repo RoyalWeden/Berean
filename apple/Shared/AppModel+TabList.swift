@@ -48,14 +48,17 @@ extension AppModel {
     var orderedTabs: [BereanWorkspace.Tab] { orderedTabs(in: session) }
 
     func orderedTabs(in workspace: Session) -> [BereanWorkspace.Tab] {
-        let byId = Dictionary(uniqueKeysWithValues: workspace.allTabs.map { ($0.id, $0) })
-        let list = displayOrder(for: workspace.id).compactMap { byId[$0] }
+        let tabs = workspace.allTabs
+        let byId = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+        let order = TabPersistence.reconciledDisplayOrder(tabIDs: tabs.map(\.id), stored: displayOrders[workspace.id] ?? [])
+        let list = order.compactMap { byId[$0] }
         return list.filter(\.isPinned) + list.filter { !$0.isPinned }
     }
 
-    func matchingOpenTabs(_ query: String, space: SpaceId? = nil) -> [BereanWorkspace.Tab] {
+    func matchingOpenTabs(_ query: String, space: SpaceId? = nil,
+                          among tabs: [BereanWorkspace.Tab]? = nil) -> [BereanWorkspace.Tab] {
         let terms = query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace)
-        return orderedTabs.filter { tab in
+        return (tabs ?? orderedTabs).filter { tab in
             (space == nil || tab.spaceId == space) && matchesOpenTab(tab, terms: terms)
         }
     }

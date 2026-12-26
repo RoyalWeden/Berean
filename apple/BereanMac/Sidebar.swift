@@ -16,6 +16,7 @@ struct BereanSidebar: View {
     @Binding var dragging: SidebarTabDrag?
     @State private var dragSessionID: DragSession.ID?
     @State private var tabRowsHeight: CGFloat = 0
+    @State private var tabPosition = ScrollPosition(idType: String.self)
     @State private var renaming: WorkspaceItem?
     @State private var deleting: WorkspaceItem?
     @State private var savingSnapshot: WorkspaceItem?
@@ -47,47 +48,73 @@ struct BereanSidebar: View {
     @State private var workspaceTabFilters: [String: TabFilterState] = [:]
 
     private var sidebarTabs: some View {
-        let sameTitleIndices: [String: Int] = isFilteringTabs ? AppModel.sameTitleTabIndices(app.orderedTabs) : [:]
+        // Both modes use one reconciled order and one selection lookup per
+        // update. Resolving the active document separately for every row made
+        // selecting a tab near the end of a large workspace quadratic.
+        let ordered = app.orderedTabs
+        let filtering = isFilteringTabs
+        let duplicates = filtering ? AppModel.sameTitleTabIndices(ordered) : [:]
+        let matches = matchingTabs(ordered, filtering: filtering, duplicates: duplicates)
+        let active = app.activeTabId(in: app.activeSpace)
+        let displayed = TabRows(tabs: matches, active: active, duplicates: duplicates, filtering: filtering)
         return GeometryReader { geo in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    if groupBySpace {
-                        groupedTabs(sameTitleIndices: sameTitleIndices)
-                    } else {
-                        orderedTabs(sameTitleIndices: sameTitleIndices)
-                    }
-                    if isFilteringTabs && matchingTabs.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("No matching tabs").font(.callout).foregroundStyle(.secondary)
-                            Button("Show All Tabs", action: closeTabFilter)
-                                .buttonStyle(OptionButtonStyle())
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                    }
-                    if !isFilteringTabs && !app.archivedGroups.isEmpty { archive.padding(.top, 14) }
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
-                .frame(maxWidth: .infinity, alignment: .top)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabRowsHeight = $0 }
-                .frame(minHeight: geo.size.height, alignment: .top)
-                .overlay(alignment: .bottom) {
-                    // A background under the hosting scroll view can lose its mouseDown.
-                    // Give only genuinely empty space a direct native drag target.
-                    let available = geo.size.height
-                    if tabRowsHeight > 0, available > tabRowsHeight {
-                        WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) })
-                            .frame(height: available - tabRowsHeight)
-                            .accessibilityHidden(true)
-                    }
-                }
-                // Empty sidebar space (between and below rows) moves the window; rows and buttons take their own clicks.
-                .background(WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) }).clickableCursor(false))
-                .animation(.snappy(duration: 0.18), value: app.orderedTabs.map(\.id))
-            }
-            .scrollIndicators(.never)
+            tabList(displayed, height: geo.size.height)
         }
+        .onChange(of: active, initial: true) { _, id in
+            guard let id, dragging == nil, matches.contains(where: { $0.id == id }) else { return }
+            // Reveal offscreen selections after keyboard navigation, Go or a
+            // workspace change. Never follow scrolling, hovering or a drag.
+            tabPosition.scrollTo(id: id)
+        }
+    }
+
+    private struct TabRows {
+        let tabs: [BereanWorkspace.Tab]
+        let active: String?
+        let duplicates: [String: Int]
+        let filtering: Bool
+    }
+
+    private func tabList(_ displayed: TabRows, height: CGFloat) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if groupBySpace {
+                    groupedTabs(displayed)
+                } else {
+                    orderedTabs(displayed)
+                }
+                if displayed.filtering && displayed.tabs.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("No matching tabs").font(.callout).foregroundStyle(.secondary)
+                        Button("Show All Tabs", action: closeTabFilter)
+                            .buttonStyle(OptionButtonStyle())
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                }
+                if !displayed.filtering && !app.archivedGroups.isEmpty { archive.padding(.top, 14) }
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity, alignment: .top)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabRowsHeight = $0 }
+            .frame(minHeight: height, alignment: .top)
+            .overlay(alignment: .bottom) {
+                // A background under the hosting scroll view can lose its mouseDown.
+                // Give only genuinely empty space a direct native drag target.
+                let available = height
+                if tabRowsHeight > 0, available > tabRowsHeight {
+                    WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) })
+                        .frame(height: available - tabRowsHeight)
+                        .accessibilityHidden(true)
+                }
+            }
+            // Empty sidebar space (between and below rows) moves the window; rows and buttons take their own clicks.
+            .background(WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) }).clickableCursor(false))
+        }
+        .scrollIndicators(.never)
+        .scrollPosition($tabPosition)
     }
 
     private var sidebarContent: some View {
@@ -612,9 +639,9 @@ struct BereanSidebar: View {
         repeatedTitlesOnly || tabTypeFilter != nil || !tabQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var matchingTabs: [BereanWorkspace.Tab] {
-        if !isFilteringTabs {
-            let tabs = app.orderedTabs
+    private func matchingTabs(_ tabs: [BereanWorkspace.Tab], filtering: Bool,
+                              duplicates: [String: Int]) -> [BereanWorkspace.Tab] {
+        if !filtering {
             guard let order = dragging?.order, order.original == tabs.sidebarRows(grouped: groupBySpace) else { return tabs }
             let byID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
             return order.rows.compactMap { row in
@@ -624,31 +651,30 @@ struct BereanSidebar: View {
             }
         }
         let query = tabQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let repeated = repeatedTitlesOnly ? AppModel.sameTitleTabIndices(app.orderedTabs) : [:]
-        return app.matchingOpenTabs(query).filter {
-            (tabTypeFilter == nil || $0.tabType == tabTypeFilter) && (!repeatedTitlesOnly || repeated[$0.id] != nil)
+        return app.matchingOpenTabs(query, among: tabs).filter {
+            (tabTypeFilter == nil || $0.tabType == tabTypeFilter) && (!repeatedTitlesOnly || duplicates[$0.id] != nil)
         }
     }
 
-    @ViewBuilder func orderedTabs(sameTitleIndices: [String: Int]) -> some View {
-        let pinned = matchingTabs.filter(\.isPinned), others = matchingTabs.filter { !$0.isPinned }
+    @ViewBuilder private func orderedTabs(_ displayed: TabRows) -> some View {
+        let pinned = displayed.tabs.filter(\.isPinned), others = displayed.tabs.filter { !$0.isPinned }
         if !pinned.isEmpty {
             sectionLabel("Pinned")
-            ForEach(pinned) { row($0, sameTitleIndex: sameTitleIndices[$0.id]) }
+            ForEach(pinned) { row($0, in: displayed) }
             Divider().padding(.vertical, 6).padding(.horizontal, 6)
         }
-        ForEach(others) { row($0, sameTitleIndex: sameTitleIndices[$0.id]) }
-        if !isFilteringTabs && app.orderedTabs.isEmpty {
+        ForEach(others) { row($0, in: displayed) }
+        if !displayed.filtering && displayed.tabs.isEmpty {
             Text("No tabs. Press ⌘T to open a passage, a Strong's number or a search.").font(.callout).foregroundStyle(.secondary).padding(10)
         }
     }
 
-    @ViewBuilder func groupedTabs(sameTitleIndices: [String: Int]) -> some View {
+    @ViewBuilder private func groupedTabs(_ displayed: TabRows) -> some View {
+        let groups = Dictionary(grouping: displayed.tabs, by: \.spaceId)
         ForEach(SpaceId.allCases) { space in
-            let tabs = matchingTabs.filter { $0.spaceId == space }
-            if !tabs.isEmpty {
+            if let tabs = groups[space] {
                 sectionLabel(space.title)
-                ForEach(tabs) { row($0, sameTitleIndex: sameTitleIndices[$0.id]) }
+                ForEach(tabs) { row($0, in: displayed) }
             }
         }
     }
@@ -658,12 +684,12 @@ struct BereanSidebar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder func row(_ tab: BereanWorkspace.Tab, sameTitleIndex: Int?) -> some View {
-        let row = SidebarTabRow(tab: tab, isActive: app.activeTab?.id == tab.id, isDragging: dragging?.payload.tabID == tab.id,
+    @ViewBuilder private func row(_ tab: BereanWorkspace.Tab, in displayed: TabRows) -> some View {
+        let row = SidebarTabRow(tab: tab, isActive: displayed.active == tab.id, isDragging: dragging?.payload.tabID == tab.id,
                                onSelect: { app.requestTab(tab.id) }, onClose: { app.close(tab.id) },
                                onUnpin: { app.togglePin(tab.id) },
-                               sameTitleIndex: sameTitleIndex)
-            .contextMenu { tabMenu(tab) }
+                               sameTitleIndex: displayed.duplicates[tab.id])
+            .contextMenu { tabMenu(tab, isActive: displayed.active == tab.id) }
         let source = row.onDrag {
                 let drag = SidebarTabDrag(payload: .init(windowID: dragWindowID, workspaceID: app.currentSessionId, tabID: tab.id),
                                           order: .init(rows: app.orderedTabs.sidebarRows(grouped: groupBySpace), source: tab.id))
@@ -674,20 +700,15 @@ struct BereanSidebar: View {
             } preview: {
                 SidebarTabRow(tab: tab, isActive: true, isDragging: false, onSelect: {}, onClose: {}).frame(width: 220)
             }
-        if isFilteringTabs {
-            source
-        } else {
-            source.onDrop(of: [SidebarTabDrag.type], delegate: TabDropDelegate(target: tab, app: app, windowID: dragWindowID, grouped: groupBySpace, dragging: $dragging))
-        }
+        // Keep each ForEach leaf structurally constant. Switching between
+        // drop-enabled and filtered rows defeats lazy row realization.
+        source.onDrop(of: [SidebarTabDrag.type],
+                      delegate: TabDropDelegate(target: tab, app: app, windowID: dragWindowID,
+                                                grouped: groupBySpace, filtering: displayed.filtering, dragging: $dragging))
     }
 
-    @ViewBuilder func tabMenu(_ tab: BereanWorkspace.Tab) -> some View {
-        if tab.id != app.activeTab?.id {
-            Button("Split Right", systemImage: "rectangle.righthalf.inset.filled") { panes.split(tab.id, .right, app) }
-                .disabled(!panes.canSplit(tab.id, .right, app))
-            Button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") { panes.split(tab.id, .bottom, app) }
-                .disabled(!panes.canSplit(tab.id, .bottom, app))
-        }
+    @ViewBuilder private func tabMenu(_ tab: BereanWorkspace.Tab, isActive: Bool) -> some View {
+        if !isActive { TabSplitCommands(id: tab.id, panes: panes) }
         Button("Duplicate Tab") { app.duplicate(tab.id) }
         Button("Close Other Tabs") { app.closeOthers(tab.id) }
         Menu("Change Tab To") {
@@ -786,15 +807,31 @@ private extension Array where Element == BereanWorkspace.Tab {
     }
 }
 
+/// Resolving both prospective layouts inside the row builder makes every
+/// visible row depend on the canvas geometry, even with its menu closed.
+private struct TabSplitCommands: View {
+    let id: String
+    let panes: MacStudyPanes
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Button("Split Right", systemImage: "rectangle.righthalf.inset.filled") { panes.split(id, .right, app) }
+            .disabled(!panes.canSplit(id, .right, app))
+        Button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") { panes.split(id, .bottom, app) }
+            .disabled(!panes.canSplit(id, .bottom, app))
+    }
+}
+
 private struct TabDropDelegate: DropDelegate {
     let target: BereanWorkspace.Tab
     let app: AppModel
     let windowID: String
     let grouped: Bool
+    let filtering: Bool
     @Binding var dragging: SidebarTabDrag?
 
     func validateDrop(info: DropInfo) -> Bool {
-        guard let dragging, info.hasItemsConforming(to: [dragging.marker]),
+        guard !filtering, let dragging, info.hasItemsConforming(to: [dragging.marker]),
               dragging.payload.windowID == windowID, dragging.payload.workspaceID == app.currentSessionId,
               !grouped || app.findTab(dragging.payload.tabID)?.spaceId == target.spaceId else { return false }
         return true
