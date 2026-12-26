@@ -426,6 +426,7 @@ struct ChapterTextView: NSViewRepresentable {
     var tagMenu: (String, Int?) -> NSMenu           // tag name, verse (nil = chapter tag)
     var strongsTooltips: [String: String] = [:]
     var onStudyPreview: @MainActor (Int) async -> [ReaderStudyPreview] = { _ in [] }
+    var wordAction: ReaderWordAction?
     var onStrongs: (String, Int?) -> Void
     var onOpenStrongsTab: (String, Int?) -> Void
     var onIdiom: (String) -> Void = { _ in }
@@ -522,6 +523,7 @@ struct ChapterTextView: NSViewRepresentable {
                 previous.savePosition(position)
             }
         }
+        if c.parent?.wordAction?.id != wordAction?.id { c.textView?.resetWordTracking() }
         c.parent = self
         if coverageChanged { c.textView?.needsDisplay = true }
         if startedPresenting { (scroll as? ChapterPullScrollView)?.schedulePresenterViewportSample() }
@@ -1603,7 +1605,29 @@ final class ReaderTextView: NSTextView {
         return ["berean-verse-notes", "berean-verse-citations"].contains(url.scheme ?? "")
     }
 
+    private var wordClick: Task<Void, Never>?
+
+    fileprivate func resetWordTracking() {
+        wordClick?.cancel()
+        wordClick = nil
+        clearLinkHover()
+    }
+
+    private func wordHit(at index: Int) -> (hit: ReaderWordLookup, range: NSRange)? {
+        guard let c = coordinator, let parent = c.parent, parent.wordAction != nil,
+              parent.selectedVerses.isEmpty, !parent.style.showStrongs, selectedRange().length == 0,
+              let storage = textStorage, index >= 0, index < storage.length,
+              storage.attribute(.link, at: index, effectiveRange: nil) == nil,
+              let number = c.verse(at: index), let start = c.verseTextStarts[number],
+              let hit = ReaderWordLookup.hit(in: parent.verses, verse: number, bodyStart: start, character: index) else { return nil }
+        let range = NSRange(location: start + hit.range.location, length: hit.range.length)
+        guard NSMaxRange(range) <= storage.length else { return nil }
+        return (hit, range)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        wordClick?.cancel()
+        wordClick = nil
         (enclosingScrollView as? ChapterPullScrollView)?.cancelViewportAction()
         window?.makeFirstResponder(self)
         #if DEBUG
@@ -1639,7 +1663,27 @@ final class ReaderTextView: NSTextView {
                 return
             }
         }
+        // Let NSTextView own the whole native selection gesture, including
+        // drag, double-click and modified clicks. Only an ordinary click that
+        // stayed a click may open a word card.
+        guard let action = coordinator?.parent?.wordAction, event.clickCount == 1,
+              event.modifierFlags.intersection([.shift, .option, .command, .control]).isEmpty,
+              let index = charIndex(at: event), let candidate = wordHit(at: index) else {
+            super.mouseDown(with: event)
+            return
+        }
+        let origin = visibleRect.origin
+        let nearBottom = convert(event.locationInWindow, from: nil).y > visibleRect.midY
         super.mouseDown(with: event)
+        guard selectedRange().length == 0 else { return }
+        let id = action.id
+        wordClick = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(NSEvent.doubleClickInterval)) } catch { return }
+            guard let self, self.window?.isKeyWindow == true, self.visibleRect.origin == origin,
+                  NSEvent.pressedMouseButtons & 1 == 0, let active = self.coordinator?.parent?.wordAction,
+                  active.id == id, self.wordHit(at: index)?.hit == candidate.hit else { return }
+            active.perform(candidate.hit, nearBottom)
+        }
     }
 
     override func resetCursorRects() {
@@ -1687,7 +1731,8 @@ final class ReaderTextView: NSTextView {
             guard let storage = textStorage, index < storage.length else { return nil as Any? }
             return storage.attribute(.link, at: index, effectiveRange: nil)
         } != nil
-        let cursor: NSCursor = linked ? .pointingHand : .iBeam
+        let word = coordinator?.parent?.wordAction != nil && index.flatMap { wordHit(at: $0) } != nil
+        let cursor: NSCursor = linked || word ? .pointingHand : .iBeam
         if NSCursor.current != cursor { cursor.set() }
     }
 
@@ -1754,6 +1799,8 @@ final class ReaderTextView: NSTextView {
                     link.length -= 1
                 }
                 if link.length > 0 { newRange = link }
+            } else if coordinator?.parent?.wordAction != nil {
+                newRange = wordHit(at: index)?.range
             }
         }
         if newRange != hovered {

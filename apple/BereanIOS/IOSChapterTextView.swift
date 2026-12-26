@@ -70,6 +70,7 @@ struct IOSChapterTextView: UIViewRepresentable {
     var findQuery = ""
     var onFindRefresh: (String, Int, Int) -> Void = { _, _, _ in }
     var reference: (Int, Int) -> String
+    var wordAction: ReaderWordAction?
     var onStrongs: (String, Int?) -> Void
     var onOpenStrongsTab: (String, Int?) -> Void
     var onNotes: (Int) -> Void
@@ -1017,6 +1018,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         func resetScrollChrome() {
             pendingChapterPullCommit = nil
             pendingReaderTap = nil
+            pendingWord = nil
             bodyTapIntent.reset()
             rejectedBodyTap = nil
             pendingTapTimestamp = 0
@@ -1517,6 +1519,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         private var pendingReaderTap: ReaderTap?
         private var pendingTapTimestamp: TimeInterval = 0
         private var bodyTapIntent = ReaderBodyTapIntent()
+        private var pendingWord: (id: UUID, hit: ReaderWordLookup, nearBottom: Bool)?
         private var rejectedBodyTap: UUID?
 
         func beginBodyTap(in view: UITextView, at point: CGPoint, timestamp: TimeInterval) {
@@ -1525,14 +1528,23 @@ struct IOSChapterTextView: UIViewRepresentable {
             let verse: Int?
             if case let .verse(number, marker: false) = readerTap(at: local, in: view) { verse = number }
             else { verse = nil }
+            pendingWord = nil
+            if let action = parent.wordAction, !parent.style.showStrongs, parent.selectedVerses.isEmpty,
+               let verse, let body = bodyRanges[verse], let index = characterAtTap(local, in: view),
+               NSLocationInRange(index, body),
+               let hit = ReaderWordLookup.hit(in: parent.verses, verse: verse, bodyStart: body.location, character: index) {
+                pendingWord = (action.id, hit, local.y > view.bounds.midY)
+            }
             bodyTapIntent.begin(verse: verse, point: point, time: timestamp, hasNativeSelection: view.selectedRange.length > 0)
             traceTap("body-start-\(verse.map(String.init) ?? "none")", in: view)
         }
 
         func moveBodyTap(to point: CGPoint) { bodyTapIntent.move(to: point) }
-        func cancelBodyTap() { bodyTapIntent.cancel(); rejectedBodyTap = nil }
+        func cancelBodyTap() { bodyTapIntent.cancel(); pendingWord = nil; rejectedBodyTap = nil }
 
         func finishBodyTap(in view: UITextView, at point: CGPoint, timestamp: TimeInterval) {
+            let word = pendingWord
+            pendingWord = nil
             guard let completion = bodyTapIntent.finish(point: point, time: timestamp, hasNativeSelection: view.selectedRange.length > 0) else { return }
             if completion.rejectsNativeSelection {
                 let token = UUID()
@@ -1542,6 +1554,17 @@ struct IOSChapterTextView: UIViewRepresentable {
                 DispatchQueue.main.async { [weak self] in
                     if self?.rejectedBodyTap == token { self?.rejectedBodyTap = nil }
                 }
+            }
+            if let word {
+                // Use the existing short-tap recognizer. A double-tap, hold,
+                // drag, swipe or selection stays with the native editor.
+                guard completion.rejectsNativeSelection, completion.verse == word.hit.verse,
+                      view.selectedRange.length == 0, parent.selectedVerses.isEmpty, !parent.style.showStrongs,
+                      let action = parent.wordAction, action.id == word.id,
+                      let row = parent.verses.first(where: { $0.verse == word.hit.verse }),
+                      ReaderWordLookup(row, offset: word.hit.range.location) == word.hit else { return }
+                action.perform(word.hit, word.nearBottom)
+                return
             }
             traceTap("body-complete-\(completion.verse)", in: view)
             toggleVerse(completion.verse, in: view)

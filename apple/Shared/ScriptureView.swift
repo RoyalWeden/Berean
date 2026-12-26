@@ -754,12 +754,14 @@ private struct ScripturePresenterCoverageReader: View {
 /// selectable verse that drives the study inspector.
 struct ScriptureView: View {
     @State private var readerInstance = UUID()
+    @State private var wordSession: ReaderWordSession?
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var colorScheme
     let tabId: String
     #if os(iOS)
     var findRequest: Int = 0
     var editionFlipRequest: Int = 0
+    var wordLookupRequest: Int = 0
     var readerDock: IOSReaderDock? = nil
     @State private var chapterSwipe = ChapterSwipeDeck()
     #endif
@@ -1007,6 +1009,7 @@ struct ScriptureView: View {
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .readerClearTopEdge()
         .onAppear { app.readerChromeHidden = false }
+        .onChange(of: wordLookupRequest) { beginWordLookup(state) }
         .onChange(of: editionFlipRequest) {
             guard !st.compareMode, let target = ChapterEdition(st).counterpart else { return }
             flipEdition(st, to: target)
@@ -1020,6 +1023,7 @@ struct ScriptureView: View {
             #endif
         }
         .onChange(of: chapterKey(st)) {
+            wordSession = nil
             numberingExplanation = nil
             #if os(macOS)
             cancelChapterShare()
@@ -1034,6 +1038,7 @@ struct ScriptureView: View {
         }
         #endif
         .onDisappear {
+            wordSession = nil
             chapterStepTask?.cancel()
             #if os(macOS)
             dismissMacToolbarPopovers()
@@ -1177,6 +1182,93 @@ struct ScriptureView: View {
         }
     }
 
+    private func currentWordSession(_ reader: BibleState) -> ReaderWordSession? {
+        guard let session = wordSession, session.tab == tabId, app.activeTab?.tabType == .bible,
+              session.isCurrent(workspace: app.currentSessionId, tab: app.activeTab?.id,
+                                passage: chapterKey(reader), showingCodes: reader.showStrongs,
+                                comparing: reader.compareMode, selecting: !selection.isEmpty,
+                                finding: chapterFindVisible) else { return nil }
+        return session
+    }
+
+    private func beginWordLookup(_ reader: BibleState) {
+        guard let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible,
+              !state.compareMode, ChapterEdition(state) == ChapterEdition(reader),
+              selection.isEmpty, !chapterFindVisible,
+              app.readerHasStrongs(in: [ChapterEdition(reader)]) else { return }
+        #if os(macOS)
+        displayOptionsShown = false
+        #else
+        app.readerChromeHidden = false
+        #endif
+        setStrongCodes(false, in: reader)
+        wordSession = ReaderWordSession(workspace: app.currentSessionId, tab: tabId, passage: chapterKey(reader))
+    }
+
+    private func setStrongCodes(_ enabled: Bool, in reader: BibleState) {
+        guard let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible,
+              ChapterEdition(state) == ChapterEdition(reader), state.compareMode == reader.compareMode else { return }
+        wordSession = nil
+        StrongsTip().invalidate(reason: .actionPerformed)
+        guard BibleState(tab.state).showStrongs != enabled else { return }
+        app.update(tabId, recordHistory: false) { $0.state["showStrongs"] = .bool(enabled) }
+    }
+
+    private func wordAction(_ reader: BibleState) -> ReaderWordAction? {
+        guard let id = currentWordSession(reader)?.id else { return nil }
+        return ReaderWordAction(id: id) { hit, nearBottom in
+            guard var current = currentWordSession(state), current.id == id else { return }
+            current.lookup = hit
+            current.nearBottom = nearBottom
+            wordSession = current
+        }
+    }
+
+    @ViewBuilder private func wordLookupControls(_ st: BibleState, bottom: CGFloat) -> some View {
+        if let session = currentWordSession(st), chapterPull == nil {
+            ReaderWordLookupCard(lookup: session.lookup) { number in
+                guard currentWordSession(state) == session, let hit = session.lookup, hit.numbers.contains(number),
+                      let row = readerVerses(state).first(where: { $0.verse == hit.verse }),
+                      ReaderWordLookup(row, offset: hit.range.location) == hit else { return }
+                wordSession = nil
+                showLexicon(number, verse: hit.verse)
+            } showCodes: {
+                guard currentWordSession(state)?.id == session.id else { return }
+                setStrongCodes(true, in: st)
+            } done: {
+                if wordSession?.id == session.id { wordSession = nil }
+            }
+            .padding(session.nearBottom ? .top : .bottom, session.nearBottom ? 10 : 8 + bottom)
+        }
+    }
+
+    @ViewBuilder private func wordLookupMenu(_ st: BibleState) -> some View {
+        if !st.compareMode {
+            if currentWordSession(st) != nil {
+                Button("End Word Lookup", systemImage: "checkmark") { wordSession = nil }
+            } else {
+                Button("Look Up Words", systemImage: "text.magnifyingglass") { beginWordLookup(st) }
+                    .disabled(!selection.isEmpty || chapterFindVisible)
+            }
+            Button(st.showStrongs ? "Hide All Codes" : "Show All Codes", systemImage: "number") {
+                setStrongCodes(!st.showStrongs, in: st)
+            }
+        }
+    }
+
+    #if os(macOS)
+    private func macWordButton(_ st: BibleState) -> some View {
+        let looking = currentWordSession(st) != nil
+        return Toggle(isOn: Binding(get: { st.showStrongs || looking }, set: { setStrongCodes($0, in: st) })) {
+            Label(looking ? "End Word Lookup" : "Strong's Numbers", systemImage: looking ? "text.magnifyingglass" : "number")
+        }
+        .clickableCursor()
+        .help(looking ? "End word lookup" : st.compareMode ? "Show Strong’s numbers" : "Toggle Strong’s numbers. Right-click to look up words without codes.")
+        .contextMenu { wordLookupMenu(st) }
+        .popoverTip(StrongsTip())
+    }
+    #endif
+
     private func chapterControls(_ st: BibleState, chapter: String) -> some View {
         let editionNotice = editionSelectionNotice(for: st)
         let showActions = loadedChapter == chapter && !verses.isEmpty && (!selection.isEmpty || editionNotice != nil)
@@ -1246,6 +1338,19 @@ struct ScriptureView: View {
             }
             #endif
         }
+        .overlay(alignment: wordSession?.nearBottom == true ? .top : .bottom) {
+            #if os(iOS)
+            wordLookupControls(st, bottom: readerDock?.clearance ?? 0)
+            #else
+            wordLookupControls(st, bottom: 0)
+            #endif
+        }
+        .onChange(of: wordSession != nil && currentWordSession(st) == nil) { _, expired in
+            if expired { wordSession = nil }
+        }
+        .onChange(of: app.wordReplacerKey) { wordSession = nil }
+        .onChange(of: hiddenAnnotations) { wordSession = nil }
+        .onDisappear { wordSession = nil }
         #if os(iOS)
         .overlay {
             GeometryReader { viewport in
@@ -2113,6 +2218,7 @@ struct ScriptureView: View {
                 chapterFindResult = (current, total)
             },
             reference: { VerseClipboard.reference(copyRangeLabel(st, first: $0, last: $1), textId: st.translation) },
+            wordAction: wordAction(st),
             onStrongs: { id, verse in showLexicon(id, verse: verse) },
             onOpenStrongsTab: { id, verse in showLexicon(id, verse: verse, newTab: true) },
             onNotes: { openInspector("notes", verse: $0) },
@@ -2317,7 +2423,13 @@ struct ScriptureView: View {
             .clickableCursor()
             .help("Adjust Scripture font, spacing and width")
             .popover(isPresented: $displayOptionsShown, arrowEdge: .bottom) {
-                Form { ScriptureDisplayOptions(); ScriptureAnnotationOptions() }
+                Form {
+                    ScriptureDisplayOptions()
+                    if !st.compareMode, app.readerHasStrongs(in: strongsEditions) {
+                        Section("Word Study") { wordLookupMenu(st) }
+                    }
+                    ScriptureAnnotationOptions()
+                }
                     .formStyle(.grouped)
                     .frame(width: 360)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2338,10 +2450,7 @@ struct ScriptureView: View {
                 .clickableCursor()
                 .help("Compare texts side by side (⌥⌘C)")
             if app.readerHasStrongs(in: strongsEditions) {
-            Toggle(isOn: Binding(get: { st.showStrongs }, set: { v in StrongsTip().invalidate(reason: .actionPerformed); mutate { $0.showStrongs = v } })) { Label("Strong's Numbers", systemImage: "number") }
-                .clickableCursor()
-                .help("Show Strong's numbers")
-                .popoverTip(StrongsTip())
+                macWordButton(st)
             }
             Toggle(isOn: Binding(get: { st.rightPanelOpen }, set: { app.setReaderStudyPanelOpen($0, in: tabId) })) { Label("Study Panel", systemImage: "sidebar.trailing") }
                 .clickableCursor()
@@ -3104,29 +3213,28 @@ extension ScriptureView {
 
     @ViewBuilder func strongsBarButton(_ st: BibleState) -> some View {
         if app.readerHasStrongs(in: strongsEditions) {
+            let looking = currentWordSession(st) != nil
             Button {
-                guard let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible else { return }
-                let enabled = !BibleState(tab.state).showStrongs
-                StrongsTip().invalidate(reason: .actionPerformed)
-                app.update(tabId, recordHistory: false) { $0.state["showStrongs"] = .bool(enabled) }
+                setStrongCodes(!st.showStrongs && !looking, in: st)
             } label: {
-                Image(systemName: "number")
-                    .foregroundStyle(st.showStrongs ? Color.accentColor : Color.primary)
+                Image(systemName: looking ? "text.magnifyingglass" : "number")
+                    .foregroundStyle(st.showStrongs || looking ? Color.accentColor : Color.primary)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
             .buttonStyle(.interactivePlain)
             .glassEffectCompat(interactive: true)
+            .contextMenu { wordLookupMenu(st) }
             .opacity(app.readerChromeHidden ? 0 : 1)
             .offset(y: app.readerChromeHidden ? -12 : 0)
             .allowsHitTesting(!app.readerChromeHidden)
             .accessibilityHidden(app.readerChromeHidden)
-            .accessibilityLabel(st.showStrongs ? "Hide Strong's Numbers" : "Show Strong's Numbers")
-            .accessibilityAddTraits(st.showStrongs ? .isSelected : [])
-            .help("Show or hide Strong's numbers in the Scripture text")
-    }
-
+            .accessibilityLabel(looking ? "End Word Lookup" : st.showStrongs ? "Hide Strong's Numbers" : "Show Strong's Numbers")
+            .accessibilityAddTraits(st.showStrongs || looking ? .isSelected : [])
+            .accessibilityHint(st.compareMode || looking ? "" : "Touch and hold to look up a word without showing all codes.")
+            .help(looking ? "End word lookup" : "Show or hide Strong's numbers in the Scripture text")
         }
+    }
 
     @ViewBuilder func trailingBarButtons(_ st: BibleState) -> some View {
         if !st.compareMode {
@@ -3313,6 +3421,10 @@ extension ScriptureView {
               shownEditionSelectionNotice == nil else { return false }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let key = event.charactersIgnoringModifiers?.lowercased()
+        if event.keyCode == 53, !editing, wordSession != nil {
+            wordSession = nil
+            return true
+        }
         if mods == [.command], key == "f", !editing || chapterFindFocused {
             chapterFindAutomatic = false
             chapterFindVisible = true
@@ -3472,6 +3584,7 @@ extension ScriptureView {
             tagMenu: { name, v in tagNSMenu(name, verse: v, st) },
             strongsTooltips: st.showStrongs ? strongsTooltips : [:],
             onStudyPreview: studyPreviewItems,
+            wordAction: wordAction(st),
             onStrongs: { id, verse in showLexicon(id, verse: verse) },
             onOpenStrongsTab: { id, verse in showLexicon(id, verse: verse, newTab: true) },
             onIdiom: { app.openNote($0) },

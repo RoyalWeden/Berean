@@ -189,6 +189,7 @@ struct IOSRootView: View {
     @State private var chapterTagTarget: ChapterTagTarget?
     @State private var findRequest = 0
     @State private var editionFlipRequest = 0
+    @State private var wordLookupRequest = 0
     @State private var pendingNewTab = false
     @State private var alternateEdition: ChapterEdition?
     @State private var availableEdition: ChapterEdition?
@@ -700,10 +701,26 @@ struct IOSRootView: View {
         }
     }
 
+    @ViewBuilder private func wordOptions(tab: BereanWorkspace.Tab, state: BibleState) -> some View {
+        let editions = state.compareMode
+            ? CompareColumn.resolved(in: tab.state).map { ChapterEdition(book: $0.book, chapter: $0.chapter, text: $0.text) }
+            : [ChapterEdition(state)]
+        if app.readerHasStrongs(in: editions) {
+            if !state.compareMode {
+                Button("Look Up Words", systemImage: "text.magnifyingglass") { wordLookupRequest += 1 }
+                    .disabled(!app.readerSelectedVerses(in: tab.id, state: state).isEmpty)
+            }
+            Toggle(isOn: Binding(get: { state.showStrongs }, set: { enabled in
+                app.update(tab.id, recordHistory: false) { $0.state["showStrongs"] = .bool(enabled) }
+            })) { Label("Strong's Numbers", systemImage: "number") }
+        }
+    }
+
     @ViewBuilder var content: some View {
         if let tab = app.activeTab {
             IOSTabContentHost(tabID: tab.id, browserDock: browserDockContext(for: tab.id),
                               findRequest: findRequest, editionFlipRequest: editionFlipRequest,
+                              wordLookupRequest: wordLookupRequest,
                               readerDock: tab.tabType == .bible ? readerDock(for: tab.id) : nil)
                 .id(tab.id)
         } else {
@@ -782,9 +799,7 @@ struct IOSRootView: View {
                 }
                 Section {
                     Menu("Reading Options", systemImage: "textformat.size") {
-                        Toggle(isOn: Binding(get: { st.showStrongs }, set: { enabled in
-                            app.update(tab.id, recordHistory: false) { $0.state["showStrongs"] = .bool(enabled) }
-                        })) { Label("Strong's Numbers", systemImage: "number") }
+                        wordOptions(tab: tab, state: st)
                         Toggle(isOn: Binding(get: { st.compareMode }, set: { enabled in
                             app.update(tab.id) { $0.state["compareMode"] = enabled ? .bool(true) : nil }
                         })) { Label("Compare Texts", systemImage: "rectangle.split.2x1") }
@@ -919,6 +934,7 @@ private struct IOSTabContentHost: View {
     let browserDock: IOSBrowserSearchDockContext?
     let findRequest: Int
     let editionFlipRequest: Int
+    let wordLookupRequest: Int
     let readerDock: IOSReaderDock?
     @State private var pendingStudyDestination = DeferredTabDestination()
 
@@ -928,6 +944,7 @@ private struct IOSTabContentHost: View {
             case .bible:
                 let st = BibleState(tab.state)
                 ScriptureView(tabId: tab.id, findRequest: findRequest, editionFlipRequest: editionFlipRequest,
+                              wordLookupRequest: wordLookupRequest,
                               readerDock: readerDock)
                     .id(tab.id)
                     .inspector(isPresented: Binding(get: { st.rightPanelOpen }, set: { isPresented in
