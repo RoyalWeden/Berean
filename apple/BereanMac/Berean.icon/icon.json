@@ -1,0 +1,18 @@
+{
+  "fill-specializations": [
+    {"value": {"linear-gradient": ["srgb:0.129,0.612,0.663,1.0","srgb:0.070,0.157,0.282,1.0"]}},
+    {"appearance": "dark", "value": {"linear-gradient": ["srgb:0.063,0.235,0.318,1.0","srgb:0.020,0.047,0.098,1.0"]}}
+  ],
+  "groups": [{
+    "layers": [{
+      "name": "Open book",
+      "image-name-specializations": [
+        {"value": "Book.png"},
+        {"appearance": "dark", "value": "Book-Dark.png"}
+      ],
+      "glass": false
+    }],
+    "specular": false
+  }],
+  "supported-platforms": {"squares": "shared"}
+}

@@ -1,0 +1,69 @@
+# Study-navigation fixtures
+
+From the repository root, run `python3 scripts/native/study-navigation/prepare.py`. It prints a new checkout in `/private/tmp` and its unique QA profile. It copies the current app and package sources, links the bundled corpus data, and adds the study fixtures to the copied Debug targets. Preparation only creates files inside that checkout.
+
+For iPhone checks, first verify the UDID in `xcrun simctl list devices` belongs to the dedicated synthetic QA simulator. Pass that exact UDID as `--simulator-udid "$qa_udid"` when preparing. The copied iOS app requires the same host UDID and an explicit launch argument before opening its library. Use that exact UDID for the build, install, launch, and report lookup. The staged targets reject Release and physical device builds. A checkout prepared without a UDID also rejects iOS Simulator builds.
+
+## Mac
+
+Set `stage` to the printed checkout path. Build and run the copied executable directly.
+
+```sh
+cd "$stage"
+xcodebuild -project apple/Berean.xcodeproj -scheme BereanMac -configuration Debug \
+  -destination 'platform=macOS' -derivedDataPath "$stage/DerivedData" build
+mac="$stage/DerivedData/Build/Products/Debug/BereanMac.app/Contents/MacOS/BereanMac"
+"$mac" --study-73
+"$mac" --study-73 --markers-74
+"$mac" --study-73 --draft-74
+"$mac" --study-73 --panes-74
+```
+
+The four launches run the route matrix, marker checks, an editor save test and a split-window check. The editor test uses a temporary SQLite trigger on one synthetic note, verifies a blocked save leaves the editor open, then removes the trigger and retries. The Mac opens the pinned QA profile even when started without arguments, and only runs a fixture with `--study-73`. Each run writes its report into its profile's `BereanNativeQA-<profile>` directory under the Mac app container's `Data/Library/Application Support`. The fixture exits the copied app when done.
+
+The split report should reach 182 ordered pairs from 14 real document views, rotating among the four edges. It checks that the two native views mount without overlapping, the intended tab has focus, only the active note editor accepts edits, and removing the split restores the original tab without changing the order. It exercises the split command directly. Also test dragging a tab from the sidebar, cancelling at the center, resizing the divider and changing focus by clicking the other document. The fixture excludes PDFs and network video.
+
+To exercise the page drop handlers, repeat the same Mac matrix with `"$mac" --study-73 --drops-74`. The `drops` report verifies the preview document and neighbor, edge, neutral release, second valid release and final mounted documents for every pair. This uses the real page geometry and release handlers. Mouse tracking, live preview appearance and sidebar autoscroll still need interactive testing.
+
+For the separate sidebar ordering and edge-scroll checks, run these from the source repository root with the same temporary output directory.
+
+```sh
+swiftc -swift-version 6 -module-cache-path "$stage/sidebar-modules" \
+  Packages/BereanKit/Sources/BereanWorkspace/PaneLayout.swift \
+  apple/BereanMac/SidebarTabDrag.swift scripts/native/sidebar-drag/main.swift \
+  -o "$stage/sidebar-check"
+"$stage/sidebar-check"
+```
+
+For an optional Mac scale check, run `"$mac" --study-73 --pane-scale-74`. Expect a `scale` report with 500 synthetic tabs, 300 validated previews and eight tab switches with unchanged order. Compare the same build configuration, viewport and machine across runs. Whole-process physical footprint and time spent evaluating previews are diagnostic samples. The timings exclude drag event delivery and painting.
+
+## iPhone Simulator
+
+Use a checkout prepared with the dedicated simulator's exact UDID. With that simulator booted, build and install the copy.
+
+```sh
+cd "$stage"
+xcodebuild -project apple/Berean.xcodeproj -scheme BereanIOS -configuration Debug \
+  -destination "platform=iOS Simulator,id=$qa_udid" -derivedDataPath "$stage/DerivedData" build
+xcrun simctl install "$qa_udid" "$stage/DerivedData/Build/Products/Debug-iphonesimulator/BereanIOS.app"
+xcrun simctl launch --terminate-running-process "$qa_udid" com.berean.native.ios.dev \
+  --study-73 "--study-simulator=$qa_udid"
+```
+
+The launch above runs the route matrix. For each additional fixture, repeat the launch with the flags below. Wait for the current report to finish before starting the next fixture.
+
+| Fixture | Additional flags | Report suffix |
+| --- | --- | --- |
+| Route matrix | None | `routes` |
+| Reader markers | `--markers-74` | `markers` |
+| Rejected note save and retry | `--draft-74` | `draft` |
+| Live viewport | `--live-74` | `live` |
+| Paired tabs | `--pairs-74` | `pairs` |
+| Nested verse editor | `--note-return-74` | `verse-nested` |
+| Direct verse editor | `--note-return-74 --direct-74` | `verse-direct` |
+
+Find the iPhone reports in `Documents` inside the data directory printed by `xcrun simctl get_app_container "$qa_udid" com.berean.native.ios.dev data`. On both platforms the reports are named `study-navigation-<profile>-<suffix>.txt`. Check for `START`, the fixture's summary (`MATRIX`, `MARKERS`, `DRAFT`, `LIVE`, or `EDITOR`), and `DONE` with zero failures. Both editor modes should finish with their own `EDITOR` line. A `DONE` line alone can follow a failed assertion.
+
+The `pairs` fixture shares the Mac split fixture's 14 documents. Expect 182 ordered pairs. Each one opens the partner, returns to the source, reselects the partner and unpairs without changing order or count. A view probe checks that only one tab host is visible. The first case also rejects leaving a document during pairing and during a side switch. Separately tap the passage controls, edit a note and try the two sides with VoiceOver. Only these interactive checks can establish whether the controls are accessible under the pair row.
+
+For both verse-editor reports, compare the caret and vertical offset on `MISSING`, `TRASH` and `UNKNOWN` with `PILL`, `BACK` and `SAME`. The first three stay in the original editor. The last three leave it and return. The final check removes the generated source note and verifies a reader fallback. For `draft`, verify a rejected tab departure leaves the same native editor mounted, then a successful retry preserves the exact draft. Never install a failure trigger on an existing user note.

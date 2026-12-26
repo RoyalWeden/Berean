@@ -43,6 +43,12 @@ public struct VerseTagSummary: Equatable, Sendable, Identifiable {
     public var graphX, graphY: Double?
     public var graphPinned: Bool
     public var memberCount, verseCount, chapterCount: Int
+    public init(id: String, name: String, color: String?, createdAt: Int64, colorSlot: Int?, graphX: Double?, graphY: Double?,
+                graphPinned: Bool, memberCount: Int, verseCount: Int, chapterCount: Int) {
+        self.id = id; self.name = name; self.color = color; self.createdAt = createdAt; self.colorSlot = colorSlot
+        self.graphX = graphX; self.graphY = graphY; self.graphPinned = graphPinned
+        self.memberCount = memberCount; self.verseCount = verseCount; self.chapterCount = chapterCount
+    }
 }
 
 public struct TagLite: Equatable, Sendable, Identifiable { public var id, name: String; public var color: String?; public var colorSlot: Int? }
@@ -185,14 +191,31 @@ public final class VerseTagsService: @unchecked Sendable {
         onChange("verse_tag", nil, "bulk"); return try list()
     }
 
+    public enum MergeError: LocalizedError {
+        case sameTag, missingTag
+
+        public var errorDescription: String? {
+            switch self {
+            case .sameTag: "Choose two different tags."
+            case .missingTag: "One of these tags no longer exists. Refresh the tag list and try again."
+            }
+        }
+    }
+
     @discardableResult public func merge(_ fromId: String, into intoId: String) throws -> [VerseTagSummary] {
         try transaction {
+            guard fromId != intoId else { throw MergeError.sameTag }
+            let pair = try db.query("SELECT id FROM verse_tags WHERE id IN (?, ?)", [.text(fromId), .text(intoId)])
+            guard pair.contains(where: { $0["id"]?.string == intoId }) else { throw MergeError.missingTag }
+            // The legacy adapter replays a deleted source as a successful no-op
+            // with the usual delete/upsert notifications. Never mutate orphan rows.
+            guard pair.count == 2 else { return }
             try db.run("UPDATE verse_tag_members SET tag_id = ? WHERE tag_id = ?", [.text(intoId), .text(fromId)])
             try db.run("UPDATE OR IGNORE verse_tag_verse SET tag_id = ? WHERE tag_id = ?", [.text(intoId), .text(fromId)])
             try db.run("DELETE FROM verse_tag_verse WHERE tag_id = ?", [.text(fromId)])
             try db.run("UPDATE OR IGNORE tag_edges SET source_tag_id = ? WHERE source_tag_id = ?", [.text(intoId), .text(fromId)])
             try db.run("UPDATE OR IGNORE tag_edges SET target_tag_id = ? WHERE target_tag_id = ?", [.text(intoId), .text(fromId)])
-            try db.run("DELETE FROM tag_edges WHERE source_tag_id = ? OR target_tag_id = ? OR source_tag_id = target_tag_id", [.text(fromId), .text(fromId)])
+            try db.run("DELETE FROM tag_edges WHERE source_tag_id = ? OR target_tag_id = ? OR (source_tag_id = ? AND target_tag_id = ?)", [.text(fromId), .text(fromId), .text(intoId), .text(intoId)])
             try db.run("DELETE FROM verse_tags WHERE id = ?", [.text(fromId)])
         }
         onChange("verse_tag", fromId, "delete"); onChange("verse_tag", intoId, "upsert"); return try list()
@@ -276,20 +299,47 @@ public final class VerseTagsService: @unchecked Sendable {
     public func members(_ tagIds: [String]) throws -> [TagMemberDetail] {
         guard !tagIds.isEmpty else { return [] }
         let ph = Array(repeating: "?", count: tagIds.count).joined(separator: ", ")
+        // Fetch locations once for the selected tags. The old member_id-only
+        // query scanned the entire verse table for every member in a large tag.
+        let bindings = tagIds.map { SQLiteValue.text($0) }
+        let locations = try db.query("""
+            SELECT member_id, book_id, chapter, verse FROM verse_tag_verse
+            WHERE tag_id IN (\(ph)) ORDER BY rowid
+            """, bindings)
+        let grouped = Dictionary(grouping: locations) { $0["member_id"]?.string ?? "" }
         return try db.query("""
             SELECT m.id, m.tag_id, m.kind, m.ranges, m.label, m.created_at,
               t.name AS tagName, t.color AS tagColor, t.color_slot AS tagColorSlot
             FROM verse_tag_members m JOIN verse_tags t ON t.id = m.tag_id
             WHERE m.tag_id IN (\(ph))
             ORDER BY t.name COLLATE NOCASE, m.created_at
-            """, tagIds.map { .text($0) }).map { m in
+            """, bindings).map { m in
             let id = m["id"]?.string ?? ""
-            let rows = try db.query("SELECT book_id, chapter, verse FROM verse_tag_verse WHERE member_id = ?", [.text(id)])
+            let rows = grouped[id] ?? []
             return TagMemberDetail(memberId: id, tagId: m["tag_id"]?.string ?? "", tagName: m["tagName"]?.string ?? "", tagColor: m["tagColor"]?.string,
                                    tagColorSlot: Self.i(m["tagColorSlot"]), kind: m["kind"]?.string ?? "verses", label: m["label"]?.string ?? "",
                                    ranges: (try? JSON.parse(m["ranges"]?.string ?? "[]")) ?? .array([]),
                                    verses: rows.compactMap { r in (Self.i(r["verse"]) ?? 0) > 0 ? TaggedVerse(bookId: r["book_id"]?.string ?? "", chapter: Self.i(r["chapter"]) ?? 0, verse: Self.i(r["verse"]) ?? 0) : nil },
                                    wholeChapters: rows.compactMap { r in (Self.i(r["verse"]) ?? 0) == 0 ? (r["book_id"]?.string ?? "", Self.i(r["chapter"]) ?? 0) : nil })
         }
+    }
+}
+
+extension TagMemberDetail {
+    /// Opening a graph member starts in its first chapter. Keep untagged gaps
+    /// out of the reader's copy, highlight and note selection.
+    public var firstChapterRuns: [ClosedRange<Int>] {
+        guard let first = verses.first else { return [] }
+        let numbers = Set(verses.lazy.filter { $0.bookId == first.bookId && $0.chapter == first.chapter }
+            .map(\.verse).filter { $0 > 0 })
+        var runs: [ClosedRange<Int>] = []
+        for number in numbers.sorted() {
+            if let last = runs.last, last.upperBound == number - 1 {
+                runs[runs.count - 1] = last.lowerBound...number
+            } else {
+                runs.append(number...number)
+            }
+        }
+        return runs
     }
 }

@@ -1,0 +1,92 @@
+func fixture(body: String, meaning: String?) -> Note {
+    Note(id: "owned-renderer-fixture", type: "idiom", title: "Mercy", content: body,
+         verseRef: nil, color: "blue", icon: nil, status: nil, createdAt: 1, updatedAt: 1,
+         tags: [], importedAt: nil, folderId: nil, textId: "kjva", idiomTerm: "mercy",
+         idiomMeaning: meaning, idiomAliases: nil, idiomAutoVariants: false, idiomData: nil,
+         deletedAt: nil, pinned: false, aiExcluded: false)
+}
+let note = fixture(body: "# Context\n\nA **body** with ==emphasis==.",
+                   meaning: "**Kindness** with *care* and ==patience==.")
+let document = NotePresentationDocument(note: note)
+let shared = noteReadableShareText(note: note)
+precondition(shared == "Mercy\n\nKindness with care and patience.\n\nContext\n\nA body with emphasis.", shared)
+let html = NotePrintMarkup.document(title: note.title, body: document.body, scriptureBlocks: [], preface: document.preface)
+precondition(html.contains("<strong>Kindness</strong>") && html.contains("<em>care</em>") && html.contains("patience</mark>"))
+precondition(html.contains("<h1>Context</h1>") && html.contains("<strong>body</strong>"))
+precondition(!html.contains("**Kindness**") && !html.contains("==patience=="))
+let attributed = try NSAttributedString(data: Data(html.utf8), options: [.documentType: NSAttributedString.DocumentType.html], documentAttributes: nil)
+precondition(attributed.string.contains("Kindness with care and patience.") && attributed.string.contains("Context"))
+
+let scripture = "John 3:16 For God so loved the world, that he gave his only begotten Son."
+let candidates = NoteScriptureBlock.candidates(in: scripture)
+precondition(!candidates.isEmpty)
+let offsetDocument = NotePresentationDocument(note: fixture(body: scripture, meaning: "בראשית — **Kindness**"))
+let references = NotePrintMarkup.document(title: "Reference", body: offsetDocument.body,
+    scriptureBlocks: candidates, preface: offsetDocument.preface)
+precondition(references.components(separatedBy: "<p class=\"reference-block\">").count == 2)
+precondition(references.contains("John 3:16") && references.contains("בראשית"))
+
+let separated = NotePresentationDocument(note: fixture(body: "# Context\n\nIndependent body", meaning: "```\nLiteral meaning"))
+let fenced = NotePrintMarkup.document(title: "Separated", body: separated.body, scriptureBlocks: [], preface: separated.preface)
+precondition(fenced.contains("<pre>Literal meaning</pre>") && fenced.contains("<h1>Context</h1>"))
+let escaped = NotePrintMarkup.document(title: "<script>bad</script>", body: "<img src=\"https://invalid.example/x\">", scriptureBlocks: [], preface: "<script>bad</script>")
+precondition(!escaped.contains("<script>") && !escaped.contains("<img src=\"https://"))
+var ordinary = note
+ordinary.type = "general"
+precondition(noteReadableShareText(note: ordinary) == "Mercy\n\nContext\n\nA body with emphasis.")
+precondition(noteReadableShareText(note: note, body: "Unsaved **draft**").contains("Unsaved draft"))
+precondition(noteSearchPreview(note, query: "patience").contains("Kindness with care and patience."))
+precondition(noteSearchPreview(note, query: "body").contains("A body with emphasis."))
+var aliases = note
+aliases.idiomAliases = ["A **liberal** spirit"]
+precondition(noteSearchPreview(aliases, query: "liberal").contains("A liberal spirit"))
+precondition(!noteSearchPreview(aliases, query: "liberal").contains("**"))
+precondition(noteSearchPreview(ordinary, query: "Context").contains("Context"))
+var multilingual = ordinary
+multilingual.content = String(repeating: "Opening context. ", count: 40) + "\n\n**שָׁלוֹם** and *λόγος* explain this passage."
+let hebrewExcerpt = noteSearchPreview(multilingual, query: "שָׁלוֹם")
+let greekExcerpt = noteSearchPreview(multilingual, query: "λόγος")
+precondition(hebrewExcerpt.contains("שָׁלוֹם") && hebrewExcerpt.hasPrefix("…"))
+precondition(greekExcerpt.contains("λόγος") && greekExcerpt.hasPrefix("…"))
+precondition(!hebrewExcerpt.contains("**") && !greekExcerpt.contains("*"))
+print("Actual-source Notes share/print, query-relevant rich idiom excerpts, independent fences, reference offsets and HTML safety PASS")
+
+let referenceSource = "A [**kind** word][grace].\n\n[grace]: berean://lexicon/G26"
+var imported = ordinary
+imported.content = referenceSource
+precondition(noteReadableShareText(note: imported) == "Mercy\n\nA kind word.")
+let importedHTML = NotePrintMarkup.document(title: "Imported", body: referenceSource, scriptureBlocks: [])
+precondition(importedHTML.contains("<strong>kind</strong>") && !importedHTML.contains("[grace]"), importedHTML)
+let richImported = notePreviewExcerpt(referenceSource, singleLine: true)
+precondition(String(richImported.characters) == "A kind word.")
+let referenceTable = "| Term | Meaning |\n|---|---|\n| [Mercy][grace] | **Kindness** |\n\n[grace]: berean://lexicon/G26"
+let tableExcerpt = noteExcerptText(referenceTable)
+precondition(tableExcerpt.contains("Mercy · Kindness") && !tableExcerpt.contains("[grace]"))
+precondition(NotePresentationDocument(note: imported).body == referenceSource)
+print("Imported reference links: actual rich excerpt, Share, table excerpt and Print formatting PASS")
+
+let nestedLinkHTML = NotePrintMarkup.document(title: "Nested", body: "**Around [*kind* word](https://example.test) too** and [code `value`](https://example.test).", scriptureBlocks: [])
+precondition(nestedLinkHTML.contains("<strong>") && nestedLinkHTML.contains("<em>") && nestedLinkHTML.contains("<code>value</code>"), nestedLinkHTML)
+print("Actual rich link labels retain inner bold/italic/code and outer emphasis PASS")
+
+let mixedSource = "😀 Before [**kind** word][grace].\r\n\r\n" + scripture + "\r\n\r\nAfter [*care*][grace].\r\n\r\n[grace]: berean://lexicon/G26\r\n"
+let mixedBlocks = NoteScriptureBlock.candidates(in: mixedSource)
+precondition(mixedBlocks.count == 1)
+let mixedHTML = NotePrintMarkup.document(title: "Mixed", body: mixedSource, scriptureBlocks: mixedBlocks)
+precondition(mixedHTML.contains("<strong>kind</strong>") && mixedHTML.contains("<em>care</em>") && !mixedHTML.contains("[grace]"), mixedHTML)
+precondition(mixedHTML.components(separatedBy: "<p class=\"reference-block\">").count == 2)
+precondition(mixedBlocks.allSatisfy { $0.isCurrent(in: mixedSource) })
+print("Actual Print keeps document-wide link context around unchanged Scripture block ranges PASS")
+
+let richMatch = notePreviewExcerpt(String(repeating: "old ", count: 80) + "**Λόγος** and *light* קוֹל", singleLine: true)
+let matched = noteMatchedText(richMatch, query: "λογο light", excerpt: true)!
+precondition(String(matched.characters).hasPrefix("…"))
+precondition(!String(matched.characters).contains("*"))
+precondition(matched.runs.filter { $0.backgroundColor != nil }.count == 2)
+precondition(matched.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true && $0.backgroundColor != nil })
+precondition(matched.runs.contains { $0.inlinePresentationIntent?.contains(.emphasized) == true && $0.backgroundColor != nil })
+precondition(noteMatchedText(richMatch, query: "Λόγος light", mode: .phrase) == nil)
+precondition(noteMatchedText(richMatch, query: "Λόγος and", mode: .phrase) != nil)
+precondition(noteMatchedText(richMatch, query: "missing") == nil)
+precondition(noteMatchedText(AttributedString("See 🍇"), query: "🍇") != nil)
+print("Notes search emphasis, phrase boundaries and rich excerpt checks passed")

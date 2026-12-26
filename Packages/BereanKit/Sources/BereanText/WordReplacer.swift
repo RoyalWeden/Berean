@@ -3,7 +3,7 @@ import Synchronization
 
 /// A Word Replacer rule — port of `WordReplacerRule` (src/store). Strong's rules (`strongsNum`) apply
 /// only to KJVA tagged tokens; text rules apply to plain text everywhere.
-public struct WordReplacerRule: Equatable, Sendable, Identifiable {
+public struct WordReplacerRule: Hashable, Sendable, Identifiable {
     public var id: String
     public var queries: [String]
     public var replacement: String
@@ -118,7 +118,12 @@ public enum WordReplacer {
 
     /// `applyWordReplacer` — longest phrases first, keeping a leading capital.
     public static func apply(_ text: String, rules: [WordReplacerRule]) -> String {
-        let c = compiled(rules)
+        guard !text.isEmpty else { return text }
+        return apply(text, compiled: compiled(rules))
+    }
+
+    /// Reuse a single compilation across the tokens of a verse.
+    static func apply(_ text: String, compiled c: Compiled) -> String {
         if c.rules.isEmpty || text.isEmpty { return text }
         var t = Array(text.utf16)
         var ct = t.map(canon)
