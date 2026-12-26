@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC74c.** Reproduced and corrected loss of the second held tool and stale unheld definitions. Longest Greek definition fits the narrow Mac fixture. The limited incoming TSK list reflects imported data. Preserve its direction label. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC73k.** Corrected misplaced Psalm note indicators, wrong-language Back after a Compare lookup and an empty first definition in a held Mac study. The iPhone launch check does not cover copying a verse and swiping back. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73j.** Reproduced KJVA Psalm 3:3,5 attachment at printed LXX 3:2,4. Indicators, hover, Notes, chapter list and My Notes need the same verified mapping. No stored key migration. [Evidence and scope](DESIGN-DELIVERY.md).

@@ -1,5 +1,9 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74d.** Selected passages quote the selected verse in the shelf. Plain chapter tabs quote the viewport. Search may use either address. Never sort the persisted order, open a new tab or expose a draft from another tab when revealing an item. Keep tombstones available to sync. [Evidence](DESIGN-DELIVERY.md).
+
+**December 26 · CC74b.** Keep the displayed definition, Back stack and originating column together. A modal study preview cannot overwrite Hold or replace a chosen layout. Its destination must still own the same visit on dismissal. Panel Back, tab Back and an explicit new tab remain separate actions. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC73k.** Convert printed references once at link creation. Hover and inspector consume stored row keys. Keep Compare word focus separate from the dashed verse selection. A held sheet observes the presented definition directly. Never infer tag edition by rewriting legacy data. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73j.** Keep the selection source separate from a held study passage. Reclaim only unowned tab state. A shelf preview must never be passed to an editor. Keep the previous app recoverable even if rollback fails. [Evidence and scope](DESIGN-DELIVERY.md).

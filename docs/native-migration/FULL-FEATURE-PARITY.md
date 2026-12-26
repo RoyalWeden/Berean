@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC74c.** Verified held study routes, Back, original inverse TSK links, recovery of partial archives and exact chapter availability (Sirach 0, sparse Joshua A and Baruch 6 / Letter of Jeremiah). Hosted compiler validation and hardware interaction remain separate. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC73k.** Verified edition-aware verse notes, typed citations and Compare word lookup with a held Mac study. Existing saved keys and sync are unchanged. Independent column moves, mixed-edition tags and real-phone gestures still require checks. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73j.** Compared study routes now preserve the active edition and held source through note creation and Back. Legacy cross-edition attachments still need reader-number validation. Real iPhone timing open. [Evidence and scope](DESIGN-DELIVERY.md).

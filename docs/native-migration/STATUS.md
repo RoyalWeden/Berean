@@ -1,5 +1,9 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74d.** Live launch and tab shelf landed through `356294e3`. Current tab reveal and search verified on simulator. Next reduce repeated workspace label creation and note retention. [Evidence](DESIGN-DELIVERY.md).
+
+**December 26 · CC74b.** Review `12727d9c` through `4f6d13cb`. Inspector Back and column identity now travel with a visit. Hold and dedicated layouts use a separate preview. Continue Go To split checks and review the next hosted result. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC73k.** Three signed development products at `245afc3f`. The iPhone install and launch succeeded. Mac Applications replacement waits for the owner to quit Native Dev. The release package passed 634 tests and the selected simulator run passed 62. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73j.** Signed 246eab34. Compare study follows the right column, and closing tabs now drops stale caches. KJVA / LXX Psalm notes remain shifted across editions. Applications still running eaf1a17a. [Evidence and scope](DESIGN-DELIVERY.md).

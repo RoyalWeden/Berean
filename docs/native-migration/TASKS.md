@@ -1,5 +1,9 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74d.** Codex to address shelf opening time and chapter annotation reads, then check both native products. Claude can independently test recent/pinned ordering and search on a small phone at large text sizes when available. [Evidence](DESIGN-DELIVERY.md).
+
+**December 26 · CC74b.** Completed the occurrence, panel Back and held preview paths for Study. Pending the follow-up Go To and repeated-visit regressions, the long phone shelf and memory checks. Keep the phone and Mac builds in sync at handoff. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC73k.** After the pause, verify field behavior on the iPhone, independent Compare focus through column moves, and multi-display Presenter. Keep mixed-edition tag semantics open until there is a safe representation. Check draft 24 CI before review. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73j.** Project stored note ranges to reader verses, including merged Psalms, before tackling word-link focus, live tab shelf reveal and device memory. Rerun the 132 ordered routes when navigation changes. [Evidence and scope](DESIGN-DELIVERY.md).
