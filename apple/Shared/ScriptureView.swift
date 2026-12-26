@@ -209,18 +209,18 @@ struct ReaderAnnotationWarning: View {
     }
 }
 
-/// A complete, revision-scoped reader input. No annotation work arrives a frame
-/// after the chapter, and warm navigation can render without a loading branch.
+/// Warm navigation reuses the complete reader input. On a cold visit
+/// Scripture can render while the note index prepares fixed-gutter markers.
 struct ScriptureChapterPresentation {
     let unavailable: Set<String>
     let rows: [ChapterVerseRow]
-    let notesRevision: Int
+    let notesRevision: Int?
     let tagsRevision: Int
     let highlightsRevision: Int
-    let noteCounts: [Int: Int]
-    let chapterCitations: [Note]
-    let verseCitations: [Int: [NoteCrossReferences.Link]]
-    let indirectMentions: [Int: [Note]]
+    let attachments: [Int: [String]]
+    let chapterCitations: Set<String>
+    let verseCitations: [Int: [ReaderNoteMarkers.Destination]]
+    let indirectMentions: [Int: [String]]
     let verseTags: [Int: [TagLite]]
     let chapterTags: [TagLite]
     let highlights: [Int: [Highlight]]
@@ -280,17 +280,42 @@ extension AppModel {
     }
 
     private func touchReaderChapter(_ edition: ChapterEdition) {
+        guard readerChapterOrder.last != edition else { return }
         readerChapterOrder.removeAll { $0 == edition }
         readerChapterOrder.append(edition)
     }
 
-    func readerPresentation(_ edition: ChapterEdition, retry: Bool = false) -> ScriptureChapterPresentation? {
+    /// Only publish results for a still-resident chapter at the requested
+    /// revision. A cancelled visit must not recreate an evicted cache entry.
+    func prepareReaderNotes(_ edition: ChapterEdition, revision: Int, retry: Bool = false) async {
+        guard !Task.isCancelled, notesRevision == revision else { return }
+        if let cached = readerPresentations[edition], cached.notesRevision == revision,
+           !retry || cached.unavailable.isDisjoint(with: ["Notes", "References", "Citations"]) { return }
+        let chapter = await readerChapter(edition)
+        guard !Task.isCancelled, notesRevision == revision else { return }
+        let result = try? await studyNoteReader?.markers(book: edition.book, chapter: edition.chapter, text: edition.text,
+                                                         verses: Set(chapter.rows.map(\.verseNum)))
+        guard !Task.isCancelled, notesRevision == revision, readerChapterCache[edition] != nil else { return }
+        let previous = readerPresentations[edition]
+        guard let updated = readerPresentation(edition, markers: result ?? .unavailable) else { return }
+        // Empty→empty and unrelated note edits need no new TextKit layout.
+        if updated.attachments != previous?.attachments ?? [:] ||
+            updated.chapterCitations != previous?.chapterCitations ?? [] ||
+            updated.verseCitations != previous?.verseCitations ?? [:] ||
+            updated.indirectMentions != previous?.indirectMentions ?? [:] ||
+            updated.unavailable != previous?.unavailable ?? [] {
+            readerChapterRevision += 1
+        }
+    }
+
+    func readerPresentation(_ edition: ChapterEdition, retry: Bool = false,
+                            markers: ReaderNoteMarkers? = nil) -> ScriptureChapterPresentation? {
         _ = readerChapterRevision // Observe completed asynchronous preparation.
         guard let chapter = readerChapterCache[edition] else { return nil }
         let rows = chapter.rows
         touchReaderChapter(edition)
         let cached = readerPresentations[edition]
-        if !retry, let cached, cached.notesRevision == notesRevision, cached.tagsRevision == tagsRevision,
+        if markers == nil, !retry, let cached, cached.tagsRevision == tagsRevision,
            cached.highlightsRevision == highlightsRevision { return cached }
 
         // Annotation writes are independent. A highlight or tag change must not
@@ -305,28 +330,15 @@ extension AppModel {
             unavailable.remove(category)
             return result
         }
-        let noteCounts: [Int: Int]
-        let chapterCitations: [Note]
-        let verseCitations: [Int: [NoteCrossReferences.Link]]
-        let indirectMentions: [Int: [Note]]
-        if !retry, let cached, cached.notesRevision == notesRevision {
-            noteCounts = cached.noteCounts
-            chapterCitations = cached.chapterCitations
-            verseCitations = cached.verseCitations
-            indirectMentions = cached.indirectMentions
-        } else {
-            noteCounts = read("Notes", previous: cached?.noteCounts ?? [:]) {
-                try notes?.coveringVerseCounts(edition.book, edition.chapter,
-                    verses: Set(rows.map(\.verseNum)), textId: edition.text)
-            }
-            chapterCitations = read("Citations", previous: cached?.chapterCitations ?? []) {
-                try notes?.notesCitingChapter(edition.book, edition.chapter, textId: edition.text)
-            }
-            let previous = (cached?.verseCitations ?? [:], cached?.indirectMentions ?? [:])
-            (verseCitations, indirectMentions) = read("References", previous: previous) {
-                guard let refs = try notes?.crossReferences(bookId: edition.book, chapter: edition.chapter, textId: edition.text)
-                else { return nil }
-                return (refs.byVerse, refs.indirectByVerse)
+        var attachments = cached?.attachments ?? [:]
+        var chapterCitations = cached?.chapterCitations ?? []
+        var verseCitations = cached?.verseCitations ?? [:]
+        var indirectMentions = cached?.indirectMentions ?? [:]
+        if let markers {
+            attachments = read("Notes", previous: attachments) { markers.attachments }
+            chapterCitations = read("Citations", previous: chapterCitations) { markers.chapterCitations }
+            (verseCitations, indirectMentions) = read("References", previous: (verseCitations, indirectMentions)) {
+                markers.references.map { ($0.links, $0.mentions) }
             }
         }
         let chapterVerseTags: [Int: [TagLite]]
@@ -351,8 +363,9 @@ extension AppModel {
             }
         }
         let presentation = ScriptureChapterPresentation(unavailable: unavailable, rows: rows,
-            notesRevision: notesRevision, tagsRevision: tagsRevision, highlightsRevision: highlightsRevision,
-            noteCounts: noteCounts, chapterCitations: chapterCitations, verseCitations: verseCitations, indirectMentions: indirectMentions,
+            notesRevision: markers == nil ? cached?.notesRevision : notesRevision,
+            tagsRevision: tagsRevision, highlightsRevision: highlightsRevision,
+            attachments: attachments, chapterCitations: chapterCitations, verseCitations: verseCitations, indirectMentions: indirectMentions,
             verseTags: chapterVerseTags, chapterTags: chapterTags, highlights: chapterHighlights)
         readerPresentations[edition] = presentation
         return presentation
@@ -834,12 +847,19 @@ struct ScriptureView: View {
         get { storedSelectionScope == selectionScope ? storedAnchor : state.verse }
         nonmutating set { storedAnchor = newValue }
     }
-    private var noteCounts: [Int: Int] { presentation?.noteCounts ?? [:] }
+    @State private var markerRetry = 0
+
+    private struct MarkerVisit: Equatable {
+        let edition: ChapterEdition
+        let revision: Int
+        let retry: Int
+    }
+
     private var chapterStudy: ReaderChapterStudy? {
         guard let presentation else { return nil }
-        let relatedNotes = Set(presentation.chapterCitations.map(\.id)
-            + (presentation.verseCitations[0] ?? []).map { $0.note.id }
-            + (presentation.indirectMentions[0] ?? []).map(\.id))
+        let relatedNotes = presentation.chapterCitations
+            .union((presentation.verseCitations[0] ?? []).map(\.noteID))
+            .union(presentation.indirectMentions[0] ?? [])
         let tags = presentation.chapterTags.map { "#" + $0.name }
         guard !relatedNotes.isEmpty || !tags.isEmpty else { return nil }
         var details: [String] = []
@@ -858,9 +878,6 @@ struct ScriptureView: View {
         } else {
             openInspector("notes")
         }
-    }
-    private var verseCitations: (key: String, links: [Int: [NoteCrossReferences.Link]])? {
-        presentation.map { (chapterKey(state), $0.verseCitations) }
     }
     @AppStorage("crossrefSource") private var crossRefSource = "tske"
     private var highlights: [Int: [Highlight]] { presentation?.highlights ?? [:] }
@@ -1153,7 +1170,12 @@ struct ScriptureView: View {
         let chapter = chapterKey(st)
         // Keep observation, overlays and the native viewport in separately
         // checked expressions. The full modifier chain times out on Xcode 26.
+        let markers = MarkerVisit(edition: ChapterEdition(st), revision: app.notesRevision, retry: markerRetry)
         chapterControls(st, chapter: chapter)
+        .task(id: markers) {
+            guard !st.compareMode, !state.compareMode, ChapterEdition(state) == markers.edition else { return }
+            await app.prepareReaderNotes(markers.edition, revision: markers.revision, retry: markers.retry != 0)
+        }
         .onChange(of: editionSelectionNotice(for: st)?.id) { shownEditionSelectionNotice = nil }
         .onChange(of: SelectionDestination(st)) { _, destination in
             let appliedLocally = pendingSelectionDestination == destination
@@ -1382,6 +1404,7 @@ struct ScriptureView: View {
                 let edition = ChapterEdition(st)
                 guard !state.compareMode, ChapterEdition(state) == edition else { return }
                 _ = app.readerPresentation(edition, retry: true)
+                markerRetry &+= 1
                 app.readerChapterRevision += 1
             }
             Group {
@@ -3159,7 +3182,9 @@ extension ScriptureView {
         let rules = app.wordReplacerEnabled ? app.wordReplacerRules : []
         let hidden = hiddenAnnotations
         let hideSuppliedWords = hidden.contains(AnnotationFilters.kjvaSuppliedWords)
-        return verses.map { original in
+        // Resolve the active chapter once, not once per annotation per verse.
+        guard let chapter = app.readerPresentation(ChapterEdition(st)) else { return [] }
+        return chapter.rows.map { original in
             let v = original.hidingTextAnnotations(hidden, textId: st.translation)
             var words: [ReaderVerse.Word]
             if let tagged = v.textTagged, !tagged.isEmpty, st.translation == "kjva" || st.translation == "lxx" {
@@ -3172,7 +3197,7 @@ extension ScriptureView {
                 let plain = VerseDisplay.text(v.text, tagged: nil, textId: st.translation, replacerEnabled: app.wordReplacerEnabled, rules: rules)
                 words = plain.split(separator: " ", omittingEmptySubsequences: false).map { .init(text: String($0), italic: false, red: false, strongs: []) }
             }
-            let marks = displayedHighlightRanges(highlights[v.verseNum] ?? [], words: words.map(\.text), original: original.text)
+            let marks = displayedHighlightRanges(chapter.highlights[v.verseNum] ?? [], words: words.map(\.text), original: original.text)
             // Mac only, as the original (the iPhone reader uses body taps for verse selection).
             #if os(macOS)
             let idiomsOn = app.idiomHighlightEnabled
@@ -3183,26 +3208,25 @@ extension ScriptureView {
                 ? app.idiomMatcher.matches(in: words.map(\.text).joined(separator: " ")).map {
                     .init(start: $0.range.location, end: NSMaxRange($0.range), id: $0.idiomId, meaning: $0.meaning) }
                 : []
-            let whole = highlights[v.verseNum]?.last { $0.startChar == nil && $0.startWord == nil }
-            var rendered = ReaderVerse(verse: v.verseNum, title: v.title, words: words, marks: marks, tint: whole?.color, noteCount: noteCounts[v.verseNum] ?? 0,
-                                       tags: (verseTags[v.verseNum] ?? []).map { ($0.name, $0.color, $0.colorSlot) })
+            let whole = chapter.highlights[v.verseNum]?.last { $0.startChar == nil && $0.startWord == nil }
+            var rendered = ReaderVerse(verse: v.verseNum, title: v.title, words: words, marks: marks, tint: whole?.color, noteCount: chapter.attachments[v.verseNum]?.count ?? 0,
+                                       tags: (chapter.verseTags[v.verseNum] ?? []).map { ($0.name, $0.color, $0.colorSlot) })
             rendered.idioms = idiomSpans
             rendered.displayVerse = v.displayVerseNum
             rendered.displayVerseEnd = v.displayVerseEndNum
             rendered.numberBeforeTitle = st.bookId == "PSA"
-            if v.verseNum > 0, let verseCitations, verseCitations.key == chapterKey(st),
-               let links = verseCitations.links[v.verseNum], !links.isEmpty {
+            if v.verseNum > 0, let links = chapter.verseCitations[v.verseNum], !links.isEmpty {
                 rendered.citationCount = links.count
                 #if os(macOS)
                 rendered.citationPreview = links.prefix(4).map { link in
                     let passage = ResolvedPassage(textId: link.textId, bookId: link.bookId, chapter: link.chapter,
                                                   verse: link.verse, endVerse: link.endVerse)
-                    let title = link.note.title.isEmpty ? "Untitled" : link.note.title
+                    let title = link.noteTitle.isEmpty ? "Untitled" : link.noteTitle
                     return "\(passage.label) · \(title)"
                 }.joined(separator: "\n")
                 #endif
             }
-            rendered.mentionCount = presentation?.indirectMentions[v.verseNum]?.count ?? 0
+            rendered.mentionCount = chapter.indirectMentions[v.verseNum]?.count ?? 0
             return rendered
         }
     }
@@ -3501,10 +3525,12 @@ extension ScriptureView {
     /// Resolve the passages actually written in the attached verse note. Load
     /// lazily for the hover card rather than querying every marker while reading.
     @MainActor private func studyPreviewItems(_ verse: Int) async -> [ReaderStudyPreview] {
-        let st = state
-        let attached = (try? app.notes?.coveringVerse(st.bookId, st.chapter, verse, textId: st.translation)) ?? []
-        let mentioned = presentation?.indirectMentions[verse] ?? []
-        let links = Array((verseCitations?.links[verse] ?? []).prefix(3))
+        guard let source = presentation else { return [] }
+        let edition = ChapterEdition(state)
+        let revision = app.notesRevision
+        let attached = source.attachments[verse] ?? []
+        let mentioned = source.indirectMentions[verse] ?? []
+        let links = Array((source.verseCitations[verse] ?? []).prefix(3))
         let replaceWords = app.wordReplacerEnabled
         var previews: [ReaderStudyPreview] = []
         for (index, link) in links.enumerated() {
@@ -3530,24 +3556,25 @@ extension ScriptureView {
                     replacerEnabled: replaceWords, rules: app.wordReplacerRules)
                 return (rows.count > 1 ? row.readerVerseLabel + " " : "") + title + body
             }.joined(separator: "\n")
-            previews.append(ReaderStudyPreview(id: "\(link.note.id)|\(index)|\(reference)", reference: reference,
-                noteTitle: link.note.title.isEmpty ? "Untitled" : link.note.title,
+            previews.append(ReaderStudyPreview(id: "\(link.noteID)|\(index)|\(reference)", reference: reference,
+                noteTitle: link.noteTitle.isEmpty ? "Untitled" : link.noteTitle,
                 text: text.isEmpty ? "Passage unavailable" : text))
         }
         // An indirect mention is useful study material too. Previously its
         // marker showed only a count, leaving the hover card apparently empty.
         // Read attached/mention notes lazily, keep linked passages first, and
         // avoid repeating the source note already identified by a passage card.
-        var seen = Set(links.map { $0.note.id })
-        let attachedIDs = Set(attached.map(\.id))
-        for note in attached + mentioned {
+        var seen = Set(links.map(\.noteID))
+        let attachedIDs = Set(attached)
+        for id in attached + mentioned {
             guard previews.count < 3, !Task.isCancelled else { break }
-            guard seen.insert(note.id).inserted else { continue }
+            guard seen.insert(id).inserted, let note = try? await app.studyNoteReader?.preview(id) else { continue }
             previews.append(ReaderStudyPreview(id: "note|\(note.id)",
                 reference: attachedIDs.contains(note.id) ? "Attached note" : "Mentioned in",
                 noteTitle: note.title.isEmpty ? "Untitled" : note.title,
-                text: note.content, isNoteExcerpt: true))
+                text: note.source, isNoteExcerpt: true))
         }
+        guard !Task.isCancelled, app.notesRevision == revision, ChapterEdition(state) == edition else { return [] }
         return previews
     }
 

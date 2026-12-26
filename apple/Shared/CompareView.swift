@@ -910,6 +910,7 @@ struct CompareView: View {
     }
 
     @State private var chapterTags = ChapterAnnotationSnapshot<TagChapter, [Int: [TagLite]]>()
+    @State private var markerRetry = 0
     @State private var chapterNoteCounts = ChapterAnnotationSnapshot<EditionChapter, [Int: Int]>()
     @State private var chapterPersonalLinks = ChapterAnnotationSnapshot<EditionChapter, Set<Int>>()
     @State private var chapterHighlights = ChapterAnnotationSnapshot<EditionChapter, [Int: [Highlight]]>()
@@ -1252,9 +1253,9 @@ struct CompareView: View {
                 guard !Task.isCancelled, isLoadedComparison(passage) else { return }
                 refreshChapterHighlights(cols)
             }
-            .task(id: "\(passage)|\(loadedPassage ?? "")|\(app.notesRevision)") {
+            .task(id: "\(passage)|\(loadedPassage ?? "")|\(app.notesRevision)|\(markerRetry)") {
                 guard !Task.isCancelled, isLoadedComparison(passage) else { return }
-                refreshChapterNotes(cols)
+                await refreshChapterNotes(cols, passage: passage)
             }
             .task(id: "\(passage)|\(loadedPassage ?? "")|\(app.tagsRevision)") {
                 guard !Task.isCancelled, isLoadedComparison(passage) else { return }
@@ -1554,7 +1555,7 @@ struct CompareView: View {
         ReaderAnnotationWarning(unavailable: unavailable) {
             guard isLoadedComparison(passage) else { return }
             refreshChapterHighlights(cols)
-            refreshChapterNotes(cols)
+            markerRetry &+= 1
             refreshChapterTags()
         }
     }
@@ -1566,17 +1567,20 @@ struct CompareView: View {
         }
     }
 
-    private func refreshChapterNotes(_ columns: [CompareColumn]) {
-        let service = app.notes
+    private func refreshChapterNotes(_ columns: [CompareColumn], passage: String) async {
+        let revision = app.notesRevision
         let displayed = displayedVersesByChapter(columns)
-        let keys = Set(displayed.keys)
-        chapterNoteCounts.refresh(keys) { key in
-            try service?.coveringVerseCounts(key.book, key.chapter, verses: displayed[key] ?? [], textId: key.text)
+        var markers: [EditionChapter: ReaderNoteMarkers] = [:]
+        for (key, verses) in displayed {
+            guard !Task.isCancelled, isLoadedComparison(passage), revision == app.notesRevision else { return }
+            markers[key] = try? await app.studyNoteReader?.markers(book: key.book, chapter: key.chapter,
+                                                                   text: key.text, verses: verses)
         }
+        guard !Task.isCancelled, isLoadedComparison(passage), revision == app.notesRevision else { return }
+        let keys = Set(displayed.keys)
+        chapterNoteCounts.refresh(keys) { key in markers[key]?.attachments?.mapValues(\.count) }
         chapterPersonalLinks.refresh(keys) { key in
-            guard let references = try service?.crossReferences(bookId: key.book, chapter: key.chapter, textId: key.text)
-            else { return nil }
-            return Set(references.byVerse.filter { !$0.value.isEmpty }.keys).union(references.indirectByVerse.keys)
+            markers[key]?.references?.rows.intersection(displayed[key] ?? [])
         }
     }
 
