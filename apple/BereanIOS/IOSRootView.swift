@@ -1321,7 +1321,7 @@ struct TabCardsSheet: View {
     }
 
     private func workspaceTitle(total: Int, visible: Int) -> some View {
-        let title = WorkspaceItem(session: app.session, preferredSpace: app.activeSpace, includeTabTitles: false).displayName
+        let title = WorkspaceItem(session: app.session, preferredSpace: app.activeSpace, titles: .destination).displayName
         let count = isFiltering || hasQuery ? "\(visible) of \(total) tabs" : "\(total) tab\(total == 1 ? "" : "s")"
         return Button {
             searchFocused = false
