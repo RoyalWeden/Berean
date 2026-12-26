@@ -3,8 +3,10 @@
 # connected physical iPhone. It installs next to the App Store "Berean" (com.berean.app) and the Capacitor
 # "Berean Dev" (com.berean.app.dev): different bundle id, no iCloud or App Group entitlements, its own data.
 #
-#   npm run native:ios:device            # first connected iPhone
+#   npm run native:ios:device            # only available physical iPhone
 #   npm run native:ios:device -- <UDID>  # a specific one
+#   npm run native:ios:device -- --check # test discovery without installing
+#   npm run native:ios:device -- --list  # show known iPhones only
 #
 # Signing: automatic development signing with your team. The team id is read from the gitignored
 # apple/Config/Signing.xcconfig; if missing, it is created from ios/App/Signing.xcconfig's DEVELOPMENT_TEAM
@@ -12,6 +14,15 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
+# Discover first, before generating the project or touching signing configuration.
+# Read-only checks never fall through to a build, including with an explicit UDID.
+for arg in "$@"; do
+  case "$arg" in
+    --check|--list|-h|--help) exec python3 scripts/native/iphone_device.py "$@" ;;
+  esac
+done
+UDID="$(python3 scripts/native/iphone_device.py "$@")"
+[[ -n "$UDID" ]] || { echo "No physical iPhone selected." >&2; exit 1; }
 SIGN="apple/Config/Signing.xcconfig"
 if [[ ! -f "$SIGN" ]]; then
   TEAM=""
@@ -23,23 +34,14 @@ if [[ ! -f "$SIGN" ]]; then
   echo "Created $SIGN (team id only)."
 fi
 
-UDID="${1:-}"
-if [[ -z "$UDID" ]]; then
-  UDID="$(xcrun devicectl list devices 2>/dev/null | awk '/physical/ && /connected/ {for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) print $i}' | head -1)"
-fi
-if [[ -z "$UDID" ]]; then
-  echo "No connected iPhone. Connect it with a cable (or on the same Wi-Fi after pairing), unlock it, and trust this Mac."; exit 1
-fi
-echo "Device: $UDID"
-
 BUNDLE="com.berean.native.ios.dev"
 grep -q "PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE" apple/Config/BereanIOS.xcconfig || { echo "Refusing: the iOS target is not $BUNDLE"; exit 1; }
 
 python3 scripts/native/gen_xcodeproj.py >/dev/null
 build_native_app() {
 xcodebuild -project apple/Berean.xcodeproj -scheme BereanIOS -configuration Debug \
-  -destination "id=$UDID" -derivedDataPath build/apple/DerivedData \
-  -allowProvisioningUpdates build 2>&1 | awk '/error:|warning: .*[Pp]rovision|BUILD (SUCCEEDED|FAILED)/' || {
+  -destination "platform=iOS,id=$UDID" -destination-timeout 45 -derivedDataPath build/apple/DerivedData \
+  -allowProvisioningUpdates build 2>&1 | awk '/error:|[Uu]navailable|destination|warning: .*[Pp]rovision|BUILD (SUCCEEDED|FAILED)/ && !/^[ ]+(cd|builtin-|\/)/ && length($0) < 640' || {
   BUILD_RESULT=$?
   echo "Build failed — see above. If it mentions provisioning, sign in to your Apple account in Xcode ▸ Settings ▸ Accounts." >&2
   exit "$BUILD_RESULT"
@@ -63,5 +65,8 @@ codesign --verify --deep --strict "$APP" || { echo "Refusing to install: the reb
 ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
 [[ "$ID" == "$BUNDLE" ]] || { echo "Refusing to install: rebuilt bundle id is $ID"; exit 1; }
 if codesign -d --entitlements - "$APP" 2>/dev/null | grep -qE "icloud|application-groups"; then echo "Refusing: the build has iCloud/App Group entitlements"; exit 1; fi
+# A build can outlast a wireless connection. Never silently switch targets.
+echo "Build verified. Checking the same iPhone before installing…"
+python3 scripts/native/iphone_device.py --check "$UDID"
 xcrun devicectl device install app --device "$UDID" "$APP"
 xcrun devicectl device process launch --device "$UDID" "$BUNDLE" || echo "Installed. If launch was refused, unlock the iPhone (and trust the developer: Settings ▸ General ▸ VPN & Device Management)."
