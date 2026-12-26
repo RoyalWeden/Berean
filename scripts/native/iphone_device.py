@@ -152,6 +152,8 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
     deadline = time.monotonic() + wait
     first = True
     blocked = {}
+    listed_once = False
+    last_unavailable = {}
     while True:
         phones, errors = probe_devices() if probe_devices else probe(deadline if wait > 0 else None, blocked)
         if listing:
@@ -164,12 +166,17 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
             if errors:
                 print("Xcode discovery unavailable via " + ", ".join(errors), file=sys.stderr)
             return
+        listed_once |= len(errors) < 2
         selected = choose(phones, target)
         if selected:
             print("Found " + selected.describe(), file=sys.stderr)
             if not check:
                 print(selected.identifier)
             return
+        # Keep actionable diagnostics, never a candidate for a later install.
+        for phone in phones:
+            if not phone.ready and (not target or phone.identifier.upper() == target.upper()):
+                last_unavailable[phone.identifier.upper()] = phone
         remaining = deadline - time.monotonic()
         # Don't sleep only to launch two probes with no usable time left.
         if remaining <= 4 or (len(errors) == 2 and all("FileNotFoundError" in error for error in errors)):
@@ -177,16 +184,20 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
         if first:
             print("Waiting for the iPhone. Unlock it and connect by cable or paired Wi-Fi…", file=sys.stderr)
             first = False
-        time.sleep(2)
+        # Leave the final Wi-Fi scan its three seconds plus startup time.
+        time.sleep(min(2, remaining - 4))
         if time.monotonic() >= deadline - 1:
             break
-    if len(errors) == 2:
+    if len(errors) == 2 and not listed_once:
         raise ValueError("Xcode could not list devices through " + ", ".join(errors)
                          + ". Open Xcode and check Settings → Locations → Command Line Tools.")
     if errors:
         print("Xcode discovery unavailable via " + ", ".join(errors), file=sys.stderr)
     for phone in phones:
         print(phone.describe(), file=sys.stderr)
+        last_unavailable.pop(phone.identifier.upper(), None)
+    for phone in last_unavailable.values():
+        print("Last seen: " + phone.describe(), file=sys.stderr)
     if target:
         raise ValueError("The requested iPhone is not available. No other phone will be used. "
                          "Check npm run native:ios:device -- --list.")

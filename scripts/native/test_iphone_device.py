@@ -210,5 +210,63 @@ class PhoneDiscoveryTests(unittest.TestCase):
             discover("simulator-or-untrusted-input")
 
 
+class DiscoveryDeadlineTests(unittest.TestCase):
+    def retry(self, outcome):
+        # Five slow but successful pairs of read-only scans use 30.5s
+        # (5 * 4.5s plus 4 * 2s). There is still 4.5s to discover this phone.
+        now, attempts = 0, []
+        locked = dict(IOS, available=False, error=dict(recoverySuggestion="Unlock QA Phone"))
+        out, err = io.StringIO(), io.StringIO()
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        def fake_probe(deadline, blocked):
+            attempts.append((now, deadline - now))
+            self.assertEqual(deadline, 35)
+            if len(attempts) <= 5:
+                advance(4.5)
+                return list(xcphones([locked])), []
+            if outcome == "omission":
+                advance(1)
+                return list(xcphones([dict(IOS, identifier=OTHER, name="Different phone")])), []
+            if outcome == "timeouts" or deadline - now < 3.2:
+                advance(deadline - now)
+                return [], ["devicectl (TimeoutExpired)", "xcdevice (TimeoutExpired)"]
+            advance(3.2)
+            return list(xcphones([IOS])), []
+
+        with patch("iphone_device.probe", side_effect=fake_probe), \
+                patch("iphone_device.time.monotonic", side_effect=lambda: now), \
+                patch("iphone_device.time.sleep", side_effect=advance), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                discover(target=DEVICE)
+            except ValueError as exc:
+                print(exc, file=err)
+        self.assertLessEqual(now, 35)
+        self.assertNotIn(DEVICE, err.getvalue())
+        return out.getvalue().strip(), err.getvalue(), attempts
+
+    def test_unlock_while_one_full_scan_still_fits(self):
+        selected, diagnostics, attempts = self.retry("ready")
+        self.assertEqual(selected, DEVICE, (attempts, diagnostics))
+
+    def test_terminal_timeout_preserves_actionable_error(self):
+        selected, diagnostics, _ = self.retry("timeouts")
+        self.assertEqual(selected, "")
+        self.assertIn("Last seen", diagnostics)
+        self.assertIn("Unlock QA Phone", diagnostics)
+        self.assertNotIn("Command Line Tools", diagnostics)
+
+    def test_target_missing_on_last_attempt_retains_reason_without_retargeting(self):
+        selected, diagnostics, _ = self.retry("omission")
+        self.assertEqual(selected, "")
+        self.assertIn("No other phone", diagnostics)
+        self.assertIn("Last seen", diagnostics)
+        self.assertIn("Unlock QA Phone", diagnostics)
+
+
 if __name__ == "__main__":
     unittest.main()
