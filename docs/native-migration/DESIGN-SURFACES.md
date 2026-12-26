@@ -14,6 +14,8 @@ See [delivery log](DESIGN-DELIVERY.md) for exact routes, commits and repeatable 
 | R02–04, R06–07 | Operated H7225 lookup, personal reference mark beside Genesis 1:1 | Round trip LXX Psalm 3, Genesis 50 to Exodus, multiple selected groups at two restart positions |
 | N06–07 | Operated Save Version, displayed table headings, changed paragraph, Restore and Undo twice | Shared transaction tests only for this pass |
 | R12–14 | Synthetic audience timing checks. Multi-display, rapid reversal and final selection focus open | No new audience interaction in this pass |
+| R12–14, N03–05 | Live Hold, Blank and latest selection. Inspected a shared chart with scaled caption and table | Reviewed the editor with chart, table and links after returning from Scripture |
+| N08–09 | Sticky overlap, reversible Trash, competing edit recovery, Week and Timeline Back | Daily Notes month, Week and Timeline across the new year. No sticky window on phone |
 
 ## How to record coverage
 

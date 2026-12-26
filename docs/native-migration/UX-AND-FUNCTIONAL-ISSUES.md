@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC73g.** Resolved calendar returning to the wrong month, timeline opening in the future, narrow header tint, tiny projected captions and an editable trashed duplicate. New findings include a repeated study passage heading and All Notes being scoped to 500 recent rows. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73f.** Resolved a wrong-picture cache collision, daily-date drift, late phone timeout and Presenter resume missing verse 1. Reproduced January 4 opening in a December 26 timeline, compressed calendar controls and misleading entry grouping. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73e.** Fixed iOS restore recentering on the last of several selected verses, duplicate smart quotes in Mac palette actions and the older Xcode Study Tools compile error. Window drawing remains the largest iPhone gesture cost. Keep hardware and projection checks open. [Evidence and scope](DESIGN-DELIVERY.md).

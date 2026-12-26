@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC73g.** Check immediate and interrupted Back previews, shorten duplicate captures, test query results past the most recent 500 notes and align the Notes inspector with its passage heading. Repeat signed readiness after any app change. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73f.** Retest both calendar views, old and new daily entry labels, focused Go, bounded image previews and immediate Back reversals. Check the latest CI job after runner capacity failure. Keep the existing original and development applications separate. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73e.** Recheck GitHub’s Xcode 26 build, profile full-page iPhone previews, then validate daily-note date keys, pinned selection focus in Presenter, physical device detection races, tint contrast and touch targets. Preserve full previews when optimizing. [Evidence and scope](DESIGN-DELIVERY.md).

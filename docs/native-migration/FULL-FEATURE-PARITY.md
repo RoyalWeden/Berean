@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC73g.** Daily note access, Week, Timeline and return paths now have live Mac and phone simulator evidence. Sticky and regular editor overlap through reversible deletion was reproduced and retested on Mac. Long-running real-device and simultaneous workspace cases remain open. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73f.** Reader and Presenter follow active selection changes, including after holding or hiding the audience. Daily and Journal keys tested across locale changes. The new Calendar controls and memory work still need live acceptance. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73e.** Same-tab Go and Back verified on both apps. Tap selections retain their viewport on iPhone. Note restore includes byte checks and recoverability. Presenter follows short-source travel in the model. Physical display movement and real phone input still need acceptance. [Evidence and scope](DESIGN-DELIVERY.md).

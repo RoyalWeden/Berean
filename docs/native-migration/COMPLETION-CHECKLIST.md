@@ -2,6 +2,13 @@
 
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
 
+## December 26 · CC73g
+
+- [x] Reopen a dated note from the Daily Notes folder and Calendar. Check the month, week and timeline after Back on the simulator and Mac.
+- [x] Exercise the same synthetic note in a sticky and regular Mac window, including Trash, Restore and an interruption while typing. Confirm latest checkpoint on disk and no implicit replay after restore.
+- [x] Compare the same saved note with a chart and table in the editor and Presenter. Exercise rotated, oversized, invalid and equal-length image fixtures on both platforms.
+- [ ] Check Notes inspector results beyond the latest 500 notes. Exercise rapid history reversals before and after the upcoming snapshot changes. Repeat real phone copy and Back, held inspector and split workspace tests.
+
 ## December 26 · CC73e
 
 - [x] Verify same-tab route identity in the two isolated application hosts, source holding, rich restore and undo on Mac, and restarting with selected verses at two positions on iOS.

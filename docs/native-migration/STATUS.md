@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC73g.** Signed Mac, simulator and device source 980d3389. Daily calendar return paths and competing sticky edits exercised with isolated data. Release suite and navigation matrix green. Applications is open. Check the hosted jobs. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73f.** Verified 2963a721 Mac, simulator and iPhone products. Owner checkout detected a paired phone on Wi-Fi using --check. No install on the handset and no replacement of the running Mac copy. Live selection follow passed in two Mac windows. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73e.** Back, Forward, selection and two relaunch positions exercised on the iOS simulator. Mac tested quoted inline search, personal references, note restore and undo. Earlier CI found a toolchain-specific Study Tools failure fixed in cbd58d58. Check bf2454e7 separately. [Evidence and scope](DESIGN-DELIVERY.md).
