@@ -3,9 +3,50 @@
 import Foundation
 import BereanWorkspace
 import BereanReference
+import BereanBible
 
 @MainActor
 enum StudyRouteCheck {
+    private static func checkSearchScope(_ app: AppModel, expect: (Bool, String) -> Void) {
+        typealias Filters = ScriptureChapterScope.Filters
+        func selection(_ texts: [String], _ books: [String] = [], _ group: String = "all",
+                       focus: String? = nil) -> Filters {
+            Filters(texts: texts, books: books, testament: group, focus: focus)
+        }
+        let listed = availableTexts.map(\.id)
+        let all = app.searchBookCatalog(for: listed)
+        let catalog = app.searchBookCatalog(for: ["kjv"])
+        expect(!all.isEmpty && !all.contains(where: { $0.textId == "kjv" }), "regular search listed legacy KJV")
+        expect(!selection(listed).textChoices.contains(where: { $0.id == "kjv" }), "legacy KJV in the menu")
+        expect(selection(["kjv"]).textChoices.filter { $0.id == "kjv" }.count == 1, "missing explicit KJV menu entry")
+        expect(catalog.contains { $0.textId == "kjv" && $0.book.id == "JHN" }, "missing explicit KJV catalog")
+        for (editions, group, issue) in [
+            (["lxx"], "NT", ScriptureScopeConflict.group as ScriptureScopeConflict?),
+            (["didache_hoole"], "NT", .group), (["kjv"], "Apocrypha", .group),
+            (["kjv"], "NT", nil), (["kjva"], "OT", nil), (["kjva"], "Apocrypha", nil),
+            (["kjva", "lxx"], "NT", nil)
+        ] {
+            expect(selection(editions, [], group).conflict(in: catalog) == issue, "group \(editions) \(group)")
+        }
+        expect(selection(["lxx"], ["JHN"]).conflict(in: catalog) == .books, "book conflict")
+        expect(selection(["kjva", "lxx"], ["JHN"], focus: "lxx").conflict(in: catalog) == .edition, "edition conflict")
+        expect(selection(["kjva", "lxx"], [], "NT", focus: "lxx").conflict(in: catalog) == .edition, "focused group conflict")
+        expect(selection(["lxx"], ["JHN", "GEN"]).conflict(in: catalog) == nil, "partial scope isn't empty")
+        expect(selection(["lxx"], [], "NT").conflict(in: []) == nil, "reported conflict while loading")
+        var text = "lxx"
+        for (books, source, book) in [(["GEN"], "lxx", "GEN"), (["GEN", "JHN"], "lxx", ""),
+                                      (["JHN"], "kjva", "JHN"), ([], "kjva", ""), (["GEN"], "kjva", "GEN")] {
+            let next = selection(listed, books).chapterStart(in: all, preferring: text, chapter: nil)
+            expect(next.text == source && next.book == book, "chapter start for \(books)")
+            text = next.text
+        }
+        let legacy = selection(["kjv"], ["JHN"]).chapterStart(in: catalog, preferring: "kjva", chapter: nil)
+        expect(legacy.text == "kjv" && legacy.book == "JHN", "explicit KJV chapter selection")
+        let chapter = ScriptureChapterScope(textId: "kjva", bookId: "JHN", chapter: 1)
+        let start = selection(listed).chapterStart(in: all, preferring: "lxx", chapter: chapter)
+        expect(start.text == "kjva" && start.book == "JHN", "chapter has priority after a saved search")
+    }
+
     /// Test the actual history/selection model. The dashed selection and the live
     /// word lookup deliberately start in different editions.
     private static func checkCompareFocus(_ app: AppModel, in tab: String, expect: (Bool, String) -> Void) {
@@ -222,6 +263,7 @@ enum StudyRouteCheck {
                 if failures < 20 { log("FAIL " + message()) }
             }
         }
+        checkSearchScope(app) { expect($0, $1) }
         let plainLink = DeepLink.parse("berean://verse/Gen/1/1", hermas: app.hermasEdition)
         for edition in ["lxx", "kjva"] {
             let result = app.noteAttachment(plainLink, in: edition)

@@ -77,6 +77,10 @@ enum StudyNavigationDebugHost {
         guard !Task.isCancelled else { log("FAIL cancelled"); return }
         switch fixture {
         case .routes:
+            for _ in 0..<100 where app.bookCatalog.isEmpty || app.explicitKJVBooks == nil {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled else { log("FAIL cancelled"); return }
+            }
             if StudyRouteCheck.run(app, log: log) == nil { log("FAIL no route") }
         case .markers:
             await ReaderMarkerCheck.run(app, log: log)

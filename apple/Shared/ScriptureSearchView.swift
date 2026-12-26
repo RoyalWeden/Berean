@@ -455,6 +455,7 @@ struct ScriptureSearchView: View {
     }
 
     var targets: [String] { scope ?? availableTexts.map(\.id) }
+    private var searchCatalog: [CatalogBook] { app.searchBookCatalog(for: targets) }
 
     var scopeLabel: String { textScopeLabel(compact: false) }
 
@@ -778,7 +779,7 @@ struct ScriptureSearchView: View {
     }
 
     private func chapterLabel(_ chapter: ScriptureChapterScope) -> String {
-        let name = app.bookCatalog.first { $0.textId == chapter.textId && $0.book.id == chapter.bookId }
+        let name = searchCatalog.first { $0.textId == chapter.textId && $0.book.id == chapter.bookId }
             .map { PassagePicker.pickerBookName($0.book, in: $0.textId) }
             ?? Reference.bookName(chapter.bookId)
         if chapter.chapter == 0 { return "\(name) · Prologue" }
@@ -968,14 +969,16 @@ struct ScriptureSearchView: View {
         let preferredEditions = editions.contains(app.defaultText)
             ? [app.defaultText] + editions.filter { $0 != app.defaultText } : editions
         let allowedBooks = Set(bookFilter)
+        let availableBooks = Dictionary(grouping: searchCatalog.filter {
+            testament == "all" || $0.book.testament == testament
+        }, by: \.textId).mapValues { Set($0.map(\.book.id)) }
         let rows = tagIndex.locations(tagIds: filter.ids, requireAll: filter.all)
         let passages: [ResolvedPassage] = rows.compactMap { location in
             guard let edition = preferredEditions.first(where: { edition in
                 let address = PassageAliases.resolve(location.bookId, chapter: location.chapter, textId: edition)
                 return (allowedBooks.isEmpty || allowedBooks.contains(address.bookId))
                     && (chapterScope?.contains(textId: edition, bookId: address.bookId, chapter: address.chapter) ?? true)
-                    && app.bookCatalog.contains { $0.textId == edition && $0.book.id == address.bookId
-                        && (testament == "all" || $0.book.testament == testament) }
+                    && availableBooks[edition]?.contains(address.bookId) == true
             }) else { return nil }
             let address = PassageAliases.resolve(location.bookId, chapter: location.chapter, textId: edition)
             return ResolvedPassage(textId: edition, bookId: address.bookId, chapter: address.chapter, verse: location.verse)
@@ -986,7 +989,11 @@ struct ScriptureSearchView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if rowsToShow.isEmpty {
-                    ContentUnavailableView("No tagged passages", systemImage: "tag")
+                    if let conflict = chapterFilters.conflict(in: searchCatalog) {
+                        scopeRecovery(conflict)
+                    } else {
+                        ContentUnavailableView("No tagged passages", systemImage: "tag")
+                    }
                 }
                 ForEach(rowsToShow, id: \.id) { result in
                     TaggedSearchResultRow(passage: result.passage) {
@@ -1158,7 +1165,7 @@ struct ScriptureSearchView: View {
         guard completedRequest == request else { return [] }
         let section = testament
         guard section != "all" else { return result.hits }
-        let ids = Set(app.bookCatalog.filter { $0.book.testament == section }.map { "\($0.textId)|\($0.book.id)" })
+        let ids = Set(searchCatalog.filter { $0.book.testament == section }.map { "\($0.textId)|\($0.book.id)" })
         return result.hits.filter { ids.contains("\($0.textId)|\($0.bookId)") }
     }
 
@@ -1324,13 +1331,23 @@ struct ScriptureSearchView: View {
         }
     }
 
-    private var hasIncompatibleBookFilters: Bool {
-        guard !bookFilter.isEmpty, !app.bookCatalog.isEmpty else { return false }
-        let editions = Set(focusText.map { [$0] } ?? targets)
-        let books = Set(bookFilter)
-        return !app.bookCatalog.contains { entry in
-            editions.contains(entry.textId) && books.contains(entry.book.id)
-                && (testament == "all" || entry.book.testament == testament)
+    private func scopeRecovery(_ conflict: ScriptureScopeConflict) -> some View {
+        let group = testamentFilterName ?? "Book Group"
+        let source = focusText.map { textInfo($0).name } ?? scopeLabel
+        return ContentUnavailableView {
+            Label("Check Search In", systemImage: "line.3.horizontal.decrease.circle")
+        } description: {
+            switch conflict {
+            case .edition: Text("The edition filter excludes the selected books or texts.")
+            case .group: Text("The \(group) filter has no books in \(source).")
+            case .books: Text("None of the selected books are in the current texts or book group.")
+            }
+        } actions: {
+            switch conflict {
+            case .edition: Button("Clear Edition Filter") { set("nativeSearchFocusText", nil) }
+            case .group: Button("Remove \(group) Filter") { set("testament", nil) }
+            case .books: Button("Clear Book Filter") { set("bookIds", nil) }
+            }
         }
     }
 
@@ -1347,28 +1364,32 @@ struct ScriptureSearchView: View {
         .id(searchPending ? nil : context)
     }
 
+    private var emptySearchResults: some View {
+        ContentUnavailableView {
+            Label("No results", systemImage: "magnifyingglass")
+        } description: {
+            if !limitedEditions.isEmpty {
+                Text("No matches in the loaded results. Narrow the search to check for more.")
+            } else if let focusText {
+                Text("Nothing in \(textInfo(focusText).name) matches \(ScriptureDisplayQuery.label(query)) with the current filters.")
+            } else if testament != "all" || !bookFilter.isEmpty || !tagSelection.ids.isEmpty {
+                Text("Nothing matches \(ScriptureDisplayQuery.label(query)) with the current filters.")
+            } else {
+                Text(scope == nil ? "Nothing in any text matches \(ScriptureDisplayQuery.label(query))." : "Nothing in \(scopeLabel) matches \(ScriptureDisplayQuery.label(query)).")
+            }
+        } actions: {
+            if focusText != nil { Button("Clear Edition Filter") { set("nativeSearchFocusText", nil) } }
+            if hasNarrowedScope { Button("Reset Search Scope", action: clearSearchScope) }
+            if hasActiveOptions { Button("Reset Options", action: resetOptions) }
+        }
+    }
+
     @ViewBuilder private func resultsList(_ groups: [Group], proxy: ScrollViewProxy, scrollContext: ScriptureSearchScrollContext) -> some View {
         if !searchPending && groups.allSatisfy({ $0.hits.isEmpty }) {
-            let incompatibleBooks = hasIncompatibleBookFilters
-            ContentUnavailableView {
-                Label("No results", systemImage: "magnifyingglass")
-            } description: {
-                if incompatibleBooks {
-                    Text("None of the selected books are in the current text or testament scope.")
-                } else if !limitedEditions.isEmpty {
-                    Text("No matches in the loaded results. Narrow the search to check for more.")
-                } else if let focusText {
-                    Text("Nothing in \(textInfo(focusText).name) matches \(ScriptureDisplayQuery.label(query)) with the current filters.")
-                } else if testament != "all" || !bookFilter.isEmpty || !tagSelection.ids.isEmpty {
-                    Text("Nothing matches \(ScriptureDisplayQuery.label(query)) with the current filters.")
-                } else {
-                    Text(scope == nil ? "Nothing in any text matches \(ScriptureDisplayQuery.label(query))." : "Nothing in \(scopeLabel) matches \(ScriptureDisplayQuery.label(query)).")
-                }
-            } actions: {
-                if incompatibleBooks { Button("Clear Book Filter") { set("bookIds", nil) } }
-                if focusText != nil { Button("Clear Edition Filter") { set("nativeSearchFocusText", nil) } }
-                if hasNarrowedScope { Button("Reset Search Scope", action: clearSearchScope) }
-                if hasActiveOptions { Button("Reset Options", action: resetOptions) }
+            if let conflict = chapterFilters.conflict(in: searchCatalog) {
+                scopeRecovery(conflict)
+            } else {
+                emptySearchResults
             }
         } else {
             let context = app.activeTab?.id == tabId && !searchPending ? scrollContext : nil
@@ -2006,12 +2027,16 @@ private struct ScriptureSearchScopePicker: View {
         _draftBook = State(initialValue: chapter?.bookId ?? (books.count == 1 ? books[0] : ""))
     }
 
+    private var filters: ScriptureChapterScope.Filters {
+        .init(texts: texts, books: books, testament: testament, focus: focusedText)
+    }
+    private var availableBooks: [CatalogBook] { app.searchBookCatalog(for: texts) }
     private var catalog: [CatalogBook] {
         let selected = Set(texts)
-        return app.bookCatalog.filter { selected.contains($0.textId) }
+        return availableBooks.filter { selected.contains($0.textId) }
     }
     private var query: String { find.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var chapterBooks: [CatalogBook] { app.bookCatalog.filter { $0.textId == draftText } }
+    private var chapterBooks: [CatalogBook] { availableBooks.filter { $0.textId == draftText } }
     private var chapterBook: CatalogBook? {
         if chapterBooks.count == 1 { return chapterBooks.first }
         return chapterBooks.first { $0.book.id == draftBook }
@@ -2142,13 +2167,9 @@ private struct ScriptureSearchScopePicker: View {
             find = ""
             finding = false
         }
-        .onChange(of: texts) { _, selected in
-            // A newly chosen text must also be the chapter browser's starting
-            // edition. Browsing alone still does not commit a narrower scope.
-            if !selected.contains(draftText) {
-                draftText = selected.first ?? ""
-                draftBook = ""
-            }
+        .onChange(of: filters, initial: true) { _, _ in updateChapterStart() }
+        .onChange(of: app.bookCatalog.isEmpty) { _, empty in
+            if !empty { updateChapterStart() }
         }
         .onChange(of: showsFind) { _, visible in
             if !visible { find = ""; finding = false }
@@ -2160,6 +2181,15 @@ private struct ScriptureSearchScopePicker: View {
             guard !Task.isCancelled, key == chapterKey else { return }
             chapters = found
             loadedChapterKey = key
+        }
+    }
+
+    private func updateChapterStart() {
+        let start = filters.chapterStart(in: availableBooks, preferring: draftText, chapter: chapter)
+        if start.text != draftText || start.book != draftBook {
+            draftText = start.text
+            draftBook = start.book
+            if page == .chapter { find = ""; finding = false }
         }
     }
 
@@ -2303,7 +2333,7 @@ private struct ScriptureSearchScopePicker: View {
     }
 
     private func selectedBookName(_ id: String) -> String {
-        let entry = catalog.first { $0.book.id == id } ?? app.bookCatalog.first { $0.book.id == id }
+        let entry = catalog.first { $0.book.id == id } ?? availableBooks.first { $0.book.id == id }
         return entry.map { PassagePicker.pickerBookName($0.book, in: $0.textId) } ?? Reference.bookName(id)
     }
 
@@ -2442,7 +2472,7 @@ private struct ScriptureSearchScopePicker: View {
                     .accessibilityLabel("Book groups in selected texts")
                 }
             }
-            let matching = availableTexts.filter {
+            let matching = filters.textChoices.filter {
                 query.isEmpty || $0.name.localizedStandardContains(query) || $0.short.localizedStandardContains(query)
                     || $0.id.localizedStandardContains(query)
             }
@@ -2563,7 +2593,7 @@ private struct ScriptureSearchScopePicker: View {
         let text = query, alias = exactBookAlias
         let filtered = selected.filter { id in
             text.isEmpty || id == alias || id.localizedStandardContains(text) || selectedBookName(id).localizedStandardContains(text)
-                || app.bookCatalog.contains { $0.book.id == id && matches($0, query: text, alias: alias) }
+                || availableBooks.contains { $0.book.id == id && matches($0, query: text, alias: alias) }
         }
         return VStack(alignment: .leading, spacing: 8) {
             if selected.isEmpty { Text("No books selected").foregroundStyle(.secondary) }
@@ -2626,7 +2656,7 @@ private struct ScriptureSearchScopePicker: View {
     private func chapterChoices(bookColumns: [GridItem]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker("Text", selection: Binding(get: { draftText }, set: { draftText = $0; draftBook = ""; find = ""; finding = false })) {
-                ForEach(availableTexts) { Text($0.name).tag($0.id) }
+                ForEach(filters.textChoices) { Text($0.name).tag($0.id) }
             }
             .pickerStyle(.menu).optionHover()
             if let book = chapterBook {
