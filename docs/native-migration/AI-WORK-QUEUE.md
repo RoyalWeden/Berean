@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74m.** Codex is validating the large-workspace selection path and phone history animation isolation. Claude can check VoiceOver and portrait to landscape transitions in paired studies, plus live phone copy → Back and multi-display Presenter. Coordinate file ownership first. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74l.** Codex owns the ordered phone-pair matrix, Compare return trace and preview latency checks. Claude can test accessibility text sizes, VoiceOver and real iPhone copy → Back, plus multi-monitor Presenter. Update both checkpoint headers directly before handing off. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74k.** Codex owns iPhone pairs and the rapid Compare return fixture. Claude can separately check long sidebar drags with a trackpad, immediate post-launch rendering, VoiceOver, physical phone swipes and Presenter on multiple displays. Update both handoff headers before changing ownership. [Evidence](DESIGN-DELIVERY.md).

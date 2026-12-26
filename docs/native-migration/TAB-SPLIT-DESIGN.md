@@ -1,5 +1,7 @@
 # Native tab-to-page split audit
 
+**December 26 · CC74m.** Keep per-row hit geometry and menu actions separate from the rest of the sidebar. Passed 182 ordered drops, 182 mounted Mac pairs and 182 mounted iPhone pairs. Real operator drags are separate evidence. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74l.** On iPhone keep one live document. Place paired tabs above the navigation stack so both navigation and a selected first line remain visible. Re-resolve the target on tap. Ending a pair must preserve the two workspace tabs and their own history. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74k.** Supersedes the December 21 provider transport. The active tab drag stays within its window. It never starts an NSItemProvider or exports a tab. Keep the scrolling list as gesture owner, track the pressed row by ID, preview both final rectangles and revalidate on release. Verify the gesture separately from page-handler and direct mount checks. [Evidence](DESIGN-DELIVERY.md).

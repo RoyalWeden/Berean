@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74m.** Observe motion only in the moving view. A memory warning invalidates uncommitted releases. Validate cached addresses against canonical state, never keep another tab payload. Centre rows only if clipped beyond a rounding tolerance. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74l.** Size the paired iPhone strip above the native navigation stack. Both overlay and inset versions obscured the toolbar or first selected verse on the tested simulator. Re-resolve IDs through the live workspace and respect editor departure failure. Keep test markers exclusively in a temporary copy. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74k.** Use a single window-local gesture for sidebar ordering and page splitting. On release check the source, destination and document identities again. Compute only the two distinct titles needed by a closed workspace button. Preserve full search and workspace identity. [Evidence](DESIGN-DELIVERY.md).

@@ -1,5 +1,7 @@
 # Berean native completion checklist
 
+**December 26 · CC74m.** Verified memory-warning cancellation and retry, live and cold history, two note returns, ordered pairs, 500-tab reveal and a real simulator swipe sequence. Hardware memory, first preview and full Mac switch cost remain open. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74l.** Completed the mounted 14-document phone pair and Mac split matrices. Checked return, blocked changes and preserving tab order. Physical iPhone and VoiceOver checks remain. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.

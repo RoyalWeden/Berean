@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC74m.** One-tab reading and return survived a cancelled drag, repeated Back and Forward, duplicate releases and a simulated memory warning. The 182 mounted pairs ran on both platforms. Keep trackpad and handset timing open. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74l.** Mac and iPhone each passed all 182 ordered combinations from 14 document cases. Phone pairing intentionally keeps only the selected side mounted. Mac also exercised drops on all four edges across the suite. Multi-display, actual phone and assistive technology checks remain. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74k.** The Mac sidebar supports local repositioning and splitting with the same gesture. Reusing an existing pane moves it. No tab is duplicated or exported. Phone pairing remains one live document at a time. [Evidence](DESIGN-DELIVERY.md).

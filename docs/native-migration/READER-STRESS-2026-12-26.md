@@ -73,3 +73,23 @@ The isolated iPhone simulator repeated the LXX Psalm 3 selection and Strong’s 
 A real wheel exercise in the isolated Mac app moved down twice, then reversed. The top row was verse 34 at −8.5 pt, scroll y 1950. Search → Back → Forward → Back kept the same crop on both returns.
 
 In a scripted fast reversal, the first attempt appeared to save verse 22 instead of 28. Investigation found a delayed cleanup in the temporary input driver clearing a newer simulated scroll. Guarded the driver by generation and repeated six times, including three reversals separated by 120 ms. Each run showed verse 28 after the reversal and on both returns, with at most 0.23 pt drift in the visible line. Raw offsets sometimes changed from 1616 to 1598 or 1603 as virtual rows acquired measured heights. Test the visible verse and crop. No production scrolling change for this result.
+
+## CC74m · December 26 · History motion and heavy workspaces
+
+With the temporary Debug host, navigate from John 3:16–18 to Psalms 119:103–105 in one tab. From the mounted window, deliver 32 progress updates for each of a cancellation, Back, Forward, Back and Forward. Run this sequence three times in each build. Count body evaluations during progress only. First capture and finishing the visit are separate. The 17 ms scheduled pause is included in each interval. These intervals reflect simulator scheduling under load and are not frame times on a phone.
+
+| Observation | Before | After f2c4c650 |
+| --- | --- | --- |
+| Progress callbacks | 480 | 480 |
+| Root / entire document / moving card body evaluations | 479 / 479 / 479 | 0 / 0 / 480 |
+| Median interval per run, ms | 55.00 / 51.66 / 50.44 | 18.37 / 18.37 / 18.28 |
+| 95th percentile per run, ms | 87.75 / 87.48 / 87.62 | 30.53 / 26.73 / 23.55 |
+| Median start cost per run, ms | 75.50 / 80.22 / 79.04 | 72.60 / 65.35 / 46.76 |
+| Final footprint per run, KiB | 79,938 / 83,058 / 76,066 | 79,538 / 77,202 / 75,202 |
+
+The important result is the amount of work avoided during a drag. The footprint ranges overlap. Initial capture is still costly. Rejected two quicker snapshot paths after a white preview and missing glass controls in test captures. Keep the current scale and pixel caps. Run the new `--cards-74` case in the [isolated host](../../scripts/native/study-navigation/README.md) before modifying this again. It checks eight alternating releases, duplicate release, rollback, replacing a cancelled drag and a memory warning while dragging. A stale release must never apply. Rebuild both images only on demand.
+
+For Mac, use 500 different tab IDs with the same chapter, scroll to the last, request eight adjacent tabs and count re-evaluations. At `1b61e982`, 16 row bodies and 16 menus re-evaluated during the eight moves. The selection change alone used to invalidate all visible controls. The rows at indices 0, 3, 255, 499, 498, 232 and 7 were all fully visible when selected on both repeats. Moving from 499 to 498 kept exactly the same scroll offset. A first attempt with the default anchor left the middle row partially clipped. The new policy checks visibility before scrolling, allows half a point for rounding, and centres a clipped target when possible.
+
+- Last active tab in that workspace, five groups of 200 reads, median per read in the closest Debug runs, 126 µs before, 5 µs after `164136b3`. The arbitrary-ID path still took 125 µs. No tab copies kept by the new lookup. Test duplicates, replacements, active space, reorder, removal, observation and persistence.
+- The separate mounted Mac fixture ended at 142,241 KiB after 300 previews and eight switches. Its median preview calculation was 33 µs. Full window switching still pauses visibly. Isolating the reader reduced the delay substantially. Re-check full tab, toolbar, scroll position and editor ownership together before changing document identity.
