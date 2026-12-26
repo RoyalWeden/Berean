@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC73b.** Hold is inspector-local. Writing sources are independent of tabs and never own the draft. Availability controls new comparisons only. An explicit user choice is required to create a new tab. Keep the iPhone Go target centered while selection switches actions. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73a.** Leave a running development app untouched. Keep signed products in ~/Berean-native. Presenter requires an explicit saved-note snapshot for an individual visit. History jumps transfer skipped entries to the reverse stack without loading them. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.

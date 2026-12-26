@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC73b.** Current-tab B1 checked on both. C1 and C2 are integrated with focused harnesses. D1 selection smoke passed. E2 mappings passed. Split widths, actual Undo and full inspector flows still require live checks. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73a.** Native Presenter now provides operator controls and a blank screen. Search distinguishes prefix and whole word, and Notes provides a continuation card. Interaction and runtime checks remain separate from compilation. [Evidence and scope](DESIGN-DELIVERY.md).
 
 December 26 · CC72. Native keyboard search result activation, reference summaries and note routing improved. Tab type now remains recognizable when the active document differs from its storage space. The [surface inventory](DESIGN-SURFACES.md) covers secondary features and notes the remaining interactions. No blanket parity or acceptance claim.

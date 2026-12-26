@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC73b.** Codex continues integrated QA, study sheet previews, word study, workspace discovery and offline device checks. Next Claude tasks are real iPhone Copy → Back, split-window writing with a hardware keyboard, Presenter on two displays and a clean Xcode 26 build. Check current work first. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73a.** Codex owns same-tab navigation, dock, editor position, settings, Notes, Presenter and integration. Claude Code should independently exercise external display zoom, hardware keyboard and physical iPhone copy/Back, then follow the signed-build checklist. No dispatch or simultaneous edits. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.

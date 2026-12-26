@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC73b.** Added named Back and Forward jumps, in-place study links, Write with Sources, Follow and Hold, one contextual phone dock and safer Compare defaults. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73a.** Added Presenter controls, explicit sharing of saved notes, search match feedback, a Notes continuation section and multi-step per-tab history. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73.** Deliver the Mac app at `/Applications/Berean Native Dev.app` alongside untouched `/Applications/Berean.app`. After all three signed builds in ~/Berean-native run `npm run native:mac:install -- --built` there, verify the installed app and include the Applications launch path. The standalone rebuild command is `npm run native:mac:install`. Do not force quit any owner process. Phone discovery now uses Xcode JSON. Use `npm run native:ios:device -- --check` without installation or `npm run native:ios:device` for owner installation. These supersede older launch instructions.

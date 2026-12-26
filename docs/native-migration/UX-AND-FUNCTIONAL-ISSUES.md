@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC73b.** The selected LXX Psalm 3 pair opened two collapsed groups with 32 and 29 items, wasting half of the sheet. Show a bounded preview, explain missing indexes and preserve controls. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73a.** Recheck Presenter scrolling, missing note return and tab churn in live windows, including short chapters and other tabs with exact matches. [Evidence and scope](DESIGN-DELIVERY.md).
 
 December 26 · CC72. Reproduced and addressed a stalled chapter transition, Mac result-key failure, misleading zero count, orphaned iPhone study sheet and cross-space workspace labels. Open issues include quoted phrase over-highlighting, upper status overlap, duplicate return paths, mixed-pane focus, paired-mode access to document controls, ambiguous Compare ownership, control occlusion and Presenter end motion. See the [design review](DESIGN-REVIEW-2026-12-26.md) for evidence.
