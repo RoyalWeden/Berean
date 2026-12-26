@@ -60,6 +60,7 @@ struct LexiconEntryView: View {
     let tabId: String
     var compact = false
     var compactBack: (returnsToVerses: Bool, action: () -> Void)?
+    private let performDestination: ((@escaping () -> Void) -> Void)?
     private let inspectorKey: JSString?
     private let inspectorEdition: ChapterEdition?
     @State private var entry: LexiconEntry?
@@ -124,10 +125,12 @@ struct LexiconEntryView: View {
 
     @MainActor init(strongsId: String, tabId: String, model: AppModel, compact: Bool = false,
                     inspectorKey: JSString? = nil, inspectorEdition: ChapterEdition? = nil,
+                    performDestination: ((@escaping () -> Void) -> Void)? = nil,
                     compactBack: (returnsToVerses: Bool, action: () -> Void)? = nil) {
         self.strongsId = strongsId
         self.tabId = tabId
         self.compact = compact
+        self.performDestination = performDestination
         self.inspectorKey = inspectorKey
         self.inspectorEdition = inspectorEdition
         self.compactBack = compactBack
@@ -364,8 +367,7 @@ struct LexiconEntryView: View {
     @ViewBuilder private func strongsMenu(_ id: String, gloss: String) -> some View {
         Button("Open", systemImage: "character.book.closed") { app.navigateLexicon(id, in: tabId) }
         Button("Open in New Tab", systemImage: "plus.square.on.square") {
-            leaveInspector()
-            app.openLexicon(id, from: app.findTab(tabId), intent: .newTab)
+            openDestination { app.openLexicon(id, from: app.findTab(tabId), intent: .newTab) }
 
         }
         Divider()
@@ -445,8 +447,7 @@ struct LexiconEntryView: View {
                                 } else {
                                     ForEach(relatedNotes) { note in
                                         Button {
-                                            leaveInspector()
-                                            app.openNote(note.id, fromList: tabId)
+                                            openDestination { app.openNote(note.id, fromList: tabId) }
                                         } label: {
                                             NoteRowView(note: note)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -456,8 +457,7 @@ struct LexiconEntryView: View {
                                         .buttonStyle(OptionButtonStyle())
                                         .contextMenu {
                                             Button("Open in New Tab", systemImage: "plus.square.on.square") {
-                                                leaveInspector()
-                                                app.openNote(note.id, newTab: true, fromList: tabId, intent: .newTab)
+                                                openDestination { app.openNote(note.id, newTab: true, fromList: tabId, intent: .newTab) }
                                             }
                                         }
                                     }
@@ -507,8 +507,7 @@ struct LexiconEntryView: View {
                                 FlowLayout(spacing: 6) {
                                     occurrenceFilters(books: books, forms: forms, canSort: scoped.count > 1 || sortByMatches)
                                     Button("Search Scripture", systemImage: "magnifyingglass") {
-                                        leaveInspector()
-                                        app.openSearch(e.strongsNum, reuseTab: true, returningTo: tabId)
+                                        openDestination { app.openSearch(e.strongsNum, reuseTab: true, returningTo: tabId) }
                                     }
                                     .buttonStyle(OptionButtonStyle())
                                     .accessibilityHint("Search all texts for \(e.strongsNum)")
@@ -909,14 +908,17 @@ struct LexiconEntryView: View {
     private func openOccurrence(_ passage: ResolvedPassage, key: OccurrenceKey, newTab: Bool = true,
                                 intent: TabOpeningIntent = .automatic) {
         if !compact { app.lexiconOccurrenceReturns[tabId, default: [:]][strongsId] = key }
-        leaveInspector()
-        app.visitScripture(passage, reuseTab: !newTab, returningTo: tabId, intent: intent)
+        openDestination { app.visitScripture(passage, reuseTab: !newTab, returningTo: tabId, intent: intent) }
     }
 
-    private func leaveInspector() {
+    // Wait for the phone inspector to leave before replacing its owner tab.
+    // Moving the reader first can strand an empty sheet over the destination.
+    private func openDestination(_ action: @escaping () -> Void) {
         #if os(iOS)
+        if let performDestination { performDestination(action); return }
         if compact { dismiss() }
         #endif
+        action()
     }
 
     private var hasOccurrenceOptions: Bool {
@@ -929,7 +931,10 @@ struct LexiconEntryView: View {
                                 renderings: selectedRenderings, sortByMatches: sortByMatches,
                                 wordReplacerEnabled: app.wordReplacerEnabled, wordReplacerKey: app.wordReplacerKey)
             : nil
-        leaveInspector()
+        openDestination { showFullLexicon(transfer) }
+    }
+
+    private func showFullLexicon(_ transfer: OccurrenceOptions?) {
         app.openLexicon(strongsId, reuseTab: true)
         guard let transfer, let destination = app.activeTab,
               destination.tabType == .lexicon,

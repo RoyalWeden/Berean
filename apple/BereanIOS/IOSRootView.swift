@@ -890,7 +890,7 @@ private struct IOSTabContentHost: View {
                         guard app.activeTab?.id == tab.id else { return }
                         updatePanel(isPresented)
                     })) {
-                        StudyInspector(tabId: tab.id, performCrossReferenceDestination: { action in
+                        StudyInspector(tabId: tab.id, performStudyDestination: { action in
                             guard app.activeTab?.id == tab.id else { return }
                             guard pendingStudyDestination.enqueue(from: tab.id, visit: app.navigationGestureVisit,
                                                                   action: action) else { return }

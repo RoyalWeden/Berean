@@ -51,7 +51,7 @@ extension StudyPanelSlots {
 struct StudyInspector: View {
     @Environment(AppModel.self) private var app
     let tabId: String
-    var performCrossReferenceDestination: ((@escaping () -> Void) -> Void)?
+    var performStudyDestination: ((@escaping () -> Void) -> Void)?
     @AppStorage("crossrefSource") private var crossRefSource = "tske"
 
     #if os(macOS)
@@ -224,6 +224,9 @@ struct StudyInspector: View {
             VerseNotesView(bookId: st.bookId, chapter: st.chapter, verse: app.studyVerse(in: tabId, state: st),
                            textId: st.translation, selectedVerses: Set(app.studySelectedVerses(in: tabId, state: st)),
                            allowsChapterScope: true,
+                           editInSheet: performStudyDestination.map { route in
+                               { noteID in route { app.openNote(noteID, fromList: tabId, intent: .currentTab) } }
+                           },
                            showNoteCrossReferences: { verse, selected in
                                guard app.findTab(tabId) != nil else { return }
                                app.focusStudyVerse(verse, in: tabId, selectedVerses: selected.sorted())
@@ -233,9 +236,9 @@ struct StudyInspector: View {
         } else if panel == .crossrefs {
             CrossRefsView(bookId: st.bookId, chapter: st.chapter, verse: app.studyVerse(in: tabId, state: st),
                           textId: st.translation, selectedVerses: app.studySelectedVerses(in: tabId, state: st),
-                          sourceTabID: tabId, performDestination: performCrossReferenceDestination)
+                          sourceTabID: tabId, performDestination: performStudyDestination)
         } else {
-            StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: lexiconKey)
+            StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: lexiconKey, performDestination: performStudyDestination)
         }
     }
 }
@@ -245,6 +248,7 @@ struct StudyLexiconContent: View {
     let tabId: String
     let reader: BibleState
     let lexiconKey: JSString
+    var performDestination: ((@escaping () -> Void) -> Void)?
 
     var body: some View {
         let verses = app.studyStrongsVerses(in: tabId, state: reader)
@@ -252,6 +256,7 @@ struct StudyLexiconContent: View {
             let canGoBack = app.canGoBackInLexicon(tabId: tabId, key: lexiconKey)
             LexiconEntryView(strongsId: id, tabId: tabId, model: app, compact: true,
                              inspectorKey: lexiconKey, inspectorEdition: ChapterEdition(reader),
+                             performDestination: performDestination,
                              compactBack: canGoBack || !verses.isEmpty ? (!canGoBack || app.lexiconBackReturnsToVerses(tabId: tabId, key: lexiconKey), {
                                  app.goBackInLexicon(tabId: tabId, key: lexiconKey)
                              }) : nil)

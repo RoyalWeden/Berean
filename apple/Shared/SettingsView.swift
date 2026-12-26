@@ -327,7 +327,11 @@ struct WorkspacesSettingsSection: View {
     var body: some View {
         Section("Workspaces") {
             if app.savedWorkspaces.isEmpty {
-                Text("No saved workspaces yet. Use Save Snapshot… in the workspace menu at the top of the sidebar.").foregroundStyle(.secondary)
+                #if os(iOS)
+                Text("No snapshots yet. Open Tabs, tap your workspace, then touch and hold the current workspace and choose Save Snapshot.").foregroundStyle(.secondary)
+                #else
+                Text("No snapshots yet. Open the workspace menu at the top of the sidebar, right-click a workspace and choose Save Snapshot.").foregroundStyle(.secondary)
+                #endif
             }
             ForEach(app.savedWorkspaces) { w in
                 HStack {

@@ -624,7 +624,7 @@ struct ScriptureSearchView: View {
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
             #endif
             FlowLayout(spacing: 6) { activeSearchFilters }
-            if chapterStatus == .ready, query.utf16.count >= 2 { summaryRow }
+            if chapterStatus == .ready, query.utf16.count >= 2, crossRefTarget == nil { summaryRow }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
