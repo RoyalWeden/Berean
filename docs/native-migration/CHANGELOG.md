@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC73.** Deliver the Mac app at `/Applications/Berean Native Dev.app` alongside untouched `/Applications/Berean.app`. After all three signed builds in ~/Berean-native run `npm run native:mac:install -- --built` there, verify the installed app and include the Applications launch path. The standalone rebuild command is `npm run native:mac:install`. Do not force quit any owner process. Phone discovery now uses Xcode JSON. Use `npm run native:ios:device -- --check` without installation or `npm run native:ios:device` for owner installation. These supersede older launch instructions.
+
 December 26 · CC72. 683b6df9 fixed stale gesture completion and released abandoned previews. 43680548 fixed Mac result keys and short queries. 7e7b991a fixed iPhone inspector routing, snapshot directions and reference counts. eaf1a17a fixed mislabeled cross-space tabs and resigned editing focus on tab browsing. See [design review](DESIGN-REVIEW-2026-12-26.md) and [gesture and memory evidence](READER-STRESS-2026-12-22.md).
 
 December 22 · Removed Ask Berean, retained saved conversations. Improved rapid swipes, evicted chapter recovery and pressure behavior. Added the completion checklist and measured both native readers. [CC71](READER-STRESS-2026-12-22.md).

@@ -1,5 +1,7 @@
 # Current owner principles
 
+**December 26 · CC73.** Deliver the Mac app at `/Applications/Berean Native Dev.app` alongside untouched `/Applications/Berean.app`. After all three signed builds in ~/Berean-native run `npm run native:mac:install -- --built` there, verify the installed app and include the Applications launch path. The standalone rebuild command is `npm run native:mac:install`. Do not force quit any owner process. Phone discovery now uses Xcode JSON. Use `npm run native:ios:device -- --check` without installation or `npm run native:ios:device` for owner installation. These supersede older launch instructions.
+
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
 
 **December 22 owner override · voice only.** The native apps must have no AI features except voice. Do not revive Ask Berean, model selection, Ollama, embedding/indexing proposals, generated summaries or answer generation from older tasks. Preserve saved records and deterministic search, links, Study Trail, notes and personal Messages. Keep Berean Voices work, with no Apple voice fallback. See [completion checklist](COMPLETION-CHECKLIST.md) and [reader stress checks](READER-STRESS-2026-12-22.md).

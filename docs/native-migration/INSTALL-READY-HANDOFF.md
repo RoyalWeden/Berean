@@ -1,5 +1,7 @@
 # Native install-ready handoff
 
+**December 26 · CC73.** Deliver the Mac app at `/Applications/Berean Native Dev.app` alongside untouched `/Applications/Berean.app`. After all three signed builds in ~/Berean-native run `npm run native:mac:install -- --built` there, verify the installed app and include the Applications launch path. The standalone rebuild command is `npm run native:mac:install`. Do not force quit any owner process. Phone discovery now uses Xcode JSON. Use `npm run native:ios:device -- --check` without installation or `npm run native:ios:device` for owner installation. These supersede older launch instructions.
+
 December 26 · CC72. Verified development source eaf1a17a in ~/Berean-native. Quit older Dev Mac and run `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app` in that folder. With iPhone connected and unlocked run `npm run native:ios:device`. Build and signing checks only on physical target. No hardware install.
 
 December 22 · Signed 79d1f7c0 in ~/Berean-native. Quit Dev then run `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app`. Connect and unlock the phone for `npm run native:ios:device`. [CC71](READER-STRESS-2026-12-22.md).

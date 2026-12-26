@@ -12,3 +12,7 @@ December 26 · CC73. The owner explicitly approved all four groups in the [revie
 ## Starting state
 
 56bb3798 clean. Draft PR 24 still based on native/m6-navigation. Signed source eaf1a17a. QA only on the dedicated 904F2193 simulator or a named Mac QA profile. The owner's own development process is separate and must remain untouched. Record fresh test evidence and limitations per group. Do not infer acceptance from an earlier check.
+
+## Delivery and device discovery
+
+The owner requested installing the native Mac app alongside the original and more reliable iPhone discovery before further design work. ea1d267d added a signed staging and swap installer for the exact native identity. Installed eaf1a17a in Applications and verified separate production and development identifiers, signature and a repeated no-op. Original app unchanged. f4f73211 replaces a fragile table match with structured device checks, bounded retry and explicit target revalidation. Live Xcode listed a physical paired phone as available on the network while the CoreDevice tunnel was disconnected. The new --check found it twice, including in ~/Berean-native. Ten offline cases passed. No device installation, provisioning or launch. Future builds must refresh Applications too.
