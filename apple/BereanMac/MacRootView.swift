@@ -62,6 +62,11 @@ struct MacRootView: View {
         }
         .toolbarBackground(scriptureToolbarBackground, for: .windowToolbar)
         .environment(panes)
+        .overlay {
+            if let dragging, panes.preview == nil, let tab = app.findTab(dragging.payload.tabID) {
+                SidebarDragLabel(drag: dragging, tab: tab)
+            }
+        }
         .background { NativeDividerCursorRegions() }
         // Both scrims switch immediately from the same visibility state. A fade
         // on the SwiftUI overlay leaves the native title bar dimming ahead of it.

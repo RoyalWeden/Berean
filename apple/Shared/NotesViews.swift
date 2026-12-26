@@ -769,6 +769,7 @@ private struct NoteLinkNotice: ViewModifier {
 
 /// One note with a native rich editor and version history.
 struct NoteDetailView: View {
+    @Environment(\.isSecondaryStudyPane) private var readingPane
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -890,6 +891,11 @@ struct NoteDetailView: View {
                             // A daily note's stored title ("Daily — 2026-11-14") is its calendar key; show the date
                             // instead and keep it read-only so renaming can't detach the note from its day.
                             Text(daily).font(stickyOnTop == nil ? .largeTitle.bold() : .title2.bold()).textSelection(.enabled)
+                                .accessibilityAddTraits(.isHeader)
+                        } else if readingPane {
+                            Text(title.isEmpty ? "Untitled" : title)
+                                .font(.largeTitle.bold())
+                                .lineLimit(5)
                                 .accessibilityAddTraits(.isHeader)
                         } else {
                             TextField("Untitled", text: Binding(get: { title }, set: { value in

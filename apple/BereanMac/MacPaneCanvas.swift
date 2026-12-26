@@ -1,6 +1,5 @@
 import SwiftUI
 import BereanWorkspace
-import UniformTypeIdentifiers
 
 @MainActor @Observable final class MacStudyPanes {
     let window = UUID().uuidString
@@ -8,7 +7,8 @@ import UniformTypeIdentifiers
     var saved: WindowPanes?
     var preview: PaneDropSession.Preview?
     @ObservationIgnored var session: PaneDropSession?
-    @ObservationIgnored var marker: UTType?
+    @ObservationIgnored var marker: UUID?
+    @ObservationIgnored var pageFrame = CGRect.zero
 
     func preferred(_ app: AppModel) -> WindowPanes? {
         app.windowPanes(previous: saved)
@@ -36,6 +36,32 @@ import UniformTypeIdentifiers
         session = nil
         marker = nil
         preview = nil
+    }
+
+    func previewDrag(_ drag: SidebarTabDrag, at point: CGPoint, app: AppModel) {
+        guard pageFrame.contains(point), drag.payload.windowID == window,
+              drag.payload.workspaceID == app.currentSessionId, let state = current(app) else {
+            cancel()
+            return
+        }
+        if marker != drag.marker {
+            cancel()
+            marker = drag.marker
+            session = PaneDropSession(payload: drag.payload, layout: state.layout)
+        }
+        let next = try? session?.hover(x: point.x - pageFrame.minX, y: point.y - pageFrame.minY,
+                                       history: state.history, context: state.context(window: window, viewport: viewport))
+        if next != preview { preview = next }
+    }
+
+    /// Revalidate the release against the last displayed proposal. Never
+    /// infer a drop from a pointer exit, a cancelled gesture or a stale pane.
+    func finishDrag(_ drag: SidebarTabDrag, at point: CGPoint, app: AppModel) {
+        defer { cancel() }
+        guard marker == drag.marker, let expected = preview, let session else { return }
+        previewDrag(drag, at: point, app: app)
+        guard preview == expected else { return }
+        _ = commit(session, expected, app)
     }
 
     private func proposal(_ tab: String, _ edge: PaneLayout.Edge, _ app: AppModel) throws -> (PaneDropSession, PaneDropSession.Preview) {
@@ -123,9 +149,12 @@ struct MacPaneCanvas: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             panes.cancel()
-            panes.viewport = .init(width: size.width, height: size.height)
+            panes.pageFrame = frame
+            if panes.viewport.width != frame.width || panes.viewport.height != frame.height {
+                panes.viewport = .init(width: frame.width, height: frame.height)
+            }
         }
         .onChange(of: layout, initial: true) {
             panes.cancel()
@@ -136,29 +165,14 @@ struct MacPaneCanvas: View {
         }
         .onChange(of: activity) { if activity == .inactive { panes.cancel() } }
         .onDisappear { panes.cancel(); panes.saved = nil }
-        .onDrop(of: [SidebarTabDrag.type], delegate: PageDrop(panes: panes, app: app, dragging: $dragging))
         .overlay(alignment: .topLeading) {
-            if let drag = dragging {
-                Color.clear.contentShape(.rect)
-                    .overlay(alignment: .topLeading) {
-                        if let frame = panes.preview?.destination, let tab = app.findTab(drag.payload.tabID) {
-                            RoundedRectangle(cornerRadius: 18)
-                                .fill(Color.accentColor.opacity(0.16).gradient)
-                                .strokeBorder(Color.accentColor.opacity(0.85), lineWidth: 2)
-                                .overlay {
-                                    Label(tab.title, systemImage: tab.symbol)
-                                        .font(.headline).lineLimit(1).padding(.horizontal, 18).padding(.vertical, 10)
-                                        .background(.regularMaterial, in: Capsule()).shadow(color: .black.opacity(0.12), radius: 8)
-                                        .padding()
-                                }
-                                .padding(5)
-                                .frame(width: frame.size.width, height: frame.size.height)
-                                .offset(x: frame.x, y: frame.y)
-                                .allowsHitTesting(false)
-                        }
-                    }
+            if let preview = panes.preview, let drag = dragging, let tab = app.findTab(drag.payload.tabID) {
+                PaneDropOutline(preview: preview, tab: tab,
+                                moving: layout?.panes.contains(where: { $0.tabID == tab.id }) == true)
                     .allowsHitTesting(false)
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: panes.preview?.destination)
+                    .accessibilityHidden(true)
+                    .transition(.identity)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.14), value: preview.destination)
             }
         }
     }
@@ -167,15 +181,31 @@ struct MacPaneCanvas: View {
         HStack(spacing: 6) {
             if let tab = app.findTab(id) {
                 Button { focus(id) } label: {
-                    Label(tab.title, systemImage: tab.symbol).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                    HStack(spacing: 7) {
+                        Image(systemName: tab.symbol).foregroundStyle(tab.tint)
+                        Text(tab.navigationLabel).lineLimit(1)
+                        if tab.scriptureEditionLabel == "LXX" {
+                            Text("LXX").font(.caption).foregroundStyle(.secondary).fixedSize()
+                        }
+                    }
+                    .font(.system(size: 13, weight: id == active ? .semibold : .regular))
+                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    .padding(.horizontal, 7)
+                    .contentShape(.rect)
                 }
-                .foregroundStyle(id == active ? Color.primary : Color.secondary)
-                Button { panes.remove(pane, app) } label: { Image(systemName: "xmark").frame(width: 24, height: 24) }
-                    .help("Remove from Split (keep tab open)").accessibilityLabel("Remove from Split")
+                .optionHover()
+                .help("Focus " + tab.navigationLabel)
+                .accessibilityAddTraits(id == active ? .isSelected : [])
+                Button { panes.remove(pane, app) } label: {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary).frame(width: 26, height: 26).contentShape(.rect)
+                }
+                .optionHover()
+                .help("Remove from Split (keep tab open)").accessibilityLabel("Remove from Split")
+                .accessibilityHint("Keeps " + tab.navigationLabel + " open in the sidebar")
             }
         }
-        .buttonStyle(.borderless).padding(.leading, 12).padding(.trailing, 6).frame(height: 34).background(.bar)
+        .buttonStyle(.plain).padding(.horizontal, 6).frame(height: 36).background(.bar)
     }
 
     private func focus(_ id: String) {
@@ -196,6 +226,87 @@ struct MacPaneCanvas: View {
                     .overlay { Color.clear.contentShape(.rect).onTapGesture { focus(frame.tabID) } }
             }
         }
+    }
+}
+
+/// Draw the actual post-drop frames without mounting speculative readers,
+/// loading note bodies or taking over the focused document's commands.
+private struct PaneDropOutline: View {
+    let preview: PaneDropSession.Preview
+    let tab: BereanWorkspace.Tab
+    let moving: Bool
+    @Environment(\.accessibilityReduceTransparency) private var solid
+
+    private var action: String {
+        switch preview.edge {
+        case .left: moving ? "Move Left" : "Split Left"
+        case .right: moving ? "Move Right" : "Split Right"
+        case .top: moving ? "Move Above" : "Split Above"
+        case .bottom: moving ? "Move Below" : "Split Below"
+        }
+    }
+
+    var body: some View {
+        let incoming = preview.destination, kept = preview.neighbor
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        ZStack(alignment: .topLeading) {
+            shape.strokeBorder(.primary.opacity(0.28), lineWidth: 1)
+                .padding(4)
+                .frame(width: kept.size.width, height: kept.size.height)
+                .offset(x: kept.x, y: kept.y)
+            shape.fill(solid ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)) : AnyShapeStyle(.ultraThinMaterial))
+                .overlay { shape.fill(Color.accentColor.opacity(0.12).gradient) }
+                .overlay { shape.strokeBorder(Color.accentColor, lineWidth: 2) }
+                .overlay {
+                    HStack(spacing: 10) {
+                        Image(systemName: tab.symbol).font(.title2).foregroundStyle(tab.tint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tab.navigationLabel).font(.headline)
+                            Text(action).font(.callout).foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 10)
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .background(Color(nsColor: .windowBackgroundColor).opacity(solid ? 1 : 0.90), in: .capsule)
+                    .background(.regularMaterial, in: .capsule)
+                    .overlay { Capsule().strokeBorder(.primary.opacity(0.12)) }
+                    .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
+                    .padding(16)
+                }
+                .padding(4)
+                .frame(width: incoming.size.width, height: incoming.size.height)
+                .offset(x: incoming.x, y: incoming.y)
+        }
+    }
+}
+
+/// Keep the moving label separate from the sidebar and the detail. Only this
+/// small view reads pointer changes. The split itself owns the edge preview.
+struct SidebarDragLabel: View {
+    let drag: SidebarTabDrag
+    let tab: BereanWorkspace.Tab
+
+    var body: some View {
+        GeometryReader { proxy in
+            let frame = proxy.frame(in: .global)
+            let width = min(204, frame.width)
+            if frame.contains(drag.point) {
+                HStack(spacing: 8) {
+                    Image(systemName: tab.symbol).foregroundStyle(tab.tint)
+                    Text(tab.navigationLabel).lineLimit(1)
+                }
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 14).frame(height: 34)
+                .frame(maxWidth: width, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .shadow(color: .black.opacity(0.17), radius: 8, y: 3)
+                .position(x: min(frame.width - width / 2, max(width / 2, drag.point.x - frame.minX)),
+                          y: min(frame.height - 17, max(17, drag.point.y - frame.minY + 19)))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -242,56 +353,16 @@ private struct PaneResizeHandle: View {
 private struct SecondaryDocument: NSViewRepresentable {
     let tabID: String
     let app: AppModel
-    private var content: AnyView { AnyView(MacTabContentHost(tabID: tabID).environment(app).disabled(true)) }
+    private var content: AnyView {
+        AnyView(MacTabContentHost(tabID: tabID)
+            .environment(app)
+            .environment(\.isSecondaryStudyPane, true)
+            .disabled(true))
+    }
     func makeNSView(context: Context) -> NSHostingView<AnyView> {
         let host = NSHostingView(rootView: content)
         host.sizingOptions = []
         return host
     }
     func updateNSView(_ view: NSHostingView<AnyView>, context: Context) {}
-}
-
-private struct PageDrop: DropDelegate {
-    let panes: MacStudyPanes
-    let app: AppModel
-    @Binding var dragging: SidebarTabDrag?
-
-    func validateDrop(info: DropInfo) -> Bool {
-        guard let drag = dragging else { return false }
-        return info.hasItemsConforming(to: [drag.marker]) && drag.payload.windowID == panes.window &&
-            drag.payload.workspaceID == app.currentSessionId
-    }
-
-    func dropEntered(info: DropInfo) {
-        if let drag = dragging {
-            dragging?.order = SidebarReorder(rows: drag.order.original, source: drag.payload.tabID)
-        }
-        update(info)
-    }
-
-    func dropExited(info: DropInfo) { panes.cancel() }
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        update(info)
-        return DropProposal(operation: panes.preview == nil ? .forbidden : .move)
-    }
-
-    private func update(_ info: DropInfo) {
-        guard validateDrop(info: info), let drag = dragging, let state = panes.current(app) else { panes.cancel(); return }
-        if panes.marker != drag.marker {
-            panes.cancel()
-            panes.marker = drag.marker
-            panes.session = PaneDropSession(payload: drag.payload, layout: state.layout)
-        }
-        let next = try? panes.session?.hover(x: info.location.x, y: info.location.y, history: state.history,
-                                              context: state.context(window: panes.window, viewport: panes.viewport))
-        if next != panes.preview { panes.preview = next }
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        defer { panes.cancel(); dragging = nil }
-        guard let preview = panes.preview, let session = panes.session else { return false }
-        update(info)
-        guard panes.preview == preview else { return false }
-        return panes.commit(session, preview, app)
-    }
 }

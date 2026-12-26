@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 typealias Row = SidebarReorder.Row
 
@@ -54,34 +53,52 @@ for mask in 0..<32 {
 }
 print("\(cases) sidebar previews persisted exactly across pinned, unpinned and grouped rows")
 
-@MainActor func testProvider() async {
-    let drag = SidebarTabDrag(payload: .init(windowID: "window", workspaceID: "study", tabID: "one"),
-                              order: .init(rows: [.init(id: "one", pinned: false, group: "")], source: "one"))
-    let other = SidebarTabDrag(payload: drag.payload, order: drag.order)
-    let exported = try! PropertyListSerialization.propertyList(from: Data(contentsOf: URL(fileURLWithPath: "apple/Config/NativeDevInfo.plist")), format: nil) as! [String: Any]
-    let declarations = exported["UTExportedTypeDeclarations"] as! [[String: Any]]
-    precondition(declarations.contains { $0["UTTypeIdentifier"] as? String == SidebarTabDrag.type.identifier })
-    let nonce = await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
-        drag.provider {}.loadDataRepresentation(forTypeIdentifier: SidebarTabDrag.type.identifier) { data, _ in
-            continuation.resume(returning: data)
-        }
-    }
-    precondition(nonce == Data(drag.marker.identifier.utf8))
-    var releases = 0
-    autoreleasepool {
-        let provider = drag.provider { releases += 1 }
-        precondition(provider.hasItemConformingToTypeIdentifier(SidebarTabDrag.type.identifier))
-        precondition(provider.hasItemConformingToTypeIdentifier(drag.marker.identifier))
-        precondition(!provider.hasItemConformingToTypeIdentifier(other.marker.identifier))
-        precondition(!provider.hasItemConformingToTypeIdentifier(UTType.text.identifier))
-        for item in [NSItemProvider(object: "John 3:16" as NSString), NSItemProvider(object: "one" as NSString),
-                     NSItemProvider(object: URL(fileURLWithPath: "/tmp/example") as NSURL)] {
-            precondition(!item.hasItemConformingToTypeIdentifier(SidebarTabDrag.type.identifier))
-        }
-        precondition(releases == 0)
-    }
-    for _ in 0..<50 where releases == 0 { try? await Task.sleep(for: .milliseconds(10)) }
-    precondition(releases == 1)
-    print("Declared drag type, nonce-only transport, text/file exclusion and cancellation cleanup passed")
-}
-await testProvider()
+let geometry = SidebarDragMap()
+geometry.bounds = CGRect(x: 0, y: 90, width: 240, height: 540)
+geometry.rows = [
+    "one": CGRect(x: 8, y: 86, width: 224, height: 34),
+    "two": CGRect(x: 8, y: 122, width: 224, height: 34),
+    "offscreen": CGRect(x: 8, y: 630, width: 224, height: 34)
+]
+precondition(geometry.row(at: CGPoint(x: 120, y: 87)) == nil) // clipped top
+precondition(geometry.row(at: CGPoint(x: 120, y: 99)) == "one")
+precondition(geometry.row(at: CGPoint(x: 120, y: 121)) == nil) // gap
+precondition(geometry.row(at: CGPoint(x: 120, y: 124)) == "two")
+precondition(geometry.row(at: CGPoint(x: 120, y: 631)) == nil) // clipped bottom
+precondition(geometry.row(at: CGPoint(x: 280, y: 130)) == nil) // page
+
+geometry.lastY = 1000
+precondition(geometry.edge(at: CGPoint(x: 80, y: 100)) == -1 && geometry.nextOffset(toward: -1) == nil)
+precondition(geometry.edge(at: CGPoint(x: 80, y: 613)) == 1 && geometry.nextOffset(toward: 1) == 36)
+precondition(geometry.edge(at: CGPoint(x: 80, y: 213)) == 0)
+precondition(geometry.edge(at: CGPoint(x: 300, y: 613)) == 0)
+geometry.scrollY = 995
+precondition(geometry.nextOffset(toward: 1) == 1000)
+geometry.scrollY = 1000
+precondition(geometry.nextOffset(toward: 1) == nil)
+
+let payload = PaneTabDragPayload(windowID: "window", workspaceID: "study", tabID: "one")
+let rows = [Row(id: "one", pinned: false, group: "study"), Row(id: "two", pinned: true, group: "study"),
+            Row(id: "three", pinned: false, group: "other")]
+let drag = SidebarTabDrag(payload: payload, order: .init(rows: rows, source: "one"))
+let other = SidebarTabDrag(payload: drag.payload, order: drag.order)
+precondition(drag.marker != other.marker)
+precondition(!drag.acceptsRelease(over: "one"))
+drag.enter("two")
+precondition(drag.acceptsRelease(over: "two"))
+precondition(drag.order.rows.first?.id == "two" && drag.order.rows[1].pinned)
+drag.enter("one") // the lifted row has moved underneath the pointer
+precondition(drag.acceptsRelease(over: "one"))
+precondition(!drag.acceptsRelease(over: nil))
+precondition(!drag.acceptsRelease(over: "three"))
+drag.enter("three")
+precondition(drag.order.rows == rows && drag.target == nil)
+drag.enter("two")
+drag.enter(nil)
+precondition(drag.order.rows == rows && !drag.acceptsRelease(over: "two"))
+let ids = Set(rows.map(\.id))
+precondition(payload.isValid(windowID: "window", workspaceID: "study", liveTabIDs: ids))
+precondition(!payload.isValid(windowID: "second", workspaceID: "study", liveTabIDs: ids))
+precondition(!payload.isValid(windowID: "window", workspaceID: "other", liveTabIDs: ids))
+precondition(!payload.isValid(windowID: "window", workspaceID: "study", liveTabIDs: ["two"]))
+print("Window-local hit testing, release, cancelled previews and identity checks passed")

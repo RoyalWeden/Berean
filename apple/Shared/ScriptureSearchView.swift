@@ -1901,7 +1901,14 @@ private struct SearchOptionsPickerStyle: ViewModifier {
     }
 }
 
+extension EnvironmentValues {
+    /// In a Mac split the inactive document is still being read. Preserve
+    /// reading contrast without enabling its links, editor or commands.
+    @Entry var isSecondaryStudyPane = false
+}
+
 struct SearchResultButtonStyle: ButtonStyle {
+    @Environment(\.isSecondaryStudyPane) private var readingPane
     @Environment(\.isEnabled) private var enabled
     #if os(macOS)
     @State private var hovered = false
@@ -1910,7 +1917,7 @@ struct SearchResultButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 7)
         configuration.label
-            .opacity(enabled ? 1 : 0.45)
+            .opacity(enabled || readingPane ? 1 : 0.45)
             .background(Color.primary.opacity(backgroundOpacity(pressed: configuration.isPressed)), in: shape)
             .contentShape(.interaction, .rect)
             #if os(macOS)

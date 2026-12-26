@@ -297,8 +297,8 @@ public struct PaneLayoutHistory: Sendable {
     private mutating func refreshCounts() { undoCount = past.count; redoCount = future.count }
 }
 
-/// Only the future dedicated tab-drag content type should carry this payload;
-/// accepting plain reference text or files as this payload is not supported.
+/// Identifies one in-window tab gesture. The Mac keeps this in memory and
+/// never accepts pasted text, file URLs or another app's drag as a tab.
 public struct PaneTabDragPayload: Codable, Equatable, Sendable {
     public let version: Int
     public let windowID: String

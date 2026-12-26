@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import BereanWorkspace
 
 /// The Mac sidebar (ADR-0010 organisation, Arc/Yab-style rows — ADR-0012):
@@ -12,9 +11,12 @@ struct BereanSidebar: View {
     let browseArchive: () -> Void
     @State private var undoArchiveID: String?
     let panes: MacStudyPanes
-    private var dragWindowID: String { panes.window }
     @Binding var dragging: SidebarTabDrag?
-    @State private var dragSessionID: DragSession.ID?
+    @State private var dragMap = SidebarDragMap()
+    @State private var dragEdge = 0
+    @GestureState private var trackingTab = false
+    @Environment(\.controlActiveState) private var windowActivity
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tabRowsHeight: CGFloat = 0
     @State private var tabPosition = ScrollPosition(idType: String.self)
     @State private var renaming: WorkspaceItem?
@@ -68,6 +70,11 @@ struct BereanSidebar: View {
         }
     }
 
+    private struct TabListScroll: Equatable {
+        let maximum: CGFloat
+        let offset: CGFloat
+    }
+
     private struct TabRows {
         let tabs: [BereanWorkspace.Tab]
         let active: String?
@@ -115,6 +122,84 @@ struct BereanSidebar: View {
         }
         .scrollIndicators(.never)
         .scrollPosition($tabPosition)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { dragMap.bounds = $0 }
+        // The list owns tracking. Moving a row between pinned and regular
+        // sections can destroy that row's view before the mouse comes up.
+        .simultaneousGesture(tabDragGesture)
+        .onScrollGeometryChange(for: TabListScroll.self) { geometry in
+            TabListScroll(maximum: max(0, geometry.contentSize.height - geometry.containerSize.height),
+                          offset: max(0, geometry.contentOffset.y + geometry.contentInsets.top))
+        } action: { _, state in
+            dragMap.lastY = state.maximum
+            dragMap.scrollY = state.offset
+        }
+        .task(id: dragEdge) { await scrollDuringDrag(toward: dragEdge) }
+    }
+
+    private var tabDragGesture: some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .global)
+            .updating($trackingTab) { _, active, _ in active = true }
+            .onChanged { value in
+                if !dragMap.attempted {
+                    dragMap.attempted = true
+                    guard let id = dragMap.row(at: value.startLocation), app.findTab(id) != nil else { return }
+                    let payload = PaneTabDragPayload(windowID: panes.window, workspaceID: app.currentSessionId, tabID: id)
+                    dragging = SidebarTabDrag(payload: payload, order: .init(rows: app.orderedTabs.sidebarRows(grouped: groupBySpace), source: id))
+                }
+                guard let drag = dragging else { return }
+                drag.point = value.location
+                let edge = isFilteringTabs ? 0 : dragMap.edge(at: value.location)
+                if edge != dragEdge { dragEdge = edge }
+                let target = isFilteringTabs ? nil : dragMap.row(at: value.location)
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.16)) { drag.enter(target) }
+                panes.previewDrag(drag, at: value.location, app: app)
+            }
+            .onEnded { value in
+                defer { endTabGesture() }
+                guard let drag = dragging else { return }
+                if panes.pageFrame.contains(value.location) {
+                    panes.finishDrag(drag, at: value.location, app: app)
+                } else if !isFilteringTabs, drag.acceptsRelease(over: dragMap.row(at: value.location)) {
+                    commitReorder(drag)
+                }
+            }
+    }
+
+    /// Dwell at either boundary to reach distant rows. Keep the gesture on
+    /// the list so that recycling the source row cannot lose a long drag.
+    private func scrollDuringDrag(toward edge: Int) async {
+        guard edge != 0, let drag = dragging else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        while !Task.isCancelled, dragging === drag, dragEdge == edge,
+              let next = dragMap.nextOffset(toward: edge) {
+            withAnimation(reduceMotion ? nil : .linear(duration: 0.14)) { tabPosition.scrollTo(y: next) }
+            try? await Task.sleep(for: .milliseconds(175))
+            guard !Task.isCancelled, dragging === drag, dragEdge == edge else { return }
+            drag.enter(dragMap.row(at: drag.point))
+        }
+    }
+
+    private func cancelTabDrag() {
+        guard dragging != nil else { return }
+        panes.cancel()
+        dragEdge = 0
+        dragging = nil
+    }
+
+    private func endTabGesture() {
+        cancelTabDrag()
+        dragMap.attempted = false
+    }
+
+    private func commitReorder(_ drag: SidebarTabDrag) {
+        let live = app.orderedTabs.sidebarRows(grouped: groupBySpace)
+        guard drag.payload.isValid(windowID: panes.window, workspaceID: app.currentSessionId, liveTabIDs: Set(live.map(\.id))),
+              let move = drag.order.move(ifCurrent: live, displayOrder: app.displayOrder(for: app.currentSessionId)),
+              let tab = app.findTab(drag.payload.tabID) else { return }
+        if tab.isPinned != move.pinned {
+            app.update(tab.id, recordHistory: false) { $0.isPinned = move.pinned }
+        }
+        app.moveTabs(move.siblings, from: IndexSet(integer: move.from), to: move.destination)
     }
 
     private var sidebarContent: some View {
@@ -156,19 +241,15 @@ struct BereanSidebar: View {
             Rectangle().fill(.regularMaterial)
                 .ignoresSafeArea(.container, edges: .top)
         }
-        .onDragSessionUpdated { session in
-            switch session.phase {
-            case .initial, .active:
-                if dragging != nil { dragSessionID = session.id }
-            case .ended, .dataTransferCompleted:
-                if dragSessionID == session.id { dragging = nil; dragSessionID = nil }
-            @unknown default: break
-            }
-        }
-        .onChange(of: groupBySpace) { dragging = nil }
-        .onChange(of: isFilteringTabs) { dragging = nil }
+        .onChange(of: trackingTab) { if !trackingTab { endTabGesture() } }
+        .onChange(of: windowActivity) { if windowActivity == .inactive { cancelTabDrag() } }
+        .onChange(of: groupBySpace) { cancelTabDrag() }
+        .onChange(of: isFilteringTabs) { cancelTabDrag() }
+        .onChange(of: app.commandPaletteShown) { if app.commandPaletteShown { cancelTabDrag() } }
+        .onDisappear { endTabGesture() }
+        .onExitCommand(perform: dragging == nil ? nil : { cancelTabDrag() })
         .onChange(of: app.currentSessionId) { previous, destination in
-            dragging = nil
+            cancelTabDrag()
             workspaceTabFilters[previous] = isFilteringTabs
                 ? TabFilterState(query: tabQuery, type: tabTypeFilter, repeatedTitlesOnly: repeatedTitlesOnly) : nil
             let saved = workspaceTabFilters[destination]
@@ -690,21 +771,11 @@ struct BereanSidebar: View {
                                onUnpin: { app.togglePin(tab.id) },
                                sameTitleIndex: displayed.duplicates[tab.id])
             .contextMenu { tabMenu(tab, isActive: displayed.active == tab.id) }
-        let source = row.onDrag {
-                let drag = SidebarTabDrag(payload: .init(windowID: dragWindowID, workspaceID: app.currentSessionId, tabID: tab.id),
-                                          order: .init(rows: app.orderedTabs.sidebarRows(grouped: groupBySpace), source: tab.id))
-                dragging = drag
-                return drag.provider {
-                    if dragging?.marker == drag.marker { dragging = nil }
-                }
-            } preview: {
-                SidebarTabRow(tab: tab, isActive: true, isDragging: false, onSelect: {}, onClose: {}).frame(width: 220)
+        row
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+                dragMap.rows[tab.id] = rect
             }
-        // Keep each ForEach leaf structurally constant. Switching between
-        // drop-enabled and filtered rows defeats lazy row realization.
-        source.onDrop(of: [SidebarTabDrag.type],
-                      delegate: TabDropDelegate(target: tab, app: app, windowID: dragWindowID,
-                                                grouped: groupBySpace, filtering: displayed.filtering, dragging: $dragging))
+            .onDisappear { dragMap.rows.removeValue(forKey: tab.id) }
     }
 
     @ViewBuilder private func tabMenu(_ tab: BereanWorkspace.Tab, isActive: Bool) -> some View {
@@ -819,50 +890,6 @@ private struct TabSplitCommands: View {
             .disabled(!panes.canSplit(id, .right, app))
         Button("Split Below", systemImage: "rectangle.bottomhalf.inset.filled") { panes.split(id, .bottom, app) }
             .disabled(!panes.canSplit(id, .bottom, app))
-    }
-}
-
-private struct TabDropDelegate: DropDelegate {
-    let target: BereanWorkspace.Tab
-    let app: AppModel
-    let windowID: String
-    let grouped: Bool
-    let filtering: Bool
-    @Binding var dragging: SidebarTabDrag?
-
-    func validateDrop(info: DropInfo) -> Bool {
-        guard !filtering, let dragging, info.hasItemsConforming(to: [dragging.marker]),
-              dragging.payload.windowID == windowID, dragging.payload.workspaceID == app.currentSessionId,
-              !grouped || app.findTab(dragging.payload.tabID)?.spaceId == target.spaceId else { return false }
-        return true
-    }
-
-    func dropEntered(info: DropInfo) {
-        guard validateDrop(info: info) else { return }
-        withAnimation(.snappy(duration: 0.18)) { dragging?.order.enter(target.id) }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: validateDrop(info: info) ? .move : .forbidden)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        guard validateDrop(info: info) else { return false }
-        return commitPreview()
-    }
-
-    func commitPreview() -> Bool {
-        guard let drag = dragging else { return false }
-        defer { dragging = nil }
-        let live = app.orderedTabs.sidebarRows(grouped: grouped)
-        guard drag.payload.isValid(windowID: windowID, workspaceID: app.currentSessionId, liveTabIDs: Set(live.map(\.id))),
-              let move = drag.order.move(ifCurrent: live, displayOrder: app.displayOrder(for: app.currentSessionId)),
-              let tab = app.findTab(drag.payload.tabID) else { return false }
-        if tab.isPinned != move.pinned {
-            app.update(tab.id, recordHistory: false) { $0.isPinned = move.pinned }
-        }
-        app.moveTabs(move.siblings, from: IndexSet(integer: move.from), to: move.destination)
-        return true
     }
 }
 

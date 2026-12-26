@@ -2149,6 +2149,7 @@ private struct NotesHomeRowButtonStyle: ButtonStyle {
 
     private struct Row: View {
         let configuration: ButtonStyleConfiguration
+        @Environment(\.isSecondaryStudyPane) private var readingPane
         @Environment(\.isEnabled) private var isEnabled
         @State private var hovering = false
 
@@ -2170,7 +2171,7 @@ private struct NotesHomeRowButtonStyle: ButtonStyle {
                 #else
                 .hoverEffect(.highlight, isEnabled: isEnabled)
                 #endif
-                .opacity(isEnabled ? 1 : 0.45)
+                .opacity(isEnabled || readingPane ? 1 : 0.45)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
                 .animation(.easeOut(duration: 0.12), value: hovering)
         }

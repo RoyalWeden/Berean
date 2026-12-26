@@ -1,5 +1,5 @@
 import AppKit
-import UniformTypeIdentifiers
+import Observation
 #if canImport(BereanWorkspace)
 import BereanWorkspace
 #endif
@@ -59,33 +59,70 @@ struct SidebarReorder {
     }
 }
 
-/// A private tab type keeps verse text, Compare and files out of live reorder.
-/// Match the specific drag as well, so a cancelled or foreign window drag
-/// cannot act on a remembered tab. Never export workspace IDs as plain text.
-struct SidebarTabDrag {
-    static let type = UTType(exportedAs: "com.berean.native.workspace-tab", conformingTo: .data)
-    let payload: PaneTabDragPayload
-    var order: SidebarReorder
-    let marker = UTType(exportedAs: "com.berean.native.drag-" + UUID().uuidString.lowercased(), conformingTo: .data)
+/// Window-local coordinates only. Row geometry changes during ordinary
+/// scrolling must not invalidate the sidebar or keep offscreen documents alive.
+final class SidebarDragMap {
+    var bounds = CGRect.zero
+    var rows: [String: CGRect] = [:]
+    var attempted = false
 
-    private final class Lifetime: Sendable {
-        let ended: @MainActor @Sendable () -> Void
-        init(_ ended: @escaping @MainActor @Sendable () -> Void) { self.ended = ended }
-        deinit { Task { @MainActor [ended] in ended() } }
+    var scrollY: CGFloat = 0
+    var lastY: CGFloat = 0
+
+    func edge(at point: CGPoint) -> Int {
+        guard bounds.contains(point), bounds.height >= 66 else { return 0 }
+        if point.y < bounds.minY + 22 { return -1 }
+        if point.y > bounds.maxY - 22 { return 1 }
+        return 0
     }
 
-    func provider(ended: @escaping @MainActor @Sendable () -> Void) -> NSItemProvider {
-        let provider = NSItemProvider()
-        let lifetime = Lifetime(ended)
-        // Advertise only a random per-drag marker through AppKit.
-        // All document and workspace identity stays in memory.
-        let data = Data(marker.identifier.utf8)
-        for identifier in [Self.type.identifier, marker.identifier] {
-            provider.registerDataRepresentation(forTypeIdentifier: identifier, visibility: .all) { [lifetime] finish in
-                withExtendedLifetime(lifetime) { finish(data, nil) }
-                return nil
+    func nextOffset(toward direction: Int) -> CGFloat? {
+        let next = min(max(0, scrollY + CGFloat(direction) * 36), max(0, lastY))
+        return abs(next - scrollY) > 0.5 ? next : nil
+    }
+
+    func row(at point: CGPoint) -> String? {
+        guard bounds.contains(point) else { return nil }
+        return rows.first(where: { $0.value.contains(point) })?.key
+    }
+}
+
+/// A gesture never advertises a document or even a marker on the pasteboard.
+/// The pointer is observed only by the floating label, never by the list.
+@Observable final class SidebarTabDrag {
+    let payload: PaneTabDragPayload
+    let marker = UUID()
+    var order: SidebarReorder
+    var point = CGPoint.zero
+    private(set) var target: String?
+
+    init(payload: PaneTabDragPayload, order: SidebarReorder) {
+        self.payload = payload
+        self.order = order
+    }
+
+    func enter(_ row: String?) {
+        guard let row else {
+            if target != nil {
+                order = SidebarReorder(rows: order.original, source: order.source)
+                target = nil
             }
+            return
         }
-        return provider
+        // A preview moves the source row underneath the pointer. Keep the
+        // preview until the pointer enters a different row or leaves the list.
+        guard row != order.source, row != target else { return }
+        guard let source = order.original.first(where: { $0.id == order.source }),
+              order.original.contains(where: { $0.id == row && $0.group == source.group }) else {
+            enter(nil)
+            return
+        }
+        order.enter(row)
+        target = row
+    }
+
+    func acceptsRelease(over row: String?) -> Bool {
+        guard let target, let row else { return false }
+        return row == target || row == order.source
     }
 }

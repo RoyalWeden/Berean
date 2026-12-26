@@ -57,8 +57,9 @@ extension PaneLayoutHistory {
     public struct Preview: Equatable, Sendable {
         public let layout: PaneLayout
         public let destination: PaneLayout.Frame
-        fileprivate let target: String
-        fileprivate let edge: PaneLayout.Edge
+        public let neighbor: PaneLayout.Frame
+        public let edge: PaneLayout.Edge
+        fileprivate var target: String { neighbor.paneID }
         fileprivate let sessionID: UUID
     }
 
@@ -136,8 +137,9 @@ extension PaneLayoutHistory {
                                   minimums: context.minimums, divider: context.divider)
         }
         let frames = try history.current.frames(in: context.viewport, minimums: context.minimums, divider: context.divider)
-        guard let frame = frames.first(where: { $0.tabID == payload.tabID }) else { throw PaneLayout.Failure.missingPane }
-        return Preview(layout: history.current, destination: frame, target: target, edge: edge, sessionID: sessionID)
+        guard let frame = frames.first(where: { $0.tabID == payload.tabID }),
+              let neighbor = frames.first(where: { $0.paneID == target }) else { throw PaneLayout.Failure.missingPane }
+        return Preview(layout: history.current, destination: frame, neighbor: neighbor, edge: edge, sessionID: sessionID)
     }
 }
 
