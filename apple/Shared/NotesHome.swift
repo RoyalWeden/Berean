@@ -8,9 +8,72 @@ import BereanReference
 final class VisibleNotesSnapshot {
     let revision: Int
     let value: NotesBrowseSnapshot
+    // Shared across mounted panes, and paid for only if a browser needs the index.
+    fileprivate lazy var home = NotesHomeIndex(notes: value.notes, folders: value.folders)
     init(revision: Int, value: NotesBrowseSnapshot) {
         self.revision = revision
         self.value = value
+    }
+}
+
+/// The source snapshot contains active notes newest first. Keep the shelf order
+/// separate from folder sorting and don't retain a second array of note bodies.
+private struct NotesHomeIndex {
+    struct Pin: Identifiable {
+        let id: String
+        let index: Int
+    }
+
+    var pins: [Pin] = []
+    var continuation: Note?
+    var recent: [Note] = []
+    var counts: [String: Int] = [:]
+    let parents: Set<String>
+
+    init(notes: [Note], folders: [NoteFolder]) {
+        parents = Set(folders.compactMap(\.parentId))
+        for (index, note) in notes.enumerated() where note.deletedAt == nil {
+            counts["all", default: 0] += 1
+            if let folder = note.folderId {
+                counts[folder, default: 0] += 1
+            } else if let key = NotesService.systemFolder(note) {
+                counts["sys:" + key, default: 0] += 1
+            }
+
+            if note.pinned {
+                pins.append(Pin(id: note.id, index: index))
+            } else if continuation == nil, Self.canResume(note) {
+                continuation = note
+            } else if recent.count < 5 {
+                recent.append(note)
+            }
+        }
+        pins.sort {
+            let lhs = notes[$0.index].updatedAt, rhs = notes[$1.index].updatedAt
+            return lhs == rhs ? $0.id < $1.id : lhs > rhs
+        }
+    }
+
+    private static func canResume(_ note: Note) -> Bool {
+        // A bulk import, finished project or empty editor isn't a writing session.
+        guard note.status != "archive", note.status != "complete",
+              note.importedAt.map({ note.updatedAt > $0 }) ?? true else { return false }
+        return NoteBrowsePreview.source(for: note).contains { !$0.isWhitespace }
+    }
+
+    func scrollTarget(for saved: String) -> String {
+        if saved == "home:compose", counts["all"] != nil { return firstTarget }
+        if saved == "home:recent", recent.isEmpty { return firstTarget }
+        guard saved.hasPrefix("note:") else { return saved }
+        let id = String(saved.dropFirst("note:".count))
+        if continuation?.id == id || recent.contains(where: { $0.id == id }) { return saved }
+        if pins.contains(where: { $0.id == id }) { return "home:sticky" }
+        return recent.isEmpty ? firstTarget : "home:recent"
+    }
+
+    private var firstTarget: String {
+        if let continuation { return "note:" + continuation.id }
+        return pins.isEmpty ? "home:location:all" : "home:sticky"
     }
 }
 
@@ -371,17 +434,20 @@ struct NotesHomeView: View {
         #endif
         #if os(iOS)
         .overlay(alignment: .bottom) { floatingNotesDock }
+        #endif
         .onChange(of: location) { _, _ in
-            guard notesDock != nil else { return }
+            #if os(iOS)
             notesSearchFocused = false
+            #endif
+            // Selection belongs to the old folder. On the root page there is
+            // no Select toggle to leave that mode or operate on those rows.
             selecting = false
             selectedNotes = []
         }
         .navigationTitle(browseTitle)
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        #else
-        .navigationTitle(browseTitle)
         #endif
         .toolbar {
             #if os(iOS)
@@ -406,8 +472,8 @@ struct NotesHomeView: View {
                     Button { newNoteHere() } label: { Label("New Note", systemImage: "square.and.pencil") }
                 }
                 Menu {
-                    Button("Today's Note", systemImage: "sun.max") { app.openTodayDailyNote() }
-                    Button("Calendar", systemImage: "calendar") { app.openCalendar(newTab: false) }
+                    Button("Today's Note", systemImage: "sun.max") { openDay(DailyNotePreferences.today()) }
+                    Button("Calendar", systemImage: "calendar") { app.openCalendar(intent: .currentTab) }
                     Button("New Folder", systemImage: "folder.badge.plus") { folderName = ""; newFolderParent = .some(isUserFolder ? location : nil) }
                     Button("New Idiom…", systemImage: "character.book.closed") { app.idiomDraft = ("", "") }
                     Button("Export Idioms…", systemImage: "printer") { app.exportIdioms() }
@@ -421,8 +487,8 @@ struct NotesHomeView: View {
                     Button { go(parentLocation) } label: { Label("Back", systemImage: "chevron.backward") }.help("Back to \(Self.title(parentLocation, folders))")
                 }
                 // Tap: today's note. Right-click: the calendar — original Notes home "Today".
-                Button { app.openTodayDailyNote() } label: { Label("Today's Note", systemImage: "calendar") }
-                    .contextMenu { Button("Open Calendar", systemImage: "calendar") { app.openCalendar(newTab: false) } }
+                Button { openDay(DailyNotePreferences.today()) } label: { Label("Today's Note", systemImage: "calendar") }
+                    .contextMenu { Button("Open Calendar", systemImage: "calendar") { app.openCalendar(intent: .currentTab) } }
                     .help("Today's note (right-click for the calendar)")
                 Button { folderName = ""; newFolderParent = .some(isUserFolder ? location : nil) } label: { Label("New Folder", systemImage: "folder.badge.plus") }
                     .help("New folder")
@@ -459,8 +525,9 @@ struct NotesHomeView: View {
                         "\(passage.bookId).\(passage.chapter).\($0.lowerBound)" + ($0.upperBound == $0.lowerBound ? "" : "-\($0.upperBound)")
                     }.joined(separator: ",")
                     choosingNewNotePassage = false
+                    guard ownsNotesHome, app.mayChangePane() else { return }
                     if let id = app.newNote(verseRef: reference, textId: passage.textId, title: passage.label, openEditor: false) {
-                        app.openNote(id, fromList: tabId)
+                        app.openNote(id, fromList: tabId, intent: .currentTab)
                     }
                 }, compact: true, onPreview: { _ in })
                 .navigationTitle("New Scripture Note")
@@ -478,7 +545,7 @@ struct NotesHomeView: View {
                         .frame(maxWidth: 360)
                     Button("Open Daily Note") {
                         choosingDailyDate = false
-                        app.openDailyNote(DailyNoteDay.dateKey(newDailyDate), fromCalendar: tabId)
+                        openDay(newDailyDate)
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -646,13 +713,25 @@ struct NotesHomeView: View {
     }
 
     func newNoteHere() {
+        guard ownsNotesHome else { return }
         if location == "sys:verse" { choosingNewNotePassage = true; return }
         if location == "sys:daily" {
             newDailyDate = DailyNotePreferences.today()
             choosingDailyDate = true
             return
         }
-        _ = app.newNote(folderId: isUserFolder ? location : nil)
+        createNote(in: isUserFolder ? location : nil)
+    }
+
+    private func createNote(in folderID: String?) {
+        guard ownsNotesHome, app.mayChangePane(),
+              let id = app.newNote(openEditor: false, folderId: folderID) else { return }
+        app.openNote(id, fromList: tabId, intent: .currentTab)
+    }
+
+    private func openDay(_ date: Date) {
+        guard ownsNotesHome, app.mayChangePane() else { return }
+        app.openDailyNote(DailyNoteDay.dateKey(date), fromCalendar: tabId, intent: .currentTab)
     }
 
     // MARK: search
@@ -878,43 +957,81 @@ struct NotesHomeView: View {
     // MARK: folders home
 
     func count(_ loc: String) -> Int {
-        if loc == "all" { return notes.count }
-        if loc.hasPrefix("sys:") { let k = String(loc.dropFirst(4)); return notes.filter { $0.folderId == nil && NotesService.systemFolder($0) == k }.count }
-        return notes.filter { $0.folderId == loc }.count
+        visibleSnapshot?.home.counts[loc] ?? 0
+    }
+
+    private func newStickyNote() {
+        guard ownsNotesHome else { return }
+        #if os(macOS)
+        openStickyWindow.sticky(app)
+        #else
+        creatingSticky = true
+        #endif
+    }
+
+    @ViewBuilder private var emptyStickyActions: some View {
+        let sticky = Button(action: newStickyNote) {
+            Label("New Sticky Note", systemImage: "note.text.badge.plus")
+                .frame(minHeight: 44).contentShape(.rect)
+        }
+        #if os(iOS)
+        let today = Button { openDay(DailyNotePreferences.today()) } label: {
+            Label("Today’s Note", systemImage: "calendar")
+                .frame(minHeight: 44).contentShape(.rect)
+        }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                sticky.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                today.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 0) { sticky; today }
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.tint)
+        .buttonStyle(.interactivePlain)
+        .padding(.horizontal, 6)
+        #else
+        sticky.buttonStyle(.interactivePlain).foregroundStyle(.tint)
+        #endif
+    }
+
+    private func stickyHeading(_ count: Int) -> some View {
+        HStack(spacing: 8) {
+            Label("Sticky Notes", systemImage: "note.text")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            Text("\(count)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            #if os(iOS)
+            Spacer(minLength: 0)
+            #endif
+            Button(action: newStickyNote) {
+                Image(systemName: "plus").font(.body.weight(.medium))
+                    .frame(width: 28, height: 28)
+                    .background(.tint.opacity(0.12), in: Circle())
+                    .frame(width: 44, height: 44).contentShape(.circle)
+            }
+            .buttonStyle(.interactivePlain)
+            .accessibilityLabel("New Sticky Note").help("New Sticky Note")
+        }
     }
 
     /// Reuse existing pin metadata. A sticky can live in any folder and
     /// removing it from the strip never moves or deletes the note.
     private var stickyNotes: some View {
-        let pins = notes.filter { $0.pinned && $0.deletedAt == nil }.sorted {
-            $0.updatedAt == $1.updatedAt ? $0.id < $1.id : $0.updatedAt > $1.updatedAt
-        }
+        // Capture the rows together with their indices, including during lazy
+        // layout when a newer revision may already have replaced visibleSnapshot.
+        let snapshot = visibleSnapshot
+        let rows = snapshot?.value.notes ?? []
+        let pins = snapshot?.home.pins ?? []
         return VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Label("Sticky Notes", systemImage: "note.text")
-                    .font(.headline).accessibilityAddTraits(.isHeader)
-                #if os(iOS)
-                Spacer()
-                #endif
-                Button {
-                    #if os(macOS)
-                    openStickyWindow.sticky(app)
-                    #else
-                    creatingSticky = true
-                    #endif
-                } label: {
-                    Image(systemName: "plus").font(.body.weight(.medium))
-                        .frame(width: 28, height: 28)
-                        .background(.tint.opacity(0.12), in: Circle())
-                        .frame(width: 44, height: 44).contentShape(.circle)
-                }
-                .buttonStyle(.interactivePlain)
-                .accessibilityLabel("New Sticky Note").help("New Sticky Note")
-            }
-            if !pins.isEmpty {
+            if pins.isEmpty {
+                emptyStickyActions
+            } else {
+                stickyHeading(pins.count)
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 10) {
-                        ForEach(pins) { note in
+                        ForEach(pins) { pin in
+                            let note = rows[pin.index]
                             Button {
                                 #if os(macOS)
                                 openStickyWindow.sticky(app, noteID: note.id)
@@ -930,14 +1047,15 @@ struct NotesHomeView: View {
                                 }
                                 .frame(width: 194, height: stickyHeight, alignment: .topLeading)
                                 .padding(12)
-                                .background(LinearGradient(colors: [.yellow.opacity(0.21), .orange.opacity(0.08)],
-                                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                                            in: .rect(cornerRadius: 15))
-                                .overlay { RoundedRectangle(cornerRadius: 15).stroke(.orange.opacity(0.18), lineWidth: 0.5) }
-                                .contentShape(.rect(cornerRadius: 15))
+                                .background(.yellow.opacity(0.13), in: .rect(cornerRadius: 12))
+                                .contentShape(.rect(cornerRadius: 12))
                             }
                             .buttonStyle(NotesHomeRowButtonStyle())
+                            #if os(iOS)
+                            .contextMenu { noteMenu(note, searchPosition: nil) } preview: { notePeek(note) }
+                            #else
                             .contextMenu { noteMenu(note, searchPosition: nil) }
+                            #endif
                             .id(note.id)
                         }
                     }
@@ -960,12 +1078,77 @@ struct NotesHomeView: View {
         }
     }
 
+    @ViewBuilder private var writingSection: some View {
+        if let note = visibleSnapshot?.home.continuation {
+            noteRow(note, continuation: true)
+                #if os(macOS)
+                .modifier(NotesHomeGlassSurface())
+                #else
+                .padding(4)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                #endif
+                .id("note:" + note.id)
+        } else if notes.isEmpty {
+            Button(action: newNoteHere) {
+                Label("Write a Note", systemImage: "square.and.pencil")
+                    .font(.headline).foregroundStyle(.tint)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, 8).contentShape(.rect)
+            }
+            .buttonStyle(NotesHomeRowButtonStyle())
+            .id("home:compose")
+        }
+    }
+
+    /// The featured row uses the same formatted excerpt and menu as the list.
+    /// Keep the linked passage visible even when it isn't part of the title.
+    private func writingLabel(_ note: Note) -> some View {
+        let excerpt = preview(note)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label("Continue Writing", systemImage: "pencil.line")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.tint)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                Text(Self.dateLabel(note.updatedAt)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .accessibilityLabel("Edited \(Date(timeIntervalSince1970: Double(note.updatedAt) / 1000).formatted())")
+            }
+            Self.noteTitle(note).font(.title3.weight(.semibold)).lineLimit(2)
+            if !excerpt.characters.isEmpty {
+                Text(excerpt).font(.body).lineLimit(3).foregroundStyle(.secondary)
+            }
+            writingContext(note).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func writingContext(_ note: Note) -> some View {
+        if let ref = note.verseRef, !ref.isEmpty {
+            let passage = verseLabel(ref, note.textId)
+            // The attachment formatter already includes the edition.
+            let label = passage == note.displayTitle ? "Verse Notes"
+                : passage == note.displayTitle + " LXX" ? "Verse Notes · LXX" : passage
+            Label(label, systemImage: "book").lineLimit(2)
+        } else if let folder = note.folderId.flatMap({ id in folders.first { $0.id == id } }) {
+            Label(folder.name, systemImage: "folder").lineLimit(1)
+        } else if let key = NotesService.systemFolder(note), let system = Self.system.first(where: { $0.key == key }) {
+            Label(system.name, systemImage: system.symbol)
+        } else if let status = Self.statuses.first(where: { $0.id == note.status }) {
+            Label(status.label, systemImage: "circle.dotted")
+        }
+    }
+
     @ViewBuilder var foldersHome: some View {
         let visit = folderViewportVisit
+        let recent = visibleSnapshot?.home.recent ?? []
         #if os(macOS)
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 14) {
+                    writingSection
                     stickyNotes.id("home:sticky")
                     let locations = Self.system.filter { count("sys:\($0.key)") > 0 || $0.key == "daily" || $0.key == "verse" }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: locations.count == 2 ? 235 : 205), spacing: 8)], spacing: 6) {
@@ -996,7 +1179,6 @@ struct NotesHomeView: View {
                         .modifier(NotesHomeGlassSurface())
                     }
 
-                    let recent = Array(notes.lazy.filter { !$0.pinned }.prefix(5))
                     if !recent.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Recently Edited").font(.headline).accessibilityAddTraits(.isHeader).id("home:recent")
@@ -1034,7 +1216,8 @@ struct NotesHomeView: View {
         let folderTree = NoteFolder.rows(folders, expanded: expandedFolders)
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    writingSection
                     stickyNotes.id("home:sticky")
                     VStack(spacing: 0) {
                         locationRow("all", "All Notes", "tray.full", count("all")).id("home:location:all")
@@ -1070,7 +1253,6 @@ struct NotesHomeView: View {
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
                     }
 
-                    let recent = Array(notes.lazy.filter { !$0.pinned }.prefix(5))
                     if !recent.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Recently Edited").font(.subheadline).foregroundStyle(.secondary)
@@ -1093,7 +1275,7 @@ struct NotesHomeView: View {
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, 16)
-                .padding(.top, 16)
+                .padding(.top, 8)
                 .padding(.bottom, notesDock == nil ? 32 : 0)
             }
             .contentMargins(.bottom, notesDockClearance, for: .scrollContent)
@@ -1116,11 +1298,8 @@ struct NotesHomeView: View {
         visibleHomeRow = nil
         await Task.yield()
         guard !Task.isCancelled, folderViewportVisit == visit else { return }
-        if let saved = app.notesFolderPositions[tabId]?[visit.context] {
-            let recent = Array(notes.lazy.filter { !$0.pinned }.prefix(5))
-            let target = saved.hasPrefix("note:") && !recent.contains(where: { "note:" + $0.id == saved })
-                ? (recent.isEmpty ? "home:location:all" : "home:recent") : saved
-            proxy.scrollTo(target, anchor: .top)
+        if let saved = app.notesFolderPositions[tabId]?[visit.context], let home = visibleSnapshot?.home {
+            proxy.scrollTo(home.scrollTarget(for: saved), anchor: .top)
         }
         restoredHomeVisit = visit
     }
@@ -1180,7 +1359,7 @@ struct NotesHomeView: View {
     }
 
     func folderRow(_ f: NoteFolder, depth: Int) -> some View {
-        let hasChildren = folders.contains { $0.parentId == f.id }
+        let hasChildren = visibleSnapshot?.home.parents.contains(f.id) == true
         let expanded = expandedFolders.contains(f.id)
         return HStack(spacing: 0) {
             if hasChildren {
@@ -1218,7 +1397,7 @@ struct NotesHomeView: View {
         }
         .padding(.leading, CGFloat(depth) * 16)
         .contextMenu {
-            Button("New Note Here") { _ = app.newNote(folderId: f.id) }
+            Button("New Note Here") { createNote(in: f.id) }
             Button("New Subfolder…") { folderName = ""; newFolderParent = .some(f.id) }
             Button("Rename…") { folderName = f.name; renamingFolder = f }
             Menu("Move to") {
@@ -1320,13 +1499,13 @@ struct NotesHomeView: View {
                         .font(.callout).foregroundStyle(.secondary)
                         .padding(.vertical, 8)
                     if location == "sys:daily" {
-                        DailyNotesMonth(noteDates: Set(notes.filter { $0.type == "daily" || $0.type == "journal" }
+                        DailyNotesMonth(noteDates: Set(notes.filter {
+                            $0.type == "daily" || $0.type == "journal" || $0.title.hasPrefix("Daily — ") || $0.title.hasPrefix("Journal — ")
+                        }
                             .compactMap { NotesService.dailyDateKey($0.title) }), chooseDate: { month in
                                 newDailyDate = month
                                 choosingDailyDate = true
-                            }, openDay: { day in
-                                app.openDailyNote(DailyNoteDay.dateKey(day), fromCalendar: tabId)
-                            })
+                            }, openDay: openDay)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if !subs.isEmpty {
@@ -1724,7 +1903,7 @@ struct NotesHomeView: View {
     }
     #endif
 
-    func noteRow(_ n: Note, searchPosition: SearchPosition? = nil, gallery: Bool = false) -> some View {
+    func noteRow(_ n: Note, searchPosition: SearchPosition? = nil, gallery: Bool = false, continuation: Bool = false) -> some View {
         Button {
             if selecting {
                 withAnimation(.snappy(duration: 0.2)) {
@@ -1734,7 +1913,9 @@ struct NotesHomeView: View {
             }
             openNoteFromList(n, searchPosition: searchPosition)
         } label: {
-            if gallery {
+            if continuation {
+                writingLabel(n)
+            } else if gallery {
                 noteCard(n)
             } else {
                 HStack(spacing: 12) {
@@ -1815,8 +1996,8 @@ struct NotesHomeView: View {
         .environment(app)
     }
 
-    private func openNoteFromList(_ note: Note, searchPosition: SearchPosition?, newTab: Bool = false,
-                                  intent: TabOpeningIntent = .automatic) {
+    private func openNoteFromList(_ note: Note, searchPosition: SearchPosition?, newTab: Bool = false) {
+        guard ownsNotesHome else { return }
         if let searchPosition {
             app.notesSearchReturnRows[tabId, default: [:]][searchPosition] = note.id
         } else {
@@ -1825,13 +2006,14 @@ struct NotesHomeView: View {
         #if os(macOS)
         if note.pinned && !newTab { openStickyWindow.sticky(app, noteID: note.id); return }
         #endif
-        app.openNote(note.id, newTab: newTab, fromList: tabId, intent: intent)
+        guard app.mayChangePane() else { return }
+        app.openNote(note.id, newTab: newTab, fromList: tabId, intent: newTab ? .newTab : .currentTab)
     }
 
     @ViewBuilder func noteMenu(_ n: Note, searchPosition: SearchPosition?) -> some View {
         Button("Open") { openNoteFromList(n, searchPosition: searchPosition) }
         Button("Open in New Tab", systemImage: "plus.square.on.square") {
-            openNoteFromList(n, searchPosition: searchPosition, newTab: true, intent: .newTab)
+            openNoteFromList(n, searchPosition: searchPosition, newTab: true)
         }
         Menu {
             ShareLink(item: noteReadableShareText(note: n), subject: Text(n.displayTitle)) {
