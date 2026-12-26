@@ -54,6 +54,19 @@ struct PaneLayoutTests {
         #expect(throws: PaneLayout.Failure.samePane) { try three.applying(.move(paneID: "a", splitID: "x", beside: "a", edge: .left), liveTabIDs: live, in: viewport, minimums: minimums) }
     }
 
+    @Test func closingNestedPaneKeepsFocusWithItsSibling() throws {
+        for edge in PaneLayout.Edge.allCases {
+            let three = try pair().applying(.insert(tabID: "three", paneID: "c", splitID: "bc", beside: "b", edge: edge),
+                                            liveTabIDs: live, in: viewport, minimums: minimums)
+            let closed = try three.applying(.remove(paneID: "c"), liveTabIDs: live, in: viewport, minimums: minimums)
+            #expect(closed == (try pair()))
+            #expect(try three.reconciling(liveTabIDs: ["one", "two"]) == closed)
+            #expect(try three.reconciling(liveTabIDs: ["one", "three"]).focusedPaneID == "c")
+            #expect(try three.reconciling(liveTabIDs: ["one"]) == single())
+            #expect(try three.reconciling(liveTabIDs: []).focusedPaneID == nil)
+        }
+    }
+
     @Test func removingViewsDoesNotCloseTabsAndLastBranchCollapses() throws {
         let start = try pair()
         let remaining = try start.applying(.remove(paneID: "b"), liveTabIDs: live, in: viewport, minimums: minimums)

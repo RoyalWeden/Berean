@@ -69,8 +69,7 @@ public struct PaneLayout: Equatable, Sendable {
             next.root = try pruned?.inserting(.leaf(id: source.id, tabID: source.tabID), splitID: splitID, beside: target, edge: edge, fraction: fraction)
         case let .remove(paneID):
             guard panes.contains(where: { $0.id == paneID }) else { throw Failure.missingPane }
-            next.root = root?.removing(paneID)
-            if focusedPaneID == paneID { next.focusedPaneID = next.root?.leaves.first?.id }
+            next.detach(paneID)
         case let .resize(splitID, fraction):
             guard let root else { throw Failure.missingSplit }
             var found = false
@@ -129,10 +128,17 @@ public struct PaneLayout: Equatable, Sendable {
     /// The surviving leaf IDs and relative order remain stable.
     public func reconciling(liveTabIDs: Set<String>) throws -> PaneLayout {
         var next = self
-        for pane in panes where !liveTabIDs.contains(pane.tabID) { next.root = next.root?.removing(pane.id) }
-        if !next.panes.contains(where: { $0.id == next.focusedPaneID }) { next.focusedPaneID = next.panes.first?.id }
+        for pane in panes where !liveTabIDs.contains(pane.tabID) { next.detach(pane.id) }
         try next.validate(liveTabIDs: liveTabIDs)
         return next
+    }
+
+    /// Keep focus in the branch that fills the vacated space. Removing an
+    /// unrelated pane must never redirect a keyboard command to a new document.
+    private mutating func detach(_ id: String) {
+        var neighbor: String?
+        root = root?.removing(id) { sibling in neighbor = sibling.leaves.first?.id }
+        if focusedPaneID == id { focusedPaneID = neighbor }
     }
 
     public func validate(liveTabIDs: Set<String>? = nil) throws {
@@ -220,12 +226,14 @@ extension PaneLayout.Node {
         }
         return .split(id: id, axis: axis, fraction: value, first: first, second: try second.inserting(leaf, splitID: splitID, beside: target, edge: edge, fraction: fraction))
     }
-    fileprivate func removing(_ target: String) -> Self? {
+    fileprivate func removing(_ target: String, onCollapse: (Self) -> Void = { _ in }) -> Self? {
         switch self {
         case .leaf: return id == target ? nil : self
         case let .split(id, axis, fraction, first, second):
-            let a = first.removing(target), b = second.removing(target)
+            let a = first.removing(target, onCollapse: onCollapse)
+            let b = second.removing(target, onCollapse: onCollapse)
             if let a, let b { return .split(id: id, axis: axis, fraction: fraction, first: a, second: b) }
+            if let sibling = a ?? b { onCollapse(sibling) }
             return a ?? b
         }
     }
