@@ -22,6 +22,7 @@ private struct PresenterScriptureFollow: Equatable {
     let position: AppModel.PresenterAnchor.Position
     var tracksMotion = false
     var comparisonScope: ComparePresenterMotionScope?
+    var reveal: PresenterSelectionTarget?
 
     var nearEnd: Bool {
         switch position {
@@ -60,7 +61,7 @@ struct PresenterView: View {
     @State private var coverageRevision: UInt64 = 0
     @State private var renderedComparisonConfiguration: ComparisonIdentity?
     @State private var retainedCompareSelection: [UUID: Set<Int>] = [:]
-    @State private var selectionFocus: AppModel.PresenterAnchor?
+    @State private var selectionFocus: (visit: UInt64, target: PresenterSelectionTarget, isText: Bool)?
     @State private var renderedAppearance = Appearance.standard
 
     private struct Appearance: Equatable {
@@ -211,7 +212,8 @@ struct PresenterView: View {
     }
     private var selected: Set<Int> {
         guard case .scripture(let tabID, let edition) = source, let tab = app.activeTab else { return [] }
-        if let mirror = app.presenterSelection, mirror.tabId == tabID, mirror.edition == edition { return mirror.verses }
+        if let mirror = app.presenterSelection, mirror.tabId == tabID, mirror.edition == edition,
+           mirror.generation == app.navigationGestureGeneration { return mirror.verses }
         return Set(app.studySelectedVerses(in: tabID, state: BibleState(tab.state)))
     }
     private func matchesReader(_ anchor: AppModel.PresenterAnchor) -> Bool {
@@ -231,8 +233,9 @@ struct PresenterView: View {
            let verse = BibleState(tab.state).verse {
             return PresenterScriptureFollow(position: .verse(verse, fraction: 0))
         }
-        if mirrorsSelection, let selectionFocus, matchesReader(selectionFocus) {
-            return PresenterScriptureFollow(position: selectionFocus.position)
+        if mirrorsSelection, let focus = selectionFocus, focus.visit == app.navigationGestureGeneration {
+            return PresenterScriptureFollow(position: .verse(focus.target.verse, fraction: focus.target.fraction),
+                                           reveal: focus.target)
         }
         if let liveReaderAnchor {
             return PresenterScriptureFollow(position: liveReaderAnchor.position, tracksMotion: true)
@@ -255,8 +258,22 @@ struct PresenterView: View {
     private var selectedText: [Int: PresenterTextRange] {
         guard case .scripture(let tabID, let edition) = source,
               let selection = app.presenterTextSelection, selection.tabID == tabID,
-              selection.edition == edition else { return [:] }
+              selection.edition == edition, selection.generation == app.navigationGestureGeneration else { return [:] }
         return selection.ranges
+    }
+
+    private func followNativeSelection(from previous: AppModel.PresenterTextSelection?) {
+        guard mirrorsSelection, source == loadedSource,
+              case .scripture(_, let rows) = snapshot else { return }
+        let generation = app.navigationGestureGeneration
+        let old = previous?.generation == generation ? previous?.ranges : nil
+        guard let target = PresenterSelectionTarget.text(from: old ?? [:], to: selectedText, displayed: { id in
+            rows.first { $0.id == id }?.text
+        }) else {
+            if selectionFocus?.isText == true { selectionFocus = nil }
+            return
+        }
+        selectionFocus = (generation, target, true)
     }
 
     private func freezeSelection() {
@@ -337,8 +354,8 @@ struct PresenterView: View {
             app.presenterTextSelection = nil
         }
         .task(id: request) { await load(request) }
-        // Follow the latest interaction: selection focuses its first verse;
-        // subsequent reader scrolling must still move the audience view.
+        // Reveal the active verse or text endpoint once. Reader movement takes
+        // over again, and a different visit cannot revive this selection.
         .onChange(of: source) { _, _ in selectionFocus = nil }
         .onChange(of: comparison, initial: true) { _, value in
             if let value {
@@ -348,13 +365,17 @@ struct PresenterView: View {
         .onChange(of: liveReaderAnchor) { _, _ in selectionFocus = nil }
         .onChange(of: mirrorsSelection) { _, enabled in if !enabled { selectionFocus = nil } }
         .onChange(of: app.presenterSelection) { _, selection in
-            guard mirrorsSelection, !paused, !outputHidden, let selection, selection.requestsFocus,
+            // Track the latest request during Hold/Blank too. The audience stays
+            // frozen because scriptureFollow returns nil until Follow resumes.
+            guard mirrorsSelection, let selection, selection.requestsFocus,
                   case .scripture(let tabID, let edition) = source,
-                  selection.tabId == tabID, selection.edition == edition else { return }
-            selectionFocus = selection.verses.min().map {
-                AppModel.PresenterAnchor(tabId: tabID, edition: edition, position: .verse($0, fraction: 0))
-            }
+                  selection.tabId == tabID, selection.edition == edition,
+                  selection.generation == app.navigationGestureGeneration else { return }
+            selectionFocus = PresenterSelectionTarget.verse(in: selection.verses, focus: selection.focus)
+                .map { (selection.generation, $0, false) }
         }
+        .onChange(of: app.presenterTextSelection) { old, _ in followNativeSelection(from: old) }
+        .onChange(of: loadedSource) { _, _ in followNativeSelection(from: nil) }
         // The menu calls this outside the view graph: write through the $scale binding (a
         // captured struct copy didn't update the view, nor did a raw UserDefaults write).
         .focusedSceneValue(\.presenterZoom, PresenterZoom(scale: scale, set: { [binding = $scale] v in
@@ -1222,6 +1243,19 @@ private struct PresenterScriptureViewport<Content: View>: View {
             return
         }
         guard !isUserScrolling else { return }
+        // A short reader can show a verse that is well below the audience
+        // window. Use this pane's measured geometry, without moving the study
+        // window or restarting an animation on every drag-selection update.
+        if let target = follow.reveal {
+            motion.cancel()
+            lastCommand = nil
+            guard let viewport, viewport.layout == measuredRows.layout,
+                  let frame = measuredRows.frames[target.verse],
+                  let y = target.destination(row: frame, offset: viewport.offset,
+                      height: viewport.visible.height, extent: viewport.end, header: Self.readingLine) else { return }
+            move(.offset(y))
+            return
+        }
         // Geometry observations must not restart motion at the same target.
         guard let command = scrollCommand(for: follow.position), command != lastCommand else { return }
         lastCommand = command

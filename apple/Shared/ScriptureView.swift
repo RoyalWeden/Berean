@@ -1518,7 +1518,8 @@ struct ScriptureView: View {
     private func publishPresenterSelection(requestsFocus: Bool) {
         guard app.presenterOpen, app.activeTab?.id == tabId, !state.compareMode else { return }
         let next = AppModel.PresenterSelection(tabId: tabId, edition: ChapterEdition(state), verses: selection,
-                                               requestsFocus: requestsFocus)
+                                               requestsFocus: requestsFocus, focus: selectedVerse,
+                                               generation: app.navigationGestureGeneration)
         if app.presenterSelection != next { app.presenterSelection = next }
     }
 
@@ -3587,9 +3588,11 @@ extension ScriptureView {
                 if app.presenterAnchor != next { app.presenterAnchor = next }
             } : nil,
             onPresenterTextSelection: app.presenterOpen && app.activeTab?.id == tabId ? { ranges in
-                guard app.presenterOpen, let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible,
+                guard app.presenterOpen, app.navigationGestureVisit == presenterScrollVisit,
+                      let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible,
                       !BibleState(tab.state).compareMode, ChapterEdition(BibleState(tab.state)) == edition else { return }
-                let next = ranges.isEmpty ? nil : AppModel.PresenterTextSelection(tabID: tabId, edition: edition, ranges: ranges)
+                let next = ranges.isEmpty ? nil : AppModel.PresenterTextSelection(tabID: tabId, edition: edition,
+                    ranges: ranges, generation: presenterScrollVisit.generation)
                 if app.presenterTextSelection != next { app.presenterTextSelection = next }
             } : nil,
             presenterScrollVisit: presenterScrollVisit,

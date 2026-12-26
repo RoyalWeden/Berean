@@ -552,6 +552,8 @@ final class AppModel {
         var edition: ChapterEdition
         var verses: Set<Int>
         var requestsFocus = true
+        var focus: Int?
+        var generation: UInt64
     }
     /// The main reader's selected verses, published only while the presenter is open.
     var presenterSelection: PresenterSelection?
@@ -560,6 +562,7 @@ final class AppModel {
         let tabID: String
         let edition: ChapterEdition
         let ranges: [Int: PresenterTextRange]
+        let generation: UInt64
     }
     var presenterTextSelection: PresenterTextSelection?
 

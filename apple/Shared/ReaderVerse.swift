@@ -745,3 +745,47 @@ struct PresenterTextRange: Equatable {
         return target[first]..<text.index(after: target[last])
     }
 }
+
+/// A reveal is scoped to one user interaction. Native selections carry a
+/// location within the row, while tapped verse numbers target its start.
+struct PresenterSelectionTarget: Equatable {
+    let verse: Int
+    let fraction: CGFloat
+
+    static func verse(in selected: Set<Int>, focus: Int?) -> Self? {
+        let active = focus.flatMap { selected.contains($0) ? $0 : nil } ?? selected.min()
+        return active.map { Self(verse: $0, fraction: 0) }
+    }
+
+    static func text(from previous: [Int: PresenterTextRange], to current: [Int: PresenterTextRange],
+                     displayed: (Int) -> String?) -> Self? {
+        guard let first = current.keys.min(), let last = current.keys.max() else { return nil }
+        // When only the upper edge changed, reveal it. A backwards drag, new
+        // selection or Select All starts with the first projected character.
+        let trailing = previous.keys.min() == first && previous[first]?.start == current[first]?.start
+            && (previous.keys.max() != last || previous[last]?.end != current[last]?.end)
+        let id = trailing ? last : first
+        guard let selected = current[id], let text = displayed(id),
+              let range = selected.range(in: text), !range.isEmpty else { return nil }
+        let offsets = NSRange(range, in: text)
+        let unit = trailing ? NSMaxRange(offsets) - 1 : offsets.location
+        return Self(verse: id, fraction: CGFloat(unit) / CGFloat(text.utf16.count))
+    }
+
+    /// TextKit's UTF-16 position is an estimate inside a wrapped row. Short
+    /// rows fit in full. For a tall row leave context around the moving edge.
+    func destination(row: CGRect, offset: CGFloat, height: CGFloat, extent: CGFloat, header: CGFloat) -> CGFloat? {
+        guard [row.minY, row.height, offset, height, extent, header, fraction].allSatisfy(\.isFinite),
+              row.height > 0, extent > 1, header >= 0, height > header, (0...1).contains(fraction) else { return nil }
+        let gap = min(12, (height - header) / 4)
+        let top = header + gap, bottom = height - gap
+        let available = bottom - top
+        let point = row.minY + fraction * row.height
+        let fits = row.height <= available
+        let start = fits ? row.minY : point, end = fits ? row.maxY : point
+        guard start < offset + top || end > offset + bottom else { return nil }
+        let desired = fits ? row.minY - top : point - (top + bottom) / 2
+        let y = min(extent, max(0, desired))
+        return abs(y - offset) > 1 ? y : nil
+    }
+}

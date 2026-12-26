@@ -166,3 +166,37 @@ precondition(selection.range(in: "In his beginning") == nil)
 precondition(PresenterTextRange(source: "🕊️ love", start: 1, end: 4).range(in: "🕊️ love") == nil)
 precondition(PresenterTextRange(source: "λόγος", start: 0, end: 5).range(in: "λόγος") != nil)
 print("Presenter end blend and UTF-16 selection projection passed")
+
+typealias Reveal = PresenterSelectionTarget
+precondition(Reveal.verse(in: [1, 9], focus: 9)?.verse == 9)
+precondition(Reveal.verse(in: [1, 9], focus: 1)?.verse == 1)
+precondition(Reveal.verse(in: [1, 9], focus: 5)?.verse == 1)
+precondition(Reveal.verse(in: [], focus: 9) == nil)
+let initial = PresenterTextRange(source: "In the beginning", start: 3, end: 6)
+let dragged = PresenterTextRange(source: "In the beginning", start: 3, end: 16)
+let more = PresenterTextRange(source: "🕊️ love", start: 0, end: "🕊️ love".utf16.count)
+let texts = [1: "In  the beginning", 9: "🕊️ love"]
+func reveal(_ old: [Int: PresenterTextRange], _ next: [Int: PresenterTextRange]) -> Reveal? {
+    Reveal.text(from: old, to: next, displayed: { texts[$0] })
+}
+close(reveal([:], [1: initial])!.fraction, 4 / 17)
+precondition(reveal([1: initial], [1: dragged, 9: more])?.verse == 9)
+precondition(reveal([9: more], [1: dragged, 9: more])?.verse == 1)
+precondition(reveal([1: initial], [:]) == nil)
+precondition(reveal([:], [4: initial]) == nil)
+precondition(reveal([:], [9: initial]) == nil)
+precondition(reveal([:], [9: .init(source: "🕊️ love", start: 1, end: 4)]) == nil)
+let ninth = Reveal.verse(in: [1, 9], focus: 9)!
+let row = CGRect(x: 0, y: 832, width: 440, height: 90)
+let destination = ninth.destination(row: row, offset: 0, height: 350, extent: 1000, header: 40)!
+close(destination, 780)
+precondition(ninth.destination(row: row, offset: destination, height: 350, extent: 1000, header: 40) == nil)
+precondition(ninth.destination(row: row, offset: 0, height: 350, extent: 0, header: 40) == nil)
+precondition(ninth.destination(row: row, offset: .nan, height: 350, extent: 1000, header: 40) == nil)
+close(ninth.destination(row: row, offset: 0, height: 350, extent: 680, header: 40)!, 680)
+let tall = CGRect(x: 0, y: 64, width: 440, height: 2600)
+let tail = reveal([1: initial], [1: dragged])!
+let tailOffset = tail.destination(row: tall, offset: 0, height: 350, extent: 2400, header: 40)!
+precondition(tailOffset > 2100 && tailOffset <= 2400)
+precondition(tail.destination(row: tall, offset: tailOffset, height: 350, extent: 2400, header: 40) == nil)
+print("Presenter reveal passed active verse, backwards drag, text identity, visible and oversized rows")
