@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC73k.** After the pause, verify field behavior on the iPhone, independent Compare focus through column moves, and multi-display Presenter. Keep mixed-edition tag semantics open until there is a safe representation. Check draft 24 CI before review. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73j.** Project stored note ranges to reader verses, including merged Psalms, before tackling word-link focus, live tab shelf reveal and device memory. Rerun the 132 ordered routes when navigation changes. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73i.** Measure first Compare presentation without a screenshot in the critical path. Add chapter-step tests when the inspector differs from the reader. Consolidate Notes and References entry points on iPhone without converting a selected Compare column into a single reader. [Evidence and scope](DESIGN-DELIVERY.md).

@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC73k.** On resumption, Codex should verify held Compare focus through reordering, pinning and repeated word lookups. Claude can independently exercise the iPhone shelf with 25+ tabs, current-tab reveal and gesture memory. Record exact builds, observations and remaining gaps in both checkpoint headers. No concurrent changes to the same files. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73j.** Codex owns the reproduced LXX verse note and citation mismatch. Claude can independently inspect Mac Compare word links and held study in a separate profile. Coordinate file ownership before writing. Keep the two checkpoint summaries current as you go. Verify signed apps before stopping. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73i.** Codex owns Compare timing, returning via chapter gestures and simplifying the iPhone study menu. Claude can independently test long Hebrew and Greek queries, changing the ordering after edits, two windows with different held sources, and regular-width presentation. Use isolated profiles. Record failures, exact revisions and the next test in both checkpoints. [Evidence and scope](DESIGN-DELIVERY.md).

@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC73k.** Verified edition-aware verse notes, typed citations and Compare word lookup with a held Mac study. Existing saved keys and sync are unchanged. Independent column moves, mixed-edition tags and real-phone gestures still require checks. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73j.** Compared study routes now preserve the active edition and held source through note creation and Back. Legacy cross-edition attachments still need reader-number validation. Real iPhone timing open. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73i.** Checked Mac held and iPhone live Notes sources, same-tab return to the exact row, both paging directions, and 2 → 1 → 0 → 2 Mac audience panes. Regular-width iPad inspector, two physical displays and physical-device gestures remain open. [Evidence and scope](DESIGN-DELIVERY.md).

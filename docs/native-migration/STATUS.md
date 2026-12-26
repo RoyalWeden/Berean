@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC73k.** Three signed development products at `245afc3f`. The iPhone install and launch succeeded. Mac Applications replacement waits for the owner to quit Native Dev. The release package passed 634 tests and the selected simulator run passed 62. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73j.** Signed 246eab34. Compare study follows the right column, and closing tabs now drops stale caches. KJVA / LXX Psalm notes remain shifted across editions. Applications still running eaf1a17a. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73i.** Mac and iPhone returned to the exact study match. Back and Forward work from the iPhone note margin. The audience no longer reports an unavailable passage before Compare finishes. Signed build 82aefc75. [Evidence and scope](DESIGN-DELIVERY.md).

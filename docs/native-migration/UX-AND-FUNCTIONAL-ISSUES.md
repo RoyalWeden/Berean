@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC73k.** Corrected misplaced Psalm note indicators, wrong-language Back after a Compare lookup and an empty first definition in a held Mac study. The iPhone launch check does not cover copying a verse and swiping back. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73j.** Reproduced KJVA Psalm 3:3,5 attachment at printed LXX 3:2,4. Indicators, hover, Notes, chapter list and My Notes need the same verified mapping. No stored key migration. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73i.** Resolved the dead iPhone editor edge, hidden sheet after Back, missing More button and premature Presenter empty state. Still investigate the latency of cold Compare, chapter changes clearing the inspector focus before a snapshot and Compare verse actions leaving the comparison. [Evidence and scope](DESIGN-DELIVERY.md).
