@@ -46,22 +46,33 @@ def publish(src, dst, replace):
         raise OSError(code, os.strerror(code), str(dst))
 
 
+def require_idle(target):
+    processes = subprocess.check_output(["/bin/ps", "-axww", "-o", "comm="], text=True).splitlines()
+    if str(target / "Contents/MacOS/BereanMac") in (p.strip() for p in processes):
+        raise ValueError("Berean Native Dev in Applications is open. Your build is ready. "
+                         "After saving and quitting the app, run npm run native:mac:install -- --built")
+
+
 def install(product, target):
     expected = verify(product)
     replacing = os.path.lexists(target)
     if replacing:
-        if verify(target) == expected:
+        prior = verify(target)
+        if prior == expected:
             print(f"Already up to date — {target}")
             return
-        processes = subprocess.check_output(["/bin/ps", "-axo", "comm="], text=True).splitlines()
-        if str(target / "Contents/MacOS/BereanMac") in (p.strip() for p in processes):
-            raise ValueError("Save your work and quit Berean Native Dev in Applications, then run "
-                             "npm run native:mac:install -- --built")
+        require_idle(target)
     with tempfile.TemporaryDirectory(prefix=".berean-update-", dir=target.parent) as tmp:
         staged = Path(tmp) / target.name
         subprocess.run(["/usr/bin/ditto", product, staged], check=True)
         if verify(staged) != expected:
             raise ValueError("The staged application differs from the build. Nothing installed.")
+        # Staging is slow on some disks. The user can open the old app, or a
+        # second installer can finish, while this copy is in progress.
+        if replacing:
+            if verify(target) != prior:
+                raise ValueError("The installed application changed during staging. Recheck it before updating.")
+            require_idle(target)
         publish(staged, target, replacing)
         try:
             if verify(target) != expected:
