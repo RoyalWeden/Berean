@@ -180,6 +180,19 @@ public actor StudyNoteReader {
         return service
     }
 
+    /// Load only the bounded source of a visible hover card. Deleted notes
+    /// and bodies outside the preview never travel back to the UI actor.
+    public func preview(_ id: String) throws -> NoteShelfPreview? {
+        try notes().tabShelfPreview(id)
+    }
+
+    public func markers(book: String, chapter: Int, text: String, verses: Set<Int>) throws -> ReaderNoteMarkers {
+        let service = try notes()
+        let result = service.readerNoteMarkers(book, chapter, textId: text, verses: verses)
+        try Task.checkCancellation()
+        return result
+    }
+
     public func page(passage: StudyNotePassage?, query: String, sort: StudyNoteSort,
                      limit: Int = 50, offset: Int = 0, returningTo: String? = nil) throws -> StudyNotePage {
         let service = try notes()

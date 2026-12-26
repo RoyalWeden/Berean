@@ -20,6 +20,63 @@ struct ReaderNoteProjectionTests {
                                    content: body, verseRef: ref, textId: edition))
     }
 
+    private func verifyMarkers(_ book: String, _ chapter: Int, _ text: String, _ verses: Set<Int>) throws {
+        let result = notes.readerNoteMarkers(book, chapter, textId: text, verses: verses)
+        let counts = try notes.coveringVerseCounts(book, chapter, verses: verses, textId: text)
+        #expect(result.attachments?.mapValues(\.count) == counts)
+        for verse in verses {
+            let full = try notes.coveringVerse(book, chapter, verse, textId: text)
+            #expect((result.attachments?[verse] ?? []) == full.map(\.id))
+        }
+        let chapters = try notes.notesCitingChapter(book, chapter, textId: text)
+        #expect(result.chapterCitations == Set(chapters.map(\.id)))
+        let graph = try notes.crossReferences(bookId: book, chapter: chapter, textId: text)
+        let markers = try #require(result.references)
+        #expect(markers.mentions == graph.indirectByVerse.mapValues { $0.map(\.id) })
+        #expect(markers.rows == Set(graph.byVerse.keys).union(graph.indirectByVerse.keys))
+        #expect(Set(markers.links.keys) == Set(graph.byVerse.keys))
+        for (row, links) in graph.byVerse {
+            let projected = try #require(markers.links[row])
+            #expect(projected.count == links.count)
+            for (link, marker) in zip(links, projected) {
+                #expect(link.bookId == marker.bookId && link.chapter == marker.chapter && link.textId == marker.textId)
+                #expect(link.verse == marker.verse && link.endVerse == marker.endVerse)
+                #expect(link.note.id == marker.noteID && link.note.title == marker.noteTitle)
+            }
+        }
+    }
+
+    @Test func compactReaderMarkersPreserveLinksMentionsAndChapterOnlyCitations() throws {
+        try add("attached", "GEN.1.2-4,GEN.1.3", "kjva", "Genesis 1. John 3:16. Revelation 1:2.")
+        try add("overlap", "GEN.1.2", "kjva", "John 3:16. Genesis 1.")
+        try add("incoming", "PSA.3.3", "kjva", "**Genesis 1:2-4**. John 3:16.")
+        try add("onlyChapter", nil, "kjva", "Genesis 1.")
+        try add("late", nil, "kjva", String(repeating: "body ", count: 700) + " 🍇 Genesis 1:3.")
+        let result = notes.readerNoteMarkers("GEN", 1, textId: "kjva", verses: [2, 3])
+        #expect(result.chapterCitations == ["attached", "overlap"])
+        #expect(result.references?.mentions[0] == ["onlyChapter"])
+        #expect(result.references?.mentions[3] == ["late"])
+        #expect(result.references?.mentions[2] == nil)
+        #expect(result.references?.links[2]?.filter { $0.bookId == "JHN" }.count == 1)
+        #expect(result.attachments?[4] == nil)
+        #expect(result.references?.links[4]?.contains { $0.bookId == "PSA" } == true)
+        #expect(!String(reflecting: result).contains("body body"))
+        try verifyMarkers("GEN", 1, "kjva", [1, 2, 3, 4, 5])
+        try notes.delete("late")
+        try verifyMarkers("GEN", 1, "kjva", [3])
+        #expect(notes.readerNoteMarkers("GEN", 1, textId: "kjva", verses: [3]).references?.mentions[3] == nil)
+    }
+
+    @Test func markersDistinguishUnavailableFromAnEmptyRead() throws {
+        let empty = notes.readerNoteMarkers("GEN", 1, textId: "kjva", verses: [1])
+        #expect(empty.attachments == [:] && empty.chapterCitations == [] && empty.references?.rows == [])
+        try add("verse", "GEN.1.1")
+        try db.exec("DROP TABLE notes_fts")
+        let partial = notes.readerNoteMarkers("GEN", 1, textId: "kjva", verses: [1])
+        #expect(partial.attachments == [1: ["verse"]])
+        #expect(partial.chapterCitations == nil && partial.references == nil)
+    }
+
     @Test func separatedAttachmentsFollowBodyVersesWithoutChangingOriginalReferences() throws {
         let raw = "PSA.3.3, PSA.3.5"
         try add("two", raw)
@@ -87,6 +144,7 @@ struct ReaderNoteProjectionTests {
         try add("quoted", "JHN.3.16", "kjva", "Psalm 3:3 LXX.")
         try add("attached", "PSA.3.4", "lxx", "John 3:16.")
         for (text, row) in [("lxx", 4), ("kjva", 3)] {
+            try verifyMarkers("PSA", 3, text, [row - 1, row, row + 1])
             let all = try notes.crossReferences(bookId: "PSA", chapter: 3, textId: text)
             #expect(all.indirectByVerse.keys.sorted() == [row, row + 1])
             #expect(all.indirectByVerse[row]?.map(\.id) == ["ordinary"])

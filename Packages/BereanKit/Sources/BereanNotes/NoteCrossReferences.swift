@@ -52,6 +52,43 @@ public struct NoteCrossReferences: Sendable {
     public let indirectByVerse: [Int: [Note]]
 }
 
+/// A reader chapter can stay warm for several visits. Store identities and
+/// presentation fields only. The inspector can still request complete notes.
+public struct ReaderNoteMarkers: Sendable, Equatable {
+    public struct Destination: Sendable, Equatable {
+        public let bookId: String
+        public let chapter: Int
+        public let verse: Int?
+        public let endVerse: Int?
+        public let textId: String
+        public let noteID: String
+        public let noteTitle: String
+
+        init(_ link: NoteCrossReferences.Link) {
+            bookId = link.bookId
+            chapter = link.chapter
+            verse = link.verse
+            endVerse = link.endVerse
+            textId = link.textId
+            noteID = link.note.id
+            noteTitle = link.note.title
+        }
+    }
+
+    public struct References: Sendable, Equatable {
+        public fileprivate(set) var links: [Int: [Destination]] = [:]
+        public fileprivate(set) var mentions: [Int: [String]] = [:]
+        public var rows: Set<Int> { Set(links.keys).union(mentions.keys) }
+    }
+
+    /// nil indicates an unavailable read. A successful empty read clears any
+    /// previous markers. Attachment order is the same as coveringVerse.
+    public let attachments: [Int: [String]]?
+    public let chapterCitations: Set<String>?
+    public let references: References?
+    public static let unavailable = Self(attachments: nil, chapterCitations: nil, references: nil)
+}
+
 private func isBibleLetter(_ bookId: String, _ chapter: Int, textId: String) -> Bool {
     PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter) && (ChapterMap.isKjv(textId) || ChapterMap.isLxx(textId))
 }
@@ -66,46 +103,105 @@ extension NotesService {
     public func notesCitingChapter(_ bookId: String, _ chapter: Int, textId: String) throws -> [Note] {
         let hermas = HermasText(textId: textId)
         let target = ReaderNoteChapter(bookId, chapter, textId)
-        return try citationCandidates(target).filter { note in
-            guard let attachment = note.verseRef,
-                  attachment.split(separator: ",").contains(where: { Reference.parseNoteAttachment(String($0))?.verse != nil })
-            else { return false }
-            return NoteVerseRefs.extract(content: note.content, title: note.title, hermas: hermas)
-                .contains { ref in
-                    ref.isChapter && !target.spans(book: ref.bookId, chapter: ref.chapter, text: citationText(ref, hermas: hermas),
-                                                    verse: nil, end: nil).isEmpty
-                }
+        var result: [Note] = []
+        try visitCitationCandidates(target) { note in
+            guard Self.hasVerseAttachment(note) else { return }
+            let refs = NoteVerseRefs.extract(content: note.content, title: note.title, hermas: hermas)
+            if Self.citesChapter(refs, target: target, hermas: hermas) { result.append(note) }
+        }
+        return result
+    }
+
+    private static func hasVerseAttachment(_ note: Note) -> Bool {
+        note.verseRef?.split(separator: ",").contains {
+            Reference.parseNoteAttachment(String($0))?.verse != nil
+        } == true
+    }
+
+    private static func citesChapter(_ refs: [NoteVerseRef], target: ReaderNoteChapter, hermas: HermasText) -> Bool {
+        refs.contains { ref in
+            ref.isChapter && !target.spans(book: ref.bookId, chapter: ref.chapter, text: citationText(ref, hermas: hermas),
+                                           verse: nil, end: nil).isEmpty
         }
     }
 
-    private func citationCandidates(_ target: ReaderNoteChapter) throws -> [Note] {
+    /// Number-only FTS candidates can be the bulk of a library for chapter 1.
+    /// Consume rows in order, without first materializing every matching body.
+    private func visitCitationCandidates(_ target: ReaderNoteChapter, cancellable: Bool = false,
+                                         _ visit: (Note) -> Void) throws {
         let match = target.citationChapters.map { address in
             let number = Int(Reference.displayChapter(address.bookId, Double(address.chapter)))
             return Self.ftsQuery(String(number), phrase: true)
         }.joined(separator: " OR ")
-        return try db.query("""
+        try db.visitRows("""
             SELECT n.* FROM notes_fts
             JOIN notes n ON n.rowid = notes_fts.rowid
             WHERE notes_fts MATCH ? AND n.deleted_at IS NULL
             ORDER BY n.updated_at DESC, n.id
-            """, [.text(match)]).map(Self.note)
+            """, [.text(match)]) { row in
+            if cancellable && Task.isCancelled { return false }
+            visit(Self.note(row))
+            return true
+        }
+        if cancellable { try Task.checkCancellation() }
     }
 
     /// Read-only counterpart of the legacy My Notes cross-reference source.
     public func crossReferences(bookId: String, chapter: Int, textId: String, selected: Set<Int> = []) throws -> NoteCrossReferences {
         let target = ReaderNoteChapter(bookId, chapter, textId)
-        let attached = try readerAttachments(target).sorted { Self.refLess($0.note, $1.note) }
-        let attachedIDs = Set(attached.map(\.note.id))
-        let hermas = HermasText(textId: textId)
-        // Canonical-name search misses ordinary notes using aliases (Jn, Exod,
-        // etc.) and a UI search limit silently drops older citations. The chapter
-        // number is only an indexed candidate filter; the real parser below owns
-        // the book, verse/range and edition semantics for every note type.
-        let candidates = try citationCandidates(target)
+        let attached = try readerAttachments(target)
         var links: [Int: [NoteCrossReferences.Link]] = [:]
-        var seen: [Int: Set<String>] = [:]
         var indirect: [Note] = []
         var indirectByVerse: [Int: [Note]] = [:]
+        _ = try collectReferences(target, attached: attached, selected: selected, includeChapters: false,
+            link: { item, verse in links[verse, default: []].append(item) },
+            mention: { note, verses in
+                indirect.append(note)
+                for verse in verses { indirectByVerse[verse, default: []].append(note) }
+            })
+        return .init(byVerse: links, indirect: indirect, indirectByVerse: indirectByVerse)
+    }
+
+    /// One attachment read and one citation pass for the chapter. The displayed
+    /// rows bound attachment counts only. A whole-chapter mention must stay at
+    /// row zero rather than appearing as a link on every displayed verse.
+    public func readerNoteMarkers(_ book: String, _ chapter: Int, textId: String,
+                                  verses: Set<Int>) -> ReaderNoteMarkers {
+        let target = ReaderNoteChapter(book, chapter, textId)
+        guard let attached = try? readerAttachments(target) else {
+            let ids = try? notesCitingChapter(book, chapter, textId: textId).map(\.id)
+            return .init(attachments: verses.isEmpty ? [:] : nil, chapterCitations: ids.map { Set($0) }, references: nil)
+        }
+        var attachments: [Int: [String]] = [:]
+        for match in attached.sorted(by: { $0.note.createdAt < $1.note.createdAt }) {
+            let ranges = match.spans.compactMap(\.range)
+            for verse in verses where ranges.contains(where: { $0.contains(verse) }) {
+                attachments[verse, default: []].append(match.note.id)
+            }
+        }
+
+        var references = ReaderNoteMarkers.References()
+        let cited = try? collectReferences(target, attached: attached, selected: [], includeChapters: true,
+            link: { item, verse in references.links[verse, default: []].append(.init(item)) },
+            mention: { note, verses in
+                for verse in verses { references.mentions[verse, default: []].append(note.id) }
+            })
+        return .init(attachments: attachments, chapterCitations: cited, references: cited == nil ? nil : references)
+    }
+
+    /// The same parser, alias rules, ordering and destination deduplication
+    /// drive both the complete inspector and the lightweight reader markers.
+    private func collectReferences(_ target: ReaderNoteChapter,
+                                   attached: [(note: Note, spans: [ReaderNoteChapter.Span])],
+                                   selected: Set<Int>, includeChapters: Bool,
+                                   link emit: (NoteCrossReferences.Link, Int) -> Void,
+                                   mention: (Note, [Int]) -> Void) throws -> Set<String> {
+        let (bookId, chapter, textId) = (target.book, target.chapter, target.text)
+        let attachedIDs = Set(attached.map(\.note.id))
+        let hermas = HermasText(textId: textId)
+        var seen: [Int: Set<String>] = [:]
+        var attachedChapterHits: Set<String> = []
+        var chapterHits: Set<String> = []
 
         func numbers(_ first: Int?, _ last: Int?) -> [Int] {
             guard let first else { return selected.isEmpty ? [0] : [] }
@@ -123,11 +219,11 @@ extension NotesService {
                 return
             }
             guard seen[verse, default: []].insert(link.key).inserted else { return }
-            links[verse, default: []].append(link)
+            emit(link, verse)
         }
 
-        func citations(_ note: Note) -> [NoteCrossReferences.Link] {
-            NoteVerseRefs.extract(content: note.content, title: note.title, hermas: hermas).map { ref in
+        func citations(_ note: Note, _ refs: [NoteVerseRef]) -> [NoteCrossReferences.Link] {
+            refs.map { ref in
                 let edition = citationText(ref, hermas: hermas)
                 // Citations are typed using printed numbers. Attachments, on the
                 // other hand, already use the edition's stored verse numbers.
@@ -139,8 +235,13 @@ extension NotesService {
             }
         }
 
-        for (note, spans) in attached {
-            let outgoing = citations(note)
+        for (note, spans) in attached.sorted(by: { Self.refLess($0.note, $1.note) }) {
+            if includeChapters { try Task.checkCancellation() }
+            let refs = NoteVerseRefs.extract(content: note.content, title: note.title, hermas: hermas)
+            if includeChapters, Self.hasVerseAttachment(note), Self.citesChapter(refs, target: target, hermas: hermas) {
+                attachedChapterHits.insert(note.id)
+            }
+            let outgoing = citations(note, refs)
             for span in spans {
                 for verse in numbers(span.verse, span.endVerse) {
                     for link in outgoing { add(link, at: verse) }
@@ -148,8 +249,18 @@ extension NotesService {
             }
         }
 
-        for note in candidates where !attachedIDs.contains(note.id) {
-            let outgoing = citations(note)
+        // Keep chapter citations independent from the deduplicated links at
+        // verse zero, and only count titles/bodies returned by the FTS query.
+        try visitCitationCandidates(target, cancellable: includeChapters) { note in
+            if attachedIDs.contains(note.id) {
+                if attachedChapterHits.contains(note.id) { chapterHits.insert(note.id) }
+                return
+            }
+            let refs = NoteVerseRefs.extract(content: note.content, title: note.title, hermas: hermas)
+            if includeChapters, Self.hasVerseAttachment(note), Self.citesChapter(refs, target: target, hermas: hermas) {
+                chapterHits.insert(note.id)
+            }
+            let outgoing = citations(note, refs)
             var matching = Set<Int>()
             var contexts: [Int: String] = [:]
             for link in outgoing {
@@ -160,11 +271,10 @@ extension NotesService {
                     for verse in rows where matching.insert(verse).inserted { contexts[verse] = link.context }
                 }
             }
-            guard !matching.isEmpty else { continue }
+            guard !matching.isEmpty else { return }
             guard let attachment = note.verseRef else {
-                indirect.append(note)
-                for verse in matching.sorted() { indirectByVerse[verse, default: []].append(note) }
-                continue
+                mention(note, matching.sorted())
+                return
             }
             let sources = attachment.split(separator: ",").compactMap { Reference.parseNoteAttachment(String($0)) }
             for verse in matching.sorted() {
@@ -176,6 +286,6 @@ extension NotesService {
             }
         }
 
-        return .init(byVerse: links, indirect: indirect, indirectByVerse: indirectByVerse)
+        return chapterHits
     }
 }
