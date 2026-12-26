@@ -5,6 +5,22 @@ import BereanWorkspace
 import BereanReference
 import BereanText
 
+/// Transient per-reader state. Only IDs, query and passage details travel
+/// in Back/Forward history. A note body or a result list never does.
+struct StudyPaneVisit: Equatable {
+    var held: StudyPassage?
+    var query = ""
+    var allNotes = false
+    var chapterScope: String?
+    var sort: StudyNoteSort?
+    var openedNote: String?
+}
+
+@MainActor @Observable
+final class StudyPaneState {
+    var visit = StudyPaneVisit()
+}
+
 private extension InspectorTool {
     var title: String {
         switch self {
@@ -56,7 +72,7 @@ extension StudyPanelSlots {
 /// Snapshot the *passage* only. A held inspector can still navigate between
 /// words without writing an old verse selection into the current chapter.
 struct StudyPassage: Equatable {
-    struct Owner: Equatable {
+    struct Owner: Hashable {
         let workspace: String
         let tab: String
     }
@@ -127,7 +143,10 @@ struct StudyInspector: View {
 
     #if os(macOS)
     @Environment(MacStudyPanes.self) private var panes: MacStudyPanes?
-    @State private var held: StudyPassage?
+    private var held: StudyPassage? {
+        get { app.studyPaneState(for: tabId).visit.held }
+        nonmutating set { app.studyPaneState(for: tabId).visit.held = newValue }
+    }
     @State private var dragToken = UUID()
     @State private var dropOnSecondary: Bool?
     #endif
@@ -158,7 +177,6 @@ struct StudyInspector: View {
                     pane(slots.primary, tabs: InspectorTool.allCases, reader: reader, selection: selection, secondary: false)
                 }
             }
-            .onChange(of: live.owner) { held = nil }
             #else
             pane(InspectorTool(rawValue: reader.rightPanelTab) ?? .lexicon, tabs: InspectorTool.allCases,
                  reader: reader, selection: selection, secondary: false)
@@ -382,13 +400,14 @@ struct StudyInspector: View {
         if panel == .notes {
             VerseNotesView(bookId: source.book, chapter: source.chapter, verse: source.verse,
                            textId: source.text, selectedVerses: Set(source.selected),
-                           allowsChapterScope: true, embeddedInInspector: true,
+                           allowsChapterScope: true, embeddedInInspector: true, studyState: app.studyPaneState(for: tabId),
                            editInSheet: performStudyDestination.map { route in
                                { noteID in route { app.openNote(noteID, fromList: tabId, intent: .currentTab) } }
                            },
                            showNoteCrossReferences: { verse, selected in
                                showReferences(for: source, verse: verse, selected: selected.sorted())
                            })
+                .id(source.owner)
         } else if panel == .crossrefs {
             CrossRefsView(bookId: source.book, chapter: source.chapter, verse: source.verse,
                           textId: source.text, selectedVerses: source.selected,

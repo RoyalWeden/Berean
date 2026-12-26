@@ -82,6 +82,52 @@ enum StudyRouteCheck {
                 expect(place() == end, "\(path) forward \(place()) expected \(end)")
             }
         }
+        // Opening an inspector match must not lose a query, the actual note
+        // identity or a held passage when the same tab becomes an editor.
+        app.visitScripture(passage)
+        app.setReaderStudyPanelOpen(true)
+        app.focusStudyVerse(2, in: target.id, selectedVerses: [2, 4])
+        let panel = app.studyPaneState(for: target.id)
+        panel.visit.query = "creation"
+        panel.visit.allNotes = true
+        panel.visit.openedNote = note
+        panel.visit.sort = .modified
+        #if os(macOS)
+        if let reader = app.activeReaderState {
+            panel.visit.held = StudyPassage(app, tab: target.id, reader: reader)
+        } else {
+            expect(false, "failed to open inspector reader")
+        }
+        #endif
+        let original = panel.visit
+        #if os(iOS)
+        var leaked = false
+        app.performAfterStudyDismissal(from: sibling.id) { leaked = true }
+        expect(!leaked, "a stale inspector opened on a different tab")
+        app.setReaderStudyPanelOpen(false)
+        app.performAfterStudyDismissal(from: target.id) { app.openNote(note, intent: .currentTab) }
+        #else
+        app.openNote(note, intent: .currentTab)
+        #endif
+        expect(app.activeTab?.tabType == .note && app.studyPaneVisit(in: target.id) == nil, "editor inherited study state")
+        panel.visit.query = "late edit to detached panel"
+        app.goBack()
+        expect(app.activeReaderState?.rightPanelOpen == true, "Back lost inspector")
+        expect(app.studyPaneVisit(in: target.id) == original, "Back lost note search or held passage")
+        expect(app.studyPaneVisit(in: sibling.id) == nil, "sibling inherited a study query")
+        if let state = app.activeReaderState {
+            expect(app.studySelectedVerses(in: target.id, state: state) == [2, 4], "Back lost inspector verse focus")
+        }
+        app.goForward()
+        expect(app.activeTab?.tabType == .note && app.studyPaneVisit(in: target.id) == nil, "editor on Forward inherited notes query")
+        app.goBack()
+        expect(app.studyPaneVisit(in: target.id) == original, "second Back lost opened note")
+        app.studyPaneState(for: target.id).visit.query = "another query"
+        app.openHistory()
+        expect(!app.canGoForward, "branch retained abandoned note")
+        app.goBack()
+        expect(app.studyPaneVisit(in: target.id)?.query == "another query", "study state on a new branch")
+        expect(app.activeTab?.id == target.id && app.session.allTabs.count == count, "extra tab during inspector visits")
         // A calendar is a distinct visit, even when this tab holds a note,
         // a search and more than one calendar page in its Back stack.
         let day = Date(timeIntervalSince1970: 1_795_000_000)

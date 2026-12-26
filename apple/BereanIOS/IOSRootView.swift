@@ -970,33 +970,53 @@ private struct IOSTabContentHost: View {
     let readerDock: IOSReaderDock?
     @State private var pendingStudyDestination = DeferredTabDestination()
 
+    // Keep the presentation host alive across same-tab editor visits. A
+    // compact inspector mounted with an already true binding can stay hidden
+    // on Back, leaving further attempts to show it stuck at true.
     @ViewBuilder var body: some View {
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            document.sheet(isPresented: panelPresented, onDismiss: finishStudyDestination) {
+                studyContent
+            }
+        } else {
+            document.inspector(isPresented: panelPresented) {
+                studyContent.onDisappear(perform: finishStudyDestination)
+            }
+        }
+    }
+
+    private var panelPresented: Binding<Bool> {
+        Binding(get: {
+            app.activeTab?.id == tabID && app.activeReaderState?.rightPanelOpen == true
+        }, set: updatePanel)
+    }
+
+    private var studyContent: some View {
+        StudyInspector(tabId: tabID, performStudyDestination: { action in
+            guard app.activeTab?.id == tabID, app.activeTab?.tabType == .bible,
+                  pendingStudyDestination.enqueue(from: tabID, visit: app.navigationGestureVisit,
+                                                  action: action) else { return }
+            updatePanel(false)
+        })
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+                              ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func finishStudyDestination() {
+        if let destination = pendingStudyDestination.take(at: app.navigationGestureVisit) {
+            app.performAfterStudyDismissal(from: tabID, destination)
+        }
+    }
+
+    @ViewBuilder private var document: some View {
         if let tab = app.findTab(tabID) {
             switch tab.tabType {
             case .bible:
-                let st = BibleState(tab.state)
                 ScriptureView(tabId: tab.id, findRequest: findRequest, editionFlipRequest: editionFlipRequest,
                               wordLookupRequest: wordLookupRequest,
                               readerDock: readerDock)
                     .id(tab.id)
-                    .inspector(isPresented: Binding(get: { st.rightPanelOpen }, set: { isPresented in
-                        guard app.activeTab?.id == tab.id else { return }
-                        updatePanel(isPresented)
-                    })) {
-                        StudyInspector(tabId: tab.id, performStudyDestination: { action in
-                            guard app.activeTab?.id == tab.id else { return }
-                            guard pendingStudyDestination.enqueue(from: tab.id, visit: app.navigationGestureVisit,
-                                                                  action: action) else { return }
-                            updatePanel(false)
-                        })
-                        .presentationDetents(dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
-                                              ? [.large] : [.medium, .large])
-                        .presentationDragIndicator(.visible)
-                        .onDisappear {
-                            let destination = pendingStudyDestination.take(at: app.navigationGestureVisit)
-                            destination?()
-                        }
-                    }
             case .lexicon:
                 LexiconTabHost(tab: tab)
                     .environment(\.iosBrowserSearchDock, browserDock)

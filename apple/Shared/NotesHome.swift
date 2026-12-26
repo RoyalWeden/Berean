@@ -1675,19 +1675,8 @@ struct NotesHomeView: View {
         let query = searchRequest.text
         if !query.isEmpty {
             let text = notePreviewExcerpt(NoteBrowsePreview.source(for: note), singleLine: true)
-            let plain = String(text.characters)
-            let words = NotesService.unicodeWords(query)
-            let terms = searchRequest.mode == .phrase ? [words.joined(separator: " ")] : words
-            if let match = terms.compactMap({ plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) })
-                .min(by: { $0.lowerBound < $1.lowerBound }) {
-                let start = plain.index(match.lowerBound, offsetBy: -30, limitedBy: plain.startIndex) ?? plain.startIndex
-                let end = plain.index(match.upperBound, offsetBy: 100, limitedBy: plain.endIndex) ?? plain.endIndex
-                if let lower = AttributedString.Index(start, within: text),
-                   let upper = AttributedString.Index(end, within: text) {
-                    return AttributedString(start == plain.startIndex ? "" : "…")
-                        + AttributedString(text[lower..<upper])
-                        + AttributedString(end == plain.endIndex ? "" : "…")
-                }
+            if let excerpt = noteMatchedText(text, query: query, mode: searchRequest.mode, excerpt: true) {
+                return excerpt
             }
         }
         return notePreviewExcerpt(NoteBrowsePreview.source(for: note), limit: 240, skippingFirstLineMatching: note.title)

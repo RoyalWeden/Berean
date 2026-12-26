@@ -156,7 +156,7 @@ struct StudyPanel: View {
             case .tabbed: StudyInspector(tabId: tabId)
             case .notes: VerseNotesView(bookId: st.bookId, chapter: st.chapter, verse: app.studyVerse(in: tabId, state: st),
                                        textId: st.translation, selectedVerses: Set(app.studySelectedVerses(in: tabId, state: st)),
-                                       allowsChapterScope: true)
+                                       allowsChapterScope: true, studyState: app.studyPaneState(for: tabId)).id(tabId)
             case .lexicon:
                 let selection = StudyWordSelection(source: StudyPassage(app, tab: tabId, reader: st), state: state)
                 StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: selection.slot, passage: selection.source)

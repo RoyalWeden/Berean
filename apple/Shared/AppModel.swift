@@ -879,6 +879,7 @@ final class AppModel {
     func deleteSession(_ id: String) {
         guard sessions.count > 1, let i = sessions.firstIndex(where: { $0.id == id }) else { return }
         sessions.remove(at: i)
+        studyPaneStates = studyPaneStates.filter { $0.key.workspace != id }
         studyMessageDraft?.discard(workspace: id)
         workspaceSpaces.removeValue(forKey: id)
         workspaceRecentTabIDs.removeValue(forKey: id)
@@ -1338,6 +1339,7 @@ final class AppModel {
         lexiconOccurrenceReturns.removeValue(forKey: tabId)
         if compareHistoryRestore?.tabID == tabId { compareHistoryRestore = nil }
         studyVerseFocus.removeValue(forKey: tabId)
+        studyPaneStates.removeValue(forKey: .init(workspace: currentSessionId, tab: tabId))
         dailyCalendarPages.removeValue(forKey: tabId)
         let wasActive = activeTab?.id == tabId
         let ordered = orderedTabs
@@ -1579,6 +1581,7 @@ final class AppModel {
             lhs.tab == rhs.tab && lhs.notesOptions == rhs.notesOptions && lhs.notesReturnTab == rhs.notesReturnTab
                 && lhs.compareSelection == rhs.compareSelection && lhs.compareViewport == rhs.compareViewport
                 && lhs.searchViewport == rhs.searchViewport && lhs.calendarPage == rhs.calendarPage
+                && lhs.studyPane == rhs.studyPane && lhs.studyFocus == rhs.studyFocus
         }
         #endif
         var tab: BereanWorkspace.Tab
@@ -1588,12 +1591,30 @@ final class AppModel {
         var compareViewport: CompareViewportSnapshot?
         var searchViewport: SearchViewportVisit?
         var calendarPage: DailyNoteCalendar.Page?
+        var studyPane: StudyPaneVisit?
+        var studyFocus: StudyVerseFocus?
     }
+
+    #if os(iOS)
+    // The inspector must finish dismissing before UIKit can replace its host.
+    // Record it as open only in the outgoing visit, never in the destination.
+    @ObservationIgnored private var dismissedStudySource: BereanWorkspace.Tab?
+
+    func performAfterStudyDismissal(from tabID: String, _ action: () -> Void) {
+        guard let reader = activeTab, reader.id == tabID, reader.tabType == .bible else { return }
+        dismissedStudySource = reader
+        defer { dismissedStudySource = nil }
+        action()
+    }
+    #endif
 
     private func historyLocation(_ tab: BereanWorkspace.Tab) -> TabHistoryLocation {
         var snapshot = tabIncludingPendingPdfPage(tab)
         if tab.tabType == .bible {
             snapshot.state = applyingCompareBookmarks(in: tab.state, tabID: tab.id)
+            #if os(iOS)
+            if dismissedStudySource == tab { snapshot.state["rightPanelOpen"] = .bool(true) }
+            #endif
         }
         var compareSelection: CompareSelectionSnapshot?
         var compareViewport: CompareViewportSnapshot?
@@ -1651,7 +1672,9 @@ final class AppModel {
         return TabHistoryLocation(tab: snapshot, notesOptions: notesBrowseOptions[tab.id],
                                   notesReturnTab: noteListReturnTabs[tab.id], compareSelection: compareSelection,
                                   compareViewport: compareViewport, searchViewport: searchViewport,
-                                  calendarPage: tab.tabType == .calendar ? dailyCalendarPages[tab.id] : nil)
+                                  calendarPage: tab.tabType == .calendar ? dailyCalendarPages[tab.id] : nil,
+                                  studyPane: tab.tabType == .bible ? studyPaneVisit(in: tab.id) : nil,
+                                  studyFocus: tab.tabType == .bible ? studyFocus(in: tab.id, state: BibleState(tab.state)) : nil)
     }
 
     /// Explicit location editing keeps this tab's identity, pin and sidebar position,
@@ -1701,6 +1724,7 @@ final class AppModel {
         noteListReturnTabs.removeValue(forKey: current.id)
         notesBrowseOptions.removeValue(forKey: current.id)
         dailyCalendarPages.removeValue(forKey: current.id)
+        studyPaneStates.removeValue(forKey: .init(workspace: currentSessionId, tab: current.id))
         lexiconSearches.removeValue(forKey: current.id)
         studyVerseFocus.removeValue(forKey: current.id)
         activeSpace = space
@@ -1818,7 +1842,13 @@ final class AppModel {
             if lexiconSearchRequest?.tabID == id { lexiconSearchRequest = nil }
         }
         notesSearchSeed += 1
-        studyVerseFocus.removeValue(forKey: id)
+        studyVerseFocus[id] = location.studyFocus
+        let owner = StudyPassage.Owner(workspace: currentSessionId, tab: id)
+        if let pane = location.studyPane {
+            studyPaneState(for: id).visit = pane
+        } else {
+            studyPaneStates.removeValue(forKey: owner)
+        }
         activeSpace = location.tab.spaceId
         scheduleSave()
     }
@@ -2621,7 +2651,23 @@ final class AppModel {
         UserLibrary.defaults.removeObject(forKey: Self.searchHistoryOptionsKey)
     }
 
-    private struct StudyVerseFocus {
+    @ObservationIgnored private var studyPaneStates: [StudyPassage.Owner: StudyPaneState] = [:]
+
+    func studyPaneState(for tabID: String) -> StudyPaneState {
+        let owner = StudyPassage.Owner(workspace: currentSessionId, tab: tabID)
+        if let state = studyPaneStates[owner] { return state }
+        let state = StudyPaneState()
+        studyPaneStates[owner] = state
+        return state
+    }
+
+    func studyPaneVisit(in tabID: String) -> StudyPaneVisit? {
+        let owner = StudyPassage.Owner(workspace: currentSessionId, tab: tabID)
+        guard let visit = studyPaneStates[owner]?.visit, visit != StudyPaneVisit() else { return nil }
+        return visit
+    }
+
+    private struct StudyVerseFocus: Equatable {
         let state: BibleState
         let verse: Int?
         let selectedVerses: [Int]

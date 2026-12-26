@@ -10,22 +10,38 @@ import UniformTypeIdentifiers
 
 struct NoteRowView: View {
     let note: StudyNoteRow
+    let query: String
 
-    init(note: Note) { self.note = StudyNoteRow(note) }
-    init(note: StudyNoteRow) { self.note = note }
+    init(note: Note) { self.init(note: StudyNoteRow(note)) }
+    init(note: StudyNoteRow, query: String = "") {
+        self.note = note
+        self.query = query
+    }
+
+    private var edited: Date { Date(timeIntervalSince1970: Double(note.updatedAt) / 1000) }
+
+    private var dateLabel: String {
+        if Calendar.current.isDate(edited, equalTo: Date(), toGranularity: .year) {
+            return edited.formatted(.dateTime.month(.abbreviated).day())
+        }
+        return edited.formatted(.dateTime.month(.abbreviated).day().year())
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Circle().fill(Color.noteColor(note.color)).frame(width: 8, height: 8)
-                Text(note.displayTitle).font(.headline).lineLimit(1)
+                let title = AttributedString(note.displayTitle)
+                Text(noteMatchedText(title, query: query) ?? title).font(.headline).lineLimit(1)
                 if note.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary) }
                 Spacer()
-                Text(Date(timeIntervalSince1970: Double(note.updatedAt) / 1000), format: .dateTime.month(.abbreviated).day()).font(.caption).foregroundStyle(.secondary)
+                Text(dateLabel).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).layoutPriority(-1)
             }
             if let ref = note.verseRef { Text(verseLabel(ref, note.textId)).font(.caption).foregroundStyle(.tint) }
             if !note.previewSource.isEmpty {
-                Text(notePreviewExcerpt(note.previewSource, limit: 200))
+                let text = notePreviewExcerpt(note.previewSource, limit: query.isEmpty ? 200 : nil, singleLine: true)
+                Text(noteMatchedText(text, query: query, excerpt: true) ?? text)
                     .font(.callout).foregroundStyle(.secondary).lineLimit(2)
             }
         }
@@ -2954,6 +2970,34 @@ private func notePreviewRule(_ line: String) -> Bool {
     return marks.allSatisfy { $0 == mark }
 }
 
+/// Preserve rich runs when bringing a search hit into the first two lines.
+/// Never hand raw Markdown or an attachment destination to a preview.
+func noteMatchedText(_ source: AttributedString, query: String, mode: NotesWordMode = .all,
+                     excerpt: Bool = false) -> AttributedString? {
+    guard !query.isEmpty, !source.characters.isEmpty else { return nil }
+    let words = NotesService.unicodeWords(query)
+    let terms = words.isEmpty ? [query] : mode == .phrase ? [words.joined(separator: " ")] : words
+    let plain = String(source.characters)
+    let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+    let matches = terms.prefix(16).compactMap { plain.range(of: $0, options: options) }
+    guard let first = matches.min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
+    var text = source
+    for match in matches {
+        guard let lower = AttributedString.Index(match.lowerBound, within: text),
+              let upper = AttributedString.Index(match.upperBound, within: text) else { continue }
+        text[lower..<upper].backgroundColor = Color.accentColor.opacity(0.2)
+        text[lower..<upper].foregroundColor = .primary
+    }
+    guard excerpt else { return text }
+    let start = plain.index(first.lowerBound, offsetBy: -26, limitedBy: plain.startIndex) ?? plain.startIndex
+    let end = plain.index(first.upperBound, offsetBy: 100, limitedBy: plain.endIndex) ?? plain.endIndex
+    guard let lower = AttributedString.Index(start, within: text),
+          let upper = AttributedString.Index(end, within: text) else { return text }
+    return AttributedString(start == plain.startIndex ? "" : "…")
+        + AttributedString(text[lower..<upper])
+        + AttributedString(end == plain.endIndex ? "" : "…")
+}
+
 /// Compact previews keep inline formatting while fitting inside a line-limited label.
 func notePreviewExcerpt(
     _ source: String,
@@ -3347,6 +3391,8 @@ private enum NotePrintMarkup {
     }
 }
 
+// MARK: - Study notes
+
 /// The live search field stays outside this subtree. Changing scope or
 /// search terms replaces the entire result set, including its paging cursor.
 private struct StudyNoteMatches: View {
@@ -3359,7 +3405,15 @@ private struct StudyNoteMatches: View {
 
     @Environment(AppModel.self) private var app
     let request: Request
+    let opening: String?
     let open: (String) -> Void
+    let scroll: ScrollViewProxy
+
+    private enum Direction { case initial, earlier, later }
+    private static let pageSize = 32
+    @State private var first = 0
+    @State private var direction = Direction.initial
+    @State private var reveal: String?
     @State private var rows: [StudyNoteRow] = []
     @State private var total: Int?
     @State private var requestID = 0
@@ -3367,43 +3421,59 @@ private struct StudyNoteMatches: View {
     @State private var failed = false
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 6) {
-            ForEach(rows) { row in
-                Button { open(row.id) } label: {
-                    NoteRowView(note: row)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
+        // The paging controls must participate in layout even when SwiftUI
+        // is still estimating the last note's height after a history jump.
+        VStack(alignment: .leading, spacing: 6) {
+            if first > 0 && !loading && !failed {
+                Button("Show Earlier Notes", systemImage: "chevron.up") { requestPage(.earlier) }
+                    .buttonStyle(OptionButtonStyle())
+            }
+            LazyVStack(alignment: .leading, spacing: 6) {
+                ForEach(rows) { row in
+                    Button { open(row.id) } label: {
+                        NoteRowView(note: row, query: request.query)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(OptionButtonStyle(active: row.id == opening))
+                    .accessibilityAddTraits(row.id == opening ? .isSelected : [])
+                    .id(row.id)
                 }
-                .buttonStyle(OptionButtonStyle())
             }
             if failed {
                 Text(rows.isEmpty ? "Couldn’t load notes." : "Couldn’t load more notes.")
                     .font(.callout).foregroundStyle(.secondary)
-                Button("Try Again", systemImage: "arrow.clockwise", action: requestNext)
+                Button("Try Again", systemImage: "arrow.clockwise") { requestPage(direction) }
                     .buttonStyle(OptionButtonStyle())
             } else if loading {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
                     .accessibilityLabel("Loading notes")
             } else if rows.isEmpty {
                 Text(emptyMessage).font(.callout).foregroundStyle(.secondary)
-            } else if let total, rows.count < total {
-                Button(action: requestNext) {
+            } else if let total, first + rows.count < total {
+                let count = first == 0 ? "\(rows.count) of \(total)" : "\(first + 1)–\(first + rows.count) of \(total)"
+                Button { requestPage(.later) } label: {
                     HStack {
                         Text("Show More")
                         Spacer(minLength: 6)
-                        Text("\(rows.count) of \(total)").font(.caption).foregroundStyle(.secondary)
+                        Text(count).font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
                 }
                 .buttonStyle(OptionButtonStyle())
-                .accessibilityLabel("Show More Notes, \(rows.count) of \(total)")
+                .accessibilityLabel("Show More Notes, \(count)")
             }
+        }
+        .onChange(of: reveal) { _, noteID in
+            guard let noteID else { return }
+            scroll.scrollTo(noteID, anchor: direction == .earlier ? .bottom : .center)
+            reveal = nil
         }
         .task(id: requestID) {
             guard loading, !failed else { return }
             do {
-                if rows.isEmpty, !request.query.isEmpty {
+                if rows.isEmpty, opening == nil, !request.query.isEmpty {
                     try await Task.sleep(for: .milliseconds(160))
                 }
                 try Task.checkCancellation()
@@ -3411,11 +3481,24 @@ private struct StudyNoteMatches: View {
                     failed = true
                     return
                 }
+                let offset = direction == .earlier ? max(0, first - Self.pageSize) : first + rows.count
+                let target = direction == .initial ? opening : nil
                 let page = try await reader.page(passage: request.passage, query: request.query, sort: request.sort,
-                                                 limit: 32, offset: rows.count)
+                                                 limit: Self.pageSize, offset: offset, returningTo: target)
                 try Task.checkCancellation()
                 guard request.revision == app.notesRevision else { return }
-                rows.append(contentsOf: page.rows)
+                switch direction {
+                case .initial:
+                    rows = page.rows
+                    first = page.offset
+                    if let target, rows.contains(where: { $0.id == target }) { reveal = target }
+                case .earlier:
+                    reveal = rows.first?.id
+                    first = page.offset
+                    rows.insert(contentsOf: page.rows, at: 0)
+                case .later:
+                    rows.append(contentsOf: page.rows)
+                }
                 total = page.totalCount
                 loading = false
             } catch is CancellationError {
@@ -3431,7 +3514,8 @@ private struct StudyNoteMatches: View {
         return request.passage == nil ? "No notes yet." : "No notes for this passage."
     }
 
-    private func requestNext() {
+    private func requestPage(_ direction: Direction) {
+        self.direction = direction
         loading = true
         failed = false
         requestID += 1
@@ -3504,13 +3588,31 @@ struct VerseNotesView: View {
     var selectedVerses: Set<Int> = []
     var allowsChapterScope = false
     var embeddedInInspector = false
+    var studyState: StudyPaneState?
     var editInSheet: ((String) -> Void)?
     var showNoteCrossReferences: ((Int?, Set<Int>) -> Void)?
-    @State private var chapterScope: String?
-    @State private var allNotesScope = false
-    @State private var studyQuery = ""
-    @State private var position = ScrollPosition(edge: .top)
-    @AppStorage("studyNotesSort") private var studySort = StudyNoteSort.verse
+    @State private var transient = StudyPaneState()
+    @AppStorage("studyNotesSort") private var preferredSort = StudyNoteSort.verse
+
+    private var pane: StudyPaneState { studyState ?? transient }
+    private var allNotesScope: Bool { pane.visit.allNotes }
+    private var studyQuery: String {
+        get { pane.visit.query }
+        nonmutating set {
+            guard newValue != pane.visit.query else { return }
+            pane.visit.query = newValue
+            pane.visit.openedNote = nil
+        }
+    }
+    private var studySort: StudyNoteSort { pane.visit.sort ?? preferredSort }
+    private var order: Binding<StudyNoteSort> {
+        Binding(get: { studySort }, set: { value in
+            guard value != studySort else { return }
+            pane.visit.sort = value
+            pane.visit.openedNote = nil
+            preferredSort = value
+        })
+    }
 
     private enum Scope { case passage, chapter, all }
 
@@ -3518,8 +3620,9 @@ struct VerseNotesView: View {
 
     private var scope: Binding<Scope> {
         Binding(get: { allNotesScope ? .all : (showingChapter ? .chapter : .passage) }, set: { value in
-            allNotesScope = value == .all
-            chapterScope = value == .chapter ? scopeKey : nil
+            pane.visit.allNotes = value == .all
+            pane.visit.chapterScope = value == .chapter ? scopeKey : nil
+            pane.visit.openedNote = nil
         })
     }
 
@@ -3548,7 +3651,7 @@ struct VerseNotesView: View {
     }
 
     private var scopeKey: String { "\(textId)|\(selectionAttachment)" }
-    private var showingChapter: Bool { allowsChapterScope && chapterScope == scopeKey }
+    private var showingChapter: Bool { allowsChapterScope && pane.visit.chapterScope == scopeKey }
     private var scopedVerse: Int? { showingChapter ? nil : verse }
     private var scopedSelection: Set<Int> { showingChapter ? [] : selectedVerses }
     private var attachment: String { showingChapter ? "\(bookId).\(chapter)" : selectionAttachment }
@@ -3582,43 +3685,45 @@ struct VerseNotesView: View {
         let query = request
         VStack(spacing: 0) {
             if allowsChapterScope { studyNotesSearch }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    StudyPanelSection(sectionTitle) {
-                        Button(action: createPassageNote) {
-                            Label(allNotesScope ? "New Note for \(passageLabel)" : "New Note",
-                                  systemImage: "square.and.pencil")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(.rect)
+            // Only jump for a specific result. Binding the scrolling position
+            // through nested lazy stacks can pull a manual scroll back to row 1.
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        StudyPanelSection(sectionTitle) {
+                            Button(action: createPassageNote) {
+                                Label(allNotesScope ? "New Note for \(passageLabel)" : "New Note",
+                                      systemImage: "square.and.pencil")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(OptionButtonStyle())
+                            .accessibilityLabel("New Note for \(passageLabel)")
+                            .help("New note for \(passageLabel)")
+                            StudyNoteMatches(request: query, opening: pane.visit.openedNote, open: openNote, scroll: scroll)
                         }
-                        .buttonStyle(OptionButtonStyle())
-                        .accessibilityLabel("New Note for \(passageLabel)")
-                        .help("New note for \(passageLabel)")
-                        StudyNoteMatches(request: query, open: openNote)
-                            .id(query)
-                    }
-                    if allowsChapterScope, !allNotesScope {
-                        StudyPassageTags(bookId: bookId, chapter: chapter, textId: textId, verse: scopedVerse, selectedVerses: scopedSelection)
-                    }
-                    if !allNotesScope, let showNoteCrossReferences {
-                        StudyNoteConnections(source: passage, revision: app.notesRevision) {
-                            showNoteCrossReferences(scopedVerse, scopedSelection)
+                        if allowsChapterScope, !allNotesScope {
+                            StudyPassageTags(bookId: bookId, chapter: chapter, textId: textId, verse: scopedVerse, selectedVerses: scopedSelection)
+                        }
+                        if !allNotesScope, let showNoteCrossReferences {
+                            StudyNoteConnections(source: passage, revision: app.notesRevision) {
+                                showNoteCrossReferences(scopedVerse, scopedSelection)
+                            }
                         }
                     }
+                    .padding(12)
                 }
-                .padding(12)
-            }
-            .scrollPosition($position)
-            .onChange(of: query) { previous, current in
-                if previous.passage != current.passage || previous.sort != current.sort || previous.query != current.query {
-                    position.scrollTo(edge: .top)
-                }
+                .id(query)
             }
         }
-        .onChange(of: scopeKey) { chapterScope = nil }
+        .onChange(of: scopeKey) { _, key in
+            if pane.visit.chapterScope != key { pane.visit.chapterScope = nil }
+        }
     }
 
     private func openNote(_ id: String) {
+        pane.visit.openedNote = id
+        if allowsChapterScope { pane.visit.sort = studySort }
         if let editInSheet { editInSheet(id); return }
         let source = app.activeTab?.id
         app.openNote(id, fromList: source)
@@ -3634,7 +3739,7 @@ struct VerseNotesView: View {
 
     private var chapterToggle: some View {
         Button {
-            chapterScope = showingChapter ? nil : scopeKey
+            scope.wrappedValue = showingChapter ? .passage : .chapter
         } label: {
             Label(showingChapter ? "Show Selected Verse Notes" : "Show Chapter Notes",
                   systemImage: showingChapter ? "list.number" : "list.bullet")
@@ -3649,7 +3754,7 @@ struct VerseNotesView: View {
     private var studyNotesSearch: some View {
         HStack(spacing: 4) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField(allNotesScope ? "Search All Notes" : "Search Notes", text: $studyQuery)
+            TextField(allNotesScope ? "Search All Notes" : "Search Notes", text: Binding(get: { studyQuery }, set: { studyQuery = $0 }))
                 .textFieldStyle(.plain)
                 #if os(macOS)
                 .onExitCommand { studyQuery = "" }
@@ -3687,7 +3792,7 @@ struct VerseNotesView: View {
             .pickerStyle(.inline)
             .labelsHidden()
             Divider()
-            Picker("Sort Notes", selection: $studySort) {
+            Picker("Sort Notes", selection: order) {
                 ForEach(StudyNoteSort.allCases, id: \.self) { option in Text(option.label).tag(option) }
             }
             .pickerStyle(.inline)

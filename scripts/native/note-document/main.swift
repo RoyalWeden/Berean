@@ -77,3 +77,16 @@ precondition(mixedHTML.contains("<strong>kind</strong>") && mixedHTML.contains("
 precondition(mixedHTML.components(separatedBy: "<p class=\"reference-block\">").count == 2)
 precondition(mixedBlocks.allSatisfy { $0.isCurrent(in: mixedSource) })
 print("Actual Print keeps document-wide link context around unchanged Scripture block ranges PASS")
+
+let richMatch = notePreviewExcerpt(String(repeating: "old ", count: 80) + "**Λόγος** and *light* קוֹל", singleLine: true)
+let matched = noteMatchedText(richMatch, query: "λογο light", excerpt: true)!
+precondition(String(matched.characters).hasPrefix("…"))
+precondition(!String(matched.characters).contains("*"))
+precondition(matched.runs.filter { $0.backgroundColor != nil }.count == 2)
+precondition(matched.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true && $0.backgroundColor != nil })
+precondition(matched.runs.contains { $0.inlinePresentationIntent?.contains(.emphasized) == true && $0.backgroundColor != nil })
+precondition(noteMatchedText(richMatch, query: "Λόγος light", mode: .phrase) == nil)
+precondition(noteMatchedText(richMatch, query: "Λόγος and", mode: .phrase) != nil)
+precondition(noteMatchedText(richMatch, query: "missing") == nil)
+precondition(noteMatchedText(AttributedString("See 🍇"), query: "🍇") != nil)
+print("Notes search emphasis, phrase boundaries and rich excerpt checks passed")

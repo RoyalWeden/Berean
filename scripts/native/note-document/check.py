@@ -8,7 +8,7 @@ def between(start, end):
 helpers = '\n'.join([
     between('func noteReadableShareText(', '\nfunc verseLabel('),
     between('private struct NotePreviewListItem', 'private func notePreviewInline'),
-    between('private func notePreviewInline(', '/// Notes attached to a verse'),
+    between('private func notePreviewInline(', '// MARK: - Study notes'),
 ])
 reader = (root / 'apple/Shared/ScriptureView.swift').read_text()
 color = reader.index('    static func highlight(')

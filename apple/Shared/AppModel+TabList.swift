@@ -337,7 +337,8 @@ extension AppModel {
         case .bible:
             let reader = BibleState(first.state)
             let chapter = ChapterEdition(reader).key
-            guard scriptureReadingPositions[a]?[chapter] == scriptureReadingPositions[b]?[chapter] else { return false }
+            guard scriptureReadingPositions[a]?[chapter] == scriptureReadingPositions[b]?[chapter],
+                  studyPaneVisit(in: a) == studyPaneVisit(in: b) else { return false }
             return !reader.compareMode || (compareScrollOffsets[a] == compareScrollOffsets[b]
                 && compareColumnScrollVerses[a] == compareColumnScrollVerses[b]
                 && compareIndependentVisitPositions[a] == compareIndependentVisitPositions[b]
