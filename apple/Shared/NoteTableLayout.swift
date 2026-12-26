@@ -385,7 +385,7 @@ final class NoteTableLayout: NSLayoutManager {
             }
 
             for (offset, entry) in group.enumerated() {
-                let (range, cells) = entry
+                let (range, _) = entry
                 guard let metadata = MarkdownLiveSpans.tableRow(in: source, range: range),
                       let firstCell = metadata.cells.first, let lastCell = metadata.cells.last else { continue }
                 let slack = columns.indices.map { columns[$0] - cellWidths[offset][$0] }

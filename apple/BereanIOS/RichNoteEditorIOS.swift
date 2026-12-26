@@ -675,7 +675,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
 
         @objc func activateTask(_ gestureRecognizer: UITapGestureRecognizer) {
             guard let url = taskLink(at: gestureRecognizer) else { return }
-            (textView as? NoteUITextView)?.toggleTask(url)
+            textView?.toggleTask(url)
         }
 
         private func taskLink(at gestureRecognizer: UIGestureRecognizer) -> URL? {

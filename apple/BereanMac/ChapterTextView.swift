@@ -740,7 +740,8 @@ struct ChapterTextView: NSViewRepresentable {
 
     // MARK: - Coordinator: builds the text, routes clicks, copies
 
-    final class Coordinator: NSObject, NSTextViewDelegate {
+    // All layout, cursor, selection and scroll access here belongs to AppKit.
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: ChapterTextView!
         weak var textView: ReaderTextView?
         var lastKey: Key?

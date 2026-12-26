@@ -1815,7 +1815,8 @@ private struct SearchResultContext: View {
         let lines = preview?.request == request ? preview?.lines ?? [] : []
         VStack(alignment: .leading, spacing: 2) {
             ForEach(lines) { line in
-                (Text("\(line.label) ").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary) + Text(line.text))
+                let prefix = Text(line.label).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+                Text("\(prefix) \(line.text)")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
