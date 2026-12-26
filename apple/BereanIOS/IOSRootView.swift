@@ -891,6 +891,8 @@ struct IOSRootView: View {
 /// Resolve the document by its own ID. Keep the pending inspector action local
 /// to this host so a disappearing inspector cannot consume a different tab’s request.
 private struct IOSTabContentHost: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(AppModel.self) private var app
     let tabID: String
     let browserDock: IOSBrowserSearchDockContext?
@@ -917,7 +919,9 @@ private struct IOSTabContentHost: View {
                                                                   action: action) else { return }
                             updatePanel(false)
                         })
-                        .presentationDetents([.medium, .large])
+                        .presentationDetents(dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+                                              ? [.large] : [.medium, .large])
+                        .presentationDragIndicator(.visible)
                         .onDisappear {
                             let destination = pendingStudyDestination.take(at: app.navigationGestureVisit)
                             destination?()

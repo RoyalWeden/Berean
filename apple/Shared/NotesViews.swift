@@ -3283,8 +3283,10 @@ struct VerseNotesView: View {
     }
 
     private var passageLabel: String {
-        ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter, verse: scopedSelection.min() ?? scopedVerse,
-                        verseGroups: consecutiveVerseRuns(scopedSelection)).label
+        let label = ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter,
+                                    verse: scopedSelection.min() ?? scopedVerse,
+                                    verseGroups: consecutiveVerseRuns(scopedSelection)).label
+        return textId == "lxx" ? label + " LXX" : label
     }
 
     private var selectionAttachment: String {

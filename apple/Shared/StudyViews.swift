@@ -17,7 +17,8 @@ private struct LexiconEntryGuide: View {
         ("Derivation", "The word’s origin or root. Select a linked Strong’s number to read that entry."),
         ("BDB Notes and Extended", "Additional dictionary material. BDB stands for Brown–Driver–Briggs, a Hebrew lexicon. An occurrence count in these notes refers to usage, separate from the entry number."),
         ("Derived Terms", "Related dictionary entries. Select one to explore its meaning and usage."),
-        ("Occurrences", "Passages indexed for this entry. Filter by edition, book, or translated word to narrow the list.")
+        ("Occurrences", "Highlighted words carry this Strong’s number in the displayed edition. The same entry can have several English renderings. Some grammatical particles have no marked English word."),
+        ("Group by Word", "Each passage appears once, under its first matching word. The word filter counts every passage containing each form, including passages with more than one form.")
     ]
 
     var body: some View {
@@ -106,6 +107,8 @@ struct LexiconEntryView: View {
     @FocusState private var findFocused: Bool
     @State private var selectedRenderings: Set<String> = []
     @State private var sortByMatches = false
+    @State private var groupByWording = false
+    @ScaledMetric(relativeTo: .callout) private var occurrenceCharacterWidth: CGFloat = 7
 
     struct WarmKey: Hashable {
         let strongsID: String
@@ -171,6 +174,7 @@ struct LexiconEntryView: View {
             _occurrenceBook = State(initialValue: options.book)
             _selectedRenderings = State(initialValue: changed ? [] : options.renderings)
             _sortByMatches = State(initialValue: options.sortByMatches)
+            _groupByWording = State(initialValue: options.groupByWording)
             _visibleOccurrences = State(initialValue: changed ? 40 : options.pageLimit)
             _restoredWithChangedWordReplacement = State(initialValue: changed)
         }
@@ -214,12 +218,13 @@ struct LexiconEntryView: View {
         let sortByMatches: Bool
         let wordReplacerEnabled: Bool
         let wordReplacerKey: String
+        var groupByWording = false
     }
 
     private var occurrenceOptions: OccurrenceOptions {
         OccurrenceOptions(pageLimit: visibleOccurrences, edition: occurrenceEdition,
                           book: occurrenceBook, renderings: selectedRenderings, sortByMatches: sortByMatches,
-                          wordReplacerEnabled: app.wordReplacerEnabled, wordReplacerKey: app.wordReplacerKey)
+                          wordReplacerEnabled: app.wordReplacerEnabled, wordReplacerKey: app.wordReplacerKey, groupByWording: groupByWording)
     }
 
     private var editions: [String] {
@@ -234,18 +239,23 @@ struct LexiconEntryView: View {
     private typealias IndexedOccurrence = (Int, LexiconOccurrence, Set<String>, OccurrencePreview, OccurrenceKey)
 
     private func indexedOccurrences(_ scoped: [LexiconOccurrence]) -> [IndexedOccurrence] {
-        guard hasPreparedOccurrences else { return [] }
-        return scoped.enumerated().map { index, occurrence in
-            let preview = previews[OccurrenceKey(occurrence)] ?? Self.occurrencePreview(occurrence, strongsId: strongsId, replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
-            return (index, occurrence, preview.renderings, preview, OccurrenceKey(occurrence))
+        guard hasPreparedOccurrences, let entry = loadedCore?.entry else { return [] }
+        return scoped.map { occurrence in
+            let key = OccurrenceKey(occurrence)
+            let preview = previews[key] ?? OccurrencePreview(occurrence, entry: entry, replacerEnabled: app.wordReplacerEnabled,
+                                                              rules: app.wordReplacerRules)
+            let count = sortByMatches ? preview.matching(selectedRenderings).count : 0
+            return (count, occurrence, preview.renderings, preview, key)
         }
     }
 
-    private func matchingOccurrences(_ indexed: [IndexedOccurrence]) -> [IndexedOccurrence] {
-        let filtered = indexed.filter { selectedRenderings.isEmpty || !$0.2.isDisjoint(with: selectedRenderings) }
-        return sortByMatches ? filtered.sorted {
-            (-$0.1.matchWordIndices.count, $0.0) < (-$1.1.matchWordIndices.count, $1.0)
-        } : filtered
+    private func matchingOccurrences(_ indexed: [IndexedOccurrence])
+        -> (rows: [IndexedOccurrence], headings: [OccurrenceKey: OccurrencePreview.Heading]) {
+        let filtered = selectedRenderings.isEmpty ? indexed : indexed.filter { !$0.2.isDisjoint(with: selectedRenderings) }
+        // Swift's stable sort keeps Scripture order within a match-count tie.
+        let ordered = sortByMatches ? filtered.sorted { $0.0 > $1.0 } : filtered
+        guard groupByWording else { return (ordered, [:]) }
+        return OccurrencePreview.grouped(ordered, selected: selectedRenderings, preview: { $0.3 }, id: { $0.4 })
     }
 
     /// The reader's word replacer (e.g. LORD → Yehovah) applied to lexicon prose, as the original does.
@@ -406,7 +416,8 @@ struct LexiconEntryView: View {
         let books = Dictionary(grouping: editionOccurrences, by: \.bookId)
         let scoped = occurrenceBook.map { books[$0] ?? [] } ?? editionOccurrences
         let indexed = indexedOccurrences(scoped)
-        let occurrenceMatches = matchingOccurrences(indexed)
+        let arrangement = matchingOccurrences(indexed)
+        let occurrenceMatches = arrangement.rows
         let visibleRows = Array(occurrenceMatches.prefix(visibleOccurrences))
         let matches = (entry?.strongsNum == warmKey.strongsID ? entry : nil)
             .map { findMatches($0, occurrenceRows: occurrenceMatches) } ?? (sections: [], count: 0)
@@ -496,9 +507,7 @@ struct LexiconEntryView: View {
                                 let forms = indexed.reduce(into: [String: Int]()) { counts, row in
                                     for word in row.2 { counts[word, default: 0] += 1 }
                                 }
-                                Text(occurrenceCountLabel(occurrenceMatches.count))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                occurrenceSummary(occurrenceMatches.count, forms: forms)
                                 if occurrencesTruncated {
                                     Text("This preview shows a sample. Open the full entry to see all occurrences.")
                                         .font(.caption)
@@ -517,14 +526,14 @@ struct LexiconEntryView: View {
                                         .buttonStyle(OptionButtonStyle())
                                     }
                                 }
-                                if hasOccurrenceOptions { activeOccurrenceOptions }
+                                if hasOccurrenceFilters { activeOccurrenceOptions }
                                 if occurrenceMatches.isEmpty {
                                     Text(occurrencesTruncated
                                          ? "No loaded occurrences match these filters."
                                          : "No occurrences match these filters.")
                                         .font(.callout)
                                         .foregroundStyle(.secondary)
-                                    if hasOccurrenceOptions {
+                                    if hasOccurrenceFilters {
                                         Button("Reset Filters", systemImage: "arrow.counterclockwise", action: resetOccurrenceFilters)
                                             .buttonStyle(OptionButtonStyle())
                                     }
@@ -532,8 +541,14 @@ struct LexiconEntryView: View {
                             }
                             LazyVStack(alignment: .leading, spacing: 8) {
                                 ForEach(visibleRows, id: \.4) { _, o, _, preview, key in
-                                    occurrenceRow(o, preview: preview, key: key,
-                                                  expanded: matchingDestinations.contains(.occurrence(key)))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        if let heading = arrangement.headings[key] {
+                                            occurrenceGroupHeading(heading)
+                                        }
+                                        occurrenceRow(o, preview: preview, key: key, width: viewport.size.width - 46,
+                                                      expanded: matchingDestinations.contains(.occurrence(key)))
+                                    }
+                                    .id(key)
                                 }
                             }
                             FlowLayout(spacing: 8) {
@@ -600,7 +615,7 @@ struct LexiconEntryView: View {
                 if let key = pendingReturn,
                    let index = matchingOccurrences(indexedOccurrences(
                        editionOccurrences.filter { occurrenceBook == nil || $0.bookId == occurrenceBook }
-                   )).firstIndex(where: { $0.4 == key }) {
+                   )).rows.firstIndex(where: { $0.4 == key }) {
                     let requiredLimit = (index / 40 + 1) * 40
                     visibleOccurrences = max(visibleOccurrences, requiredLimit)
                     options = occurrenceOptions
@@ -706,7 +721,7 @@ struct LexiconEntryView: View {
             let key = app.wordReplacerKey
             guard ownsEntry, !occurrencesLoading, let core = loadedCore,
                   previewsRenderingKey != key else { return }
-            let updated = await Self.preparePreviews(core.occurrences, strongsId: strongsId,
+            let updated = await Self.preparePreviews(core.occurrences, entry: core.entry,
                 replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
             guard !Task.isCancelled, ownsEntry, !occurrencesLoading, app.wordReplacerKey == key else { return }
             // Commit a complete replacement together; keep the old rows and
@@ -776,7 +791,7 @@ struct LexiconEntryView: View {
                 var updated: [OccurrenceKey: OccurrencePreview]
                 repeat {
                     key = app.wordReplacerKey
-                    updated = await Self.preparePreviews(core.occurrences, strongsId: strongsId,
+                    updated = await Self.preparePreviews(core.occurrences, entry: core.entry,
                         replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
                     guard !Task.isCancelled, ownsEntry else { return }
                 } while app.wordReplacerKey != key
@@ -802,7 +817,8 @@ struct LexiconEntryView: View {
         let previous = app.lexiconOccurrenceOptions[tabId]?[strongsId]
         let filtersChanged = previous.map {
             $0.edition != options.edition || $0.book != options.book || $0.renderings != options.renderings
-                || $0.sortByMatches != options.sortByMatches || $0.wordReplacerKey != options.wordReplacerKey
+                || $0.sortByMatches != options.sortByMatches || $0.groupByWording != options.groupByWording
+                || $0.wordReplacerKey != options.wordReplacerKey
         } ?? false
         let staleOffset = app.lexiconScrollOffsets[tabId]?[strongsId] != nil
             && app.lexiconScrollRenderingKeys[tabId]?[strongsId] != options.wordReplacerKey
@@ -853,7 +869,7 @@ struct LexiconEntryView: View {
     }
 
     private func occurrenceRow(_ occurrence: LexiconOccurrence, preview: OccurrencePreview,
-                               key: OccurrenceKey, expanded: Bool) -> some View {
+                               key: OccurrenceKey, width: CGFloat, expanded: Bool) -> some View {
         let passage = ResolvedPassage(textId: occurrence.textId, bookId: occurrence.bookId,
                                       chapter: occurrence.chapter, verse: occurrence.verseNum)
         let verse = SharedScriptureVerse(passage: passage, text: occurrence.text, tagged: occurrence.textTagged,
@@ -876,7 +892,7 @@ struct LexiconEntryView: View {
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
-                Text(markFind(highlighted(preview, expanded: expanded))).font(.callout).foregroundStyle(.secondary)
+                Text(markFind(highlighted(preview, width: width, expanded: expanded))).font(.callout).foregroundStyle(.secondary)
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -902,7 +918,6 @@ struct LexiconEntryView: View {
                 AccessibilityNotification.Announcement("Reference copied").post()
             }
         }
-        .id(key)
     }
 
     private func openOccurrence(_ passage: ResolvedPassage, key: OccurrenceKey, newTab: Bool = false,
@@ -921,15 +936,15 @@ struct LexiconEntryView: View {
         action()
     }
 
-    private var hasOccurrenceOptions: Bool {
+    private var hasOccurrenceFilters: Bool {
         occurrenceEdition != nil || occurrenceBook != nil || !selectedRenderings.isEmpty || sortByMatches
     }
 
     private func openFullLexicon() {
-        let transfer = hasOccurrenceOptions
+        let transfer = hasOccurrenceFilters || groupByWording
             ? OccurrenceOptions(pageLimit: 40, edition: occurrenceEdition, book: occurrenceBook,
                                 renderings: selectedRenderings, sortByMatches: sortByMatches,
-                                wordReplacerEnabled: app.wordReplacerEnabled, wordReplacerKey: app.wordReplacerKey)
+                                wordReplacerEnabled: app.wordReplacerEnabled, wordReplacerKey: app.wordReplacerKey, groupByWording: groupByWording)
             : nil
         openDestination { showFullLexicon(transfer) }
     }
@@ -966,8 +981,8 @@ struct LexiconEntryView: View {
             if !selectedRenderings.isEmpty {
                 let title = selectedRenderings.count == 1
                     ? selectedRenderings.first ?? ""
-                    : "\(selectedRenderings.count) translated words"
-                occurrenceOptionChip(title, kind: "translated words") { selectedRenderings = [] }
+                    : "\(selectedRenderings.count) tagged words"
+                occurrenceOptionChip(title, kind: "tagged words") { selectedRenderings = [] }
             }
             if sortByMatches {
                 occurrenceOptionChip("Most Matches", kind: "sort") { sortByMatches = false }
@@ -996,6 +1011,63 @@ struct LexiconEntryView: View {
         .help("Clear \(kind)")
     }
 
+    private func occurrenceSummary(_ count: Int, forms: [String: Int]) -> some View {
+        let ordered = forms.filter { selectedRenderings.isEmpty || selectedRenderings.contains($0.key) }
+            .sorted { (-$0.value, $0.key) < (-$1.value, $1.key) }
+        let examples = ordered.prefix(2).map { "“\($0.key)”" }.joined(separator: ", ")
+        let more = ordered.count > 2 ? " +\(ordered.count - 2)" : ""
+        let counter = Text(occurrenceCountLabel(count)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 4) {
+            if ordered.count > 1 || groupByWording {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { counter; groupingButton }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) { counter; groupingButton }
+                }
+            } else {
+                counter
+            }
+            if count > 0 {
+                if ordered.isEmpty {
+                    Text("No visible word is marked for \(strongsId) in these passages.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if groupByWording {
+                    Text("Each passage appears under its first matching word.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if selectedRenderings.isEmpty {
+                    Text("Tagged \(strongsId) · \(examples)\(more)")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("Words tagged \(strongsId) include \(examples)")
+                }
+            }
+        }
+    }
+
+    private var groupingButton: some View {
+        Button {
+            groupByWording.toggle()
+            visibleOccurrences = 40
+        } label: {
+            Label(groupByWording ? "Grouped by Word" : "Group by Word",
+                  systemImage: groupByWording ? "checkmark" : "rectangle.3.group")
+        }
+        .buttonStyle(OptionButtonStyle(active: groupByWording))
+        .accessibilityAddTraits(groupByWording ? .isSelected : [])
+        .help(groupByWording ? "Return to a single list" : "Group passages by the first matching word")
+    }
+
+    private func occurrenceGroupHeading(_ heading: OccurrencePreview.Heading) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(heading.wording ?? "No marked word").font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(heading.count.formatted()).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Rectangle().fill(.quaternary).frame(height: 1).accessibilityHidden(true)
+        }
+        .padding(.top, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
     private func occurrenceCountLabel(_ matches: Int) -> String {
         let total = occurrences.count.formatted()
         if occurrencesTruncated {
@@ -1006,13 +1078,13 @@ struct LexiconEntryView: View {
     }
 
     private func occurrenceFilters(books: [String: [LexiconOccurrence]], forms: [String: Int], canSort: Bool) -> some View {
-        Button("Filters", systemImage: hasOccurrenceOptions ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
+        Button("Filters", systemImage: hasOccurrenceFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
             occurrenceFilterList = nil
             occurrenceFilterQuery = ""
             showsOccurrenceFilters = true
         }
-        .buttonStyle(OptionButtonStyle(active: hasOccurrenceOptions || showsOccurrenceFilters))
-        .accessibilityHint(hasOccurrenceOptions ? "Occurrence filters are active" : "Filter and sort occurrences")
+        .buttonStyle(OptionButtonStyle(active: hasOccurrenceFilters || showsOccurrenceFilters))
+        .accessibilityHint(hasOccurrenceFilters ? "Occurrence filters are active" : "Filter and sort occurrences")
         .popover(isPresented: $showsOccurrenceFilters, arrowEdge: .bottom) {
             #if os(macOS)
             occurrenceFilterPanel(books: books, forms: forms, canSort: canSort)
@@ -1068,7 +1140,7 @@ struct LexiconEntryView: View {
                 }
             }
             if !wordOptions.isEmpty {
-                occurrenceFilterDisclosure(.words, title: "Translated Words",
+                occurrenceFilterDisclosure(.words, title: "Tagged Words",
                                            value: selectedRenderings.isEmpty ? "Any" : "\(selectedRenderings.count) selected") {
                     if !selectedRenderings.isEmpty {
                         Button("Clear Selected Words", systemImage: "xmark") { selectedRenderings.removeAll() }
@@ -1077,7 +1149,7 @@ struct LexiconEntryView: View {
                     let ordered = wordOptions.filter(matchesOccurrenceFilter).sorted {
                         (-(forms[$0] ?? 0), $0) < (-(forms[$1] ?? 0), $1)
                     }
-                    if ordered.isEmpty { occurrenceFilterEmpty("No matching translated words") }
+                    if ordered.isEmpty { occurrenceFilterEmpty("No matching tagged words") }
                     ForEach(ordered, id: \.self) { word in
                         occurrenceChoiceButton(word, count: forms[word] ?? 0, selected: selectedRenderings.contains(word)) {
                             if selectedRenderings.contains(word) { selectedRenderings.remove(word) }
@@ -1094,7 +1166,7 @@ struct LexiconEntryView: View {
                 }
                 .pickerStyle(.menu).clickableCursor().optionHover()
             }
-            if hasOccurrenceOptions {
+            if hasOccurrenceFilters {
                 Button("Reset Filters", action: resetOccurrenceFilters)
                     .buttonStyle(OptionButtonStyle())
             }
@@ -1232,13 +1304,10 @@ struct LexiconEntryView: View {
     private var compactEntryHeader: some View {
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    compactEntryHeading
-                    Spacer(minLength: 4)
-                    compactEntryActions
-                }
+                compactHeaderRow(showsBackTitle: true)
+                compactHeaderRow(showsBackTitle: false)
                 VStack(alignment: .leading, spacing: 0) {
-                    compactEntryHeading
+                    compactEntryHeading(showsBackTitle: false)
                     compactEntryActions
                 }
             }
@@ -1247,22 +1316,44 @@ struct LexiconEntryView: View {
             .padding(.vertical, 4)
             Divider()
         }
+        #if os(macOS)
         .background(.bar)
+        #endif
     }
 
-    private var compactEntryHeading: some View {
-        HStack(spacing: 8) {
+    private func compactHeaderRow(showsBackTitle: Bool) -> some View {
+        HStack(spacing: 4) {
+            compactEntryHeading(showsBackTitle: showsBackTitle)
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 4)
+            compactEntryActions.fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private func compactEntryHeading(showsBackTitle: Bool) -> some View {
+        HStack(spacing: 6) {
             if let compactBack {
                 let accessibilityLabel = compactBack.returnsToVerses ? "Back to Selected Verses" : "Back to Previous Entry"
-                Button(compactBack.returnsToVerses ? "Verses" : "Back", systemImage: "chevron.backward", action: compactBack.action)
+                Button(action: compactBack.action) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.backward")
+                        if showsBackTitle { Text(compactBack.returnsToVerses ? "Verses" : "Back") }
+                    }
                     .font(.callout.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .buttonStyle(OptionButtonStyle(active: true))
-                    .accessibilityLabel(accessibilityLabel)
-                    .help(accessibilityLabel)
+                    .lineLimit(1).fixedSize()
+                    .padding(.horizontal, showsBackTitle ? 6 : 0)
+                    .frame(minWidth: entryControlHeight, minHeight: entryControlHeight)
+                    .contentShape(.rect)
+                    .optionHover()
+                }
+                .foregroundStyle(Color.accentColor)
+                .buttonStyle(.interactivePlain)
+                .accessibilityLabel(accessibilityLabel)
+                .help(accessibilityLabel)
             }
             Text(warmKey.strongsID)
                 .font(.title3.monospaced().weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityLabel("Strong’s \(warmKey.strongsID)")
         }
     }
@@ -1272,7 +1363,8 @@ struct LexiconEntryView: View {
             if let entry, entry.strongsNum == warmKey.strongsID {
                 copyEntryButton(entry)
                     .labelStyle(.iconOnly)
-                    .buttonStyle(OptionButtonStyle())
+                    .buttonStyle(.interactivePlain)
+                    .optionHover()
             }
             entryGuideButton.buttonStyle(.interactivePlain)
             entryNavigation
@@ -1330,54 +1422,47 @@ struct LexiconEntryView: View {
         }
     }
 
-    struct OccurrencePreview: Sendable {
-        let words: [Substring]
-        let matches: Set<Int>
-        let renderings: Set<String>
-    }
+    typealias OccurrencePreview = LexiconOccurrenceDisplay
 
     @concurrent private static func preparePreviews(
-        _ occurrences: [LexiconOccurrence], strongsId: String, replacerEnabled: Bool, rules: [WordReplacerRule]
+        _ occurrences: [LexiconOccurrence], entry: LexiconEntry, replacerEnabled: Bool, rules: [WordReplacerRule]
     ) async -> [OccurrenceKey: OccurrencePreview] {
         var result: [OccurrenceKey: OccurrencePreview] = [:]
         result.reserveCapacity(occurrences.count)
         for occurrence in occurrences {
             guard !Task.isCancelled else { return [:] }
-            result[OccurrenceKey(occurrence)] = occurrencePreview(occurrence, strongsId: strongsId, replacerEnabled: replacerEnabled, rules: rules)
+            result[OccurrenceKey(occurrence)] = OccurrencePreview(occurrence, entry: entry, replacerEnabled: replacerEnabled, rules: rules)
         }
         return result
     }
 
-    nonisolated private static func occurrencePreview(_ occurrence: LexiconOccurrence, strongsId: String, replacerEnabled: Bool, rules: [WordReplacerRule]) -> OccurrencePreview {
-        let hit = ScriptureHit(textId: occurrence.textId, bookId: occurrence.bookId, chapter: occurrence.chapter,
-                               verseNum: occurrence.verseNum, text: occurrence.text, textTagged: occurrence.textTagged,
-                               matchWordIndices: occurrence.matchWordIndices, matchedStrongs: [JSText.upper(JSText.trim(strongsId))])
-        let snippet = hit.strongsSnippet(replacerEnabled: replacerEnabled, rules: rules)
-        let words = (snippet?.text ?? occurrence.text).split(whereSeparator: \.isWhitespace)
-        let matches = Set(snippet?.indices ?? occurrence.matchWordIndices)
-        let renderings = Set(matches.compactMap { index -> String? in
-            guard words.indices.contains(index) else { return nil }
-            let word = words[index].filter { $0.isLetter || $0 == "'" || $0 == "’" }.lowercased()
-            return word.isEmpty ? nil : word
-        })
-        return OccurrencePreview(words: words, matches: matches, renderings: renderings)
-    }
-
-    private func highlighted(_ preview: OccurrencePreview, expanded: Bool) -> AttributedString {
-        let window = expanded ? preview.words.indices : VerseDisplay.matchingWordWindow(
-            wordCount: preview.words.count, matchIndices: preview.matches, maximumWords: compact ? 14 : 20)
-        var out = AttributedString(window.lowerBound > 0 ? "… " : "")
-        for index in window {
-            if index > window.lowerBound { out += AttributedString(" ") }
-            var text = AttributedString(String(preview.words[index]))
-            if preview.matches.contains(index) {
-                text.font = .callout.bold()
-                text.foregroundColor = .primary
-                text.backgroundColor = Color.yellow.opacity(0.30)
+    private func highlighted(_ preview: OccurrencePreview, width: CGFloat, expanded: Bool) -> AttributedString {
+        let spans = preview.matching(selectedRenderings)
+        let context = Int(max(22, min(120, width / occurrenceCharacterWidth)))
+        let windows = preview.windows(for: spans, context: context, expanded: expanded)
+        let marked = Set(spans.flatMap(\.range))
+        var out = AttributedString()
+        for window in windows {
+            if !out.characters.isEmpty { out += AttributedString(" ") }
+            if window.lowerBound > 0 { out += AttributedString("… ") }
+            for index in window {
+                if index > window.lowerBound { out += AttributedString(" ") }
+                let word = preview.words[index]
+                let core = OccurrencePreview.core(word)
+                guard marked.contains(index), !core.isEmpty else {
+                    out += AttributedString(String(word))
+                    continue
+                }
+                out += AttributedString(String(word[..<core.startIndex]))
+                var emphasis = AttributedString(String(core))
+                emphasis.font = .callout.bold()
+                emphasis.foregroundColor = .primary
+                emphasis.backgroundColor = Color.accentColor.opacity(0.17)
+                out += emphasis
+                out += AttributedString(String(word[core.endIndex...]))
             }
-            out += text
         }
-        if window.upperBound < preview.words.count { out += AttributedString(" …") }
+        if let last = windows.last, last.upperBound < preview.words.count { out += AttributedString(" …") }
         return out
     }
 
@@ -1402,7 +1487,18 @@ struct CrossRefsView: View {
     @AppStorage("crossrefSource") private var source = "tske"
     @State private var loadedReference: String?
     @State private var groups: [ReferenceGroup] = []
-    @State private var expandedVerses: Set<Int> = []
+    var sharedDisclosure: ReferenceDisclosure?
+    @State private var localDisclosure = ReferenceDisclosure()
+    @State private var retry = 0
+
+    private var disclosure: ReferenceDisclosure { sharedDisclosure ?? localDisclosure }
+    private var sectionKey: String { "\(selectionKey)|\(showingChapter)|\(source)" }
+    private var sourceName: String { source == "notes" ? "My Notes" : source == "classic" ? "Classic" : "TSKe" }
+    private var passageTitle: String {
+        let label = ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter,
+                                    verse: scopedVerse, verseGroups: consecutiveVerseRuns(Set(scopedSelection))).label
+        return textId == "lxx" ? label + " LXX" : label
+    }
     @State private var failed = false
     @State private var indirectNotes: [Note] = []
     @State private var chapterScopeOverride: String?
@@ -1452,18 +1548,18 @@ struct CrossRefsView: View {
     }
 
     var body: some View {
-        let scope = "\(selectionKey)|\(showingChapter)"
-        let reference = "\(scope)|\(source)|\(source == "notes" ? app.notesRevision : 0)"
+        let reference = "\(sectionKey)|\(source == "notes" ? app.notesRevision : 0)|\(retry)"
         let usesVerseGroups = showingChapter || scopedSelection.count > 1
         let byVerse = usesVerseGroups ? Dictionary(grouping: groups, by: \.verse) : [:]
         let expandable = Set(byVerse.compactMap { number, groups in
             groups.contains { !$0.rows.isEmpty } ? number : nil
         })
+        let first = ReferenceDisclosure.previewVerse(available: expandable, focus: scopedVerse, wholeChapter: showingChapter)
         VStack(spacing: 0) {
-            HStack {
-                Text(ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter,
-                                     verse: scopedVerse, verseGroups: consecutiveVerseRuns(Set(scopedSelection))).label)
+            HStack(spacing: 4) {
+                Text(passageTitle)
                     .font(.subheadline.weight(.semibold))
+                    .lineLimit(2).truncationMode(.middle)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if hasVerseScope {
@@ -1491,7 +1587,7 @@ struct CrossRefsView: View {
                         Label("My Notes", systemImage: source == "notes" ? "checkmark" : "note.text")
                     }
                 } label: {
-                    Label(source == "notes" ? "My Notes" : source == "classic" ? "Classic" : "TSKe", systemImage: "line.3.horizontal.decrease")
+                    Label(sourceName, systemImage: "line.3.horizontal.decrease")
                         .font(.subheadline.weight(.medium))
                         .padding(.horizontal, 8)
                         .frame(minHeight: controlHeight)
@@ -1509,19 +1605,32 @@ struct CrossRefsView: View {
             if loadedReference != reference {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if failed {
-                ContentUnavailableView("Cross references unavailable", systemImage: "exclamationmark.circle",
-                                       description: Text("The selected source could not be loaded."))
+                ContentUnavailableView {
+                    Label("Couldn’t load \(sourceName)", systemImage: "exclamationmark.circle")
+                } actions: {
+                    Button("Retry") { retry &+= 1 }
+                }
             } else if groups.isEmpty && indirectNotes.isEmpty {
-                ContentUnavailableView("No cross references", systemImage: "arrow.triangle.branch")
+                ContentUnavailableView {
+                    Label(source == "notes" ? "No linked notes" : "No cross references", systemImage: "arrow.triangle.branch")
+                } description: {
+                    Text(source == "notes"
+                         ? "Passages you mention in a note for \(passageTitle) will appear here."
+                         : "\(sourceName) has no entries for \(passageTitle). Try another source.")
+                } actions: {
+                    Button(source == "notes" ? "Show TSKe" : "Check My Notes") {
+                        source = source == "notes" ? "tske" : "notes"
+                    }
+                }
             } else {
                 if expandable.count > 1 {
-                    verseGroupControls(expandable)
+                    verseGroupControls(expandable, first: first, groups: byVerse)
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if usesVerseGroups {
                             ForEach(byVerse.keys.sorted(), id: \.self) { number in
-                                verseSection(number, groups: byVerse[number] ?? [])
+                                verseSection(number, groups: byVerse[number] ?? [], first: first)
                             }
                         } else {
                             groupedReferenceRows(groups)
@@ -1548,7 +1657,6 @@ struct CrossRefsView: View {
             }
         }
         .task(id: reference) { await load(reference) }
-        .onChange(of: scope) { expandedVerses.removeAll() }
         .onChange(of: selectionKey) { chapterScopeOverride = nil }
     }
 
@@ -1560,8 +1668,11 @@ struct CrossRefsView: View {
         #endif
     }
 
-    private func verseGroupControls(_ expandable: Set<Int>) -> some View {
-        let allExpanded = expandable.isSubset(of: expandedVerses)
+    private func verseGroupControls(_ expandable: Set<Int>, first: Int?, groups: [Int: [ReferenceGroup]]) -> some View {
+        let allExpanded = expandable.allSatisfy { verse in
+            let count = groups[verse]?.reduce(0) { $0 + $1.rows.count } ?? 0
+            return disclosure.mode(for: verse, scope: sectionKey, first: first, count: count) == .open
+        }
         let title = allExpanded ? "Collapse All" : "Expand All"
         return HStack {
             Text("By Verse")
@@ -1570,8 +1681,7 @@ struct CrossRefsView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             Button {
-                if allExpanded { expandedVerses.subtract(expandable) }
-                else { expandedVerses.formUnion(expandable) }
+                disclosure.set(!allExpanded, verses: expandable, scope: sectionKey)
             } label: {
                 Text(title)
                     .font(.caption.weight(.medium))
@@ -1585,16 +1695,17 @@ struct CrossRefsView: View {
         .padding(.horizontal, 12)
     }
 
-    @ViewBuilder private func verseSection(_ number: Int, groups: [ReferenceGroup]) -> some View {
+    @ViewBuilder private func verseSection(_ number: Int, groups: [ReferenceGroup], first: Int?) -> some View {
         let count = groups.reduce(0) { $0 + $1.rows.count }
         let displayed = PsalmSuperscription.readerVerseLabel(number, bookId: bookId, chapter: chapter, textId: textId)
         if count == 0 {
             LabeledContent("Verse \(displayed)",
                            value: groups.contains(where: \.unavailable) ? "Unavailable" : "No cross references")
         } else {
-            let expanded = expandedVerses.contains(number)
+            let mode = disclosure.mode(for: number, scope: sectionKey, first: first, count: count)
+            let expanded = mode != .closed
             Button {
-                if expanded { expandedVerses.remove(number) } else { expandedVerses.insert(number) }
+                disclosure.set(!expanded, verses: [number], scope: sectionKey)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
@@ -1610,11 +1721,34 @@ struct CrossRefsView: View {
                 }
                 .frame(minHeight: controlHeight)
                 .contentShape(.rect)
+                .optionHover()
             }
             .buttonStyle(.interactivePlain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityValue(mode == .preview ? "Preview" : (expanded ? "Expanded" : "Collapsed"))
             .accessibilityHint("Contains \(count) cross references")
-            if expanded { groupedReferenceRows(groups) }
+            if mode == .open {
+                groupedReferenceRows(groups)
+            } else if mode == .preview {
+                // Keep the next group close. Only build rows for the first two
+                // references until the reader asks for the whole collection.
+                let rows = groups.lazy.flatMap(\.rows).prefix(ReferenceDisclosure.previewLimit)
+                referenceRows(Array(rows), fromVerse: number)
+                Button {
+                    disclosure.set(true, verses: [number], scope: sectionKey)
+                } label: {
+                    HStack {
+                        Text("See all \(count) references").font(.callout.weight(.medium))
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.caption)
+                    }
+                    .frame(minHeight: controlHeight)
+                    .contentShape(.rect)
+                    .optionHover()
+                }
+                .buttonStyle(.interactivePlain)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityLabel("See all \(count) references for verse \(displayed)")
+            }
         }
     }
 

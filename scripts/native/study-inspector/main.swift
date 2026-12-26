@@ -87,8 +87,8 @@ print("Open Beside preserves siblings across narrow and wide windows, rejects si
     func studySelectedVerses(in tab: String, state: BibleState) -> [Int] { selected }
     func clearLexiconEntry(in tab: String, key: JSString) { clears.append(key) }
 
-    func observe(_ tab: Tab, _ focus: Int, _ selected: [Int], entry: String = "G26", secondary: Bool = false) -> StudyWordSelection {
-        var reader = BibleState(bookId: "JHN", chapter: 3)
+    func observe(_ tab: Tab, _ focus: Int, _ selected: [Int], entry: String = "G26", secondary: Bool = false, chapter: Int = 3) -> StudyWordSelection {
+        var reader = BibleState(bookId: "JHN", chapter: chapter)
         reader.verse = focus
         var state = reader.object
         if secondary { state["rightPanelSlotB"] = .string("lexicon") }
@@ -124,3 +124,8 @@ let next = app.observe(reader, 7, [7], secondary: true)
 next.clearPreviousEntry(after: split, in: app)
 precondition(app.clears == ["rightPanelLexiconEntry", "rightPanelLexiconEntryB"])
 print("Both word slots follow fresh selections, held ranges and stale tab, entry, workspace and slot changes stay intact")
+
+let sameNumber = app.observe(reader, 7, [7], secondary: true, chapter: 4)
+sameNumber.clearPreviousEntry(after: next, in: app)
+precondition(app.clears == ["rightPanelLexiconEntry", "rightPanelLexiconEntryB", "rightPanelLexiconEntryB"])
+print("Selecting the same verse number in a different chapter also clears the old entry")

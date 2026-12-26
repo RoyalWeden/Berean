@@ -2,6 +2,7 @@ import SwiftUI
 import BereanCore
 import BereanNotes
 import BereanWorkspace
+import BereanReference
 import BereanText
 
 private extension InspectorTool {
@@ -105,7 +106,9 @@ struct StudyWordSelection: Equatable {
     }
 
     @MainActor func clearPreviousEntry(after old: Self, in app: AppModel) {
-        guard source.owner == old.source.owner, source.words != old.source.words, !source.words.isEmpty,
+        let changedPassage = source.book != old.source.book || source.chapter != old.source.chapter
+            || source.text != old.source.text || source.words != old.source.words
+        guard source.owner == old.source.owner, changedPassage, !source.words.isEmpty,
               slot == old.slot, let entry, entry == old.entry, source.isCurrent(in: app),
               let state = app.activeTab?.state, StudyPanelSlots.lexiconKey(in: state) == slot,
               state[slot]?.stringValue?.string == entry else { return }
@@ -115,6 +118,8 @@ struct StudyWordSelection: Equatable {
 
 /// The Scripture tab's study panel for Notes, Lexicon, and Cross References.
 struct StudyInspector: View {
+    @State private var referenceDisclosure = ReferenceDisclosure()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppModel.self) private var app
     let tabId: String
     var performStudyDestination: ((@escaping () -> Void) -> Void)?
@@ -171,11 +176,27 @@ struct StudyInspector: View {
             macPaneHeader(panel, tabs: tabs, secondary: secondary)
             #else
             HStack(spacing: 8) {
-                Picker("Study pane", selection: Binding(get: { panel }, set: { focusTool($0) })) {
-                    ForEach(tabs) { Text($0.title).tag($0) }
+                if dynamicTypeSize.isAccessibilitySize {
+                    Menu {
+                        ForEach(tabs) { tool in
+                            Button { focusTool(tool) } label: {
+                                if tool == panel { Label(tool.title, systemImage: "checkmark") }
+                                else { Text(tool.title) }
+                            }
+                        }
+                    } label: {
+                        Label(panel.title, systemImage: "chevron.up.chevron.down")
+                            .font(.headline).frame(minHeight: 44)
+                    }
+                    .accessibilityLabel("Study pane, " + panel.title)
+                    Spacer(minLength: 0)
+                } else {
+                    Picker("Study pane", selection: Binding(get: { panel }, set: { focusTool($0) })) {
+                        ForEach(tabs) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
                 Button {
                     guard app.activeTab?.id == tabId else { return }
                     app.update(tabId, recordHistory: false) { $0.state["rightPanelOpen"] = .bool(false) }
@@ -371,7 +392,7 @@ struct StudyInspector: View {
         } else if panel == .crossrefs {
             CrossRefsView(bookId: source.book, chapter: source.chapter, verse: source.verse,
                           textId: source.text, selectedVerses: source.selected,
-                          sourceTabID: tabId, performDestination: performStudyDestination)
+                          sourceTabID: tabId, performDestination: performStudyDestination, sharedDisclosure: referenceDisclosure)
         } else {
             StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: selection.slot,
                                 performDestination: performStudyDestination, passage: source)
@@ -422,11 +443,55 @@ struct StudyLexiconContent: View {
                 .id(tabId + "|" + lexiconKey.string + "|" + ChapterEdition(reader).key + "|" + id)
         } else if !verses.isEmpty {
             SelectedVersesStrongsView(tabId: tabId, bookId: source.book, chapter: source.chapter,
-                                      textId: source.text, verses: verses)
+                                      textId: source.text, verses: verses, openSearch: openSearch)
         } else {
-            ContentUnavailableView("No word selected", systemImage: "character.book.closed",
-                                   description: Text("Select a verse or tap a Strong’s number."))
-                .frame(maxHeight: .infinity, alignment: .top)
+            let edition = ChapterEdition(book: source.book, chapter: source.chapter, text: source.text)
+            StudyWordPrompt(edition: edition, openSearch: openSearch)
+                .id(edition)
+        }
+    }
+
+    private func openSearch() {
+        let action = {
+            guard app.activeTab?.id == tabId, app.activeTab?.tabType == .bible else { return }
+            app.openLexiconSearch(intent: .currentTab)
+        }
+        if let performDestination { performDestination(action) } else { action() }
+    }
+}
+
+private struct StudyWordPrompt: View {
+    @Environment(AppModel.self) private var app
+    let edition: ChapterEdition
+    let openSearch: () -> Void
+    @State private var indexed: Bool?
+
+    var body: some View {
+        Group {
+            if let indexed {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text)
+                             + (edition.text == "lxx" ? " LXX" : ""))
+                            .font(.headline)
+                        Text(indexed
+                             ? "Select a verse to see its words, or open a Strong’s number."
+                             : "This chapter of \(textInfo(edition.text).name) has no Strong’s numbers. You can still look up a word or number.")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Button("Search Lexicon", systemImage: "magnifyingglass", action: openSearch)
+                            .buttonStyle(.bordered)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                }
+            } else {
+                ProgressView("Checking word index…")
+            }
+        }
+        .task(id: edition) {
+            let chapter = await app.readerChapter(edition)
+            guard !Task.isCancelled else { return }
+            indexed = chapter.hasStrongs
         }
     }
 }
@@ -1532,47 +1597,68 @@ struct SelectedVersesStrongsView: View {
     let chapter: Int
     let textId: String
     let verses: [Int]
+    let openSearch: () -> Void
     @State private var rows: [(verse: Int, tokens: [StudyToken])] = []
+    @State private var loaded: String?
     static let limit = 60
 
     var body: some View {
+        let edition = ChapterEdition(book: bookId, chapter: chapter, text: textId)
+        let key = "\(edition.key)|\(verses)|\(app.wordReplacerKey)"
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                Text(verses.count == 1 ? "Selected verse" : "Selected verses · \(verses.count)")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(rows, id: \.verse) { row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter, verse: row.verse).label + (textId == "lxx" ? " LXX" : ""))
-                            .font(.footnote.weight(.semibold))
-                            .accessibilityAddTraits(.isHeader)
-                        verseText(row.tokens)
-                        if !row.tokens.contains(where: { !$0.strongs.isEmpty }) {
-                            Text("No Strong's tagging for this text.").font(.caption2).foregroundStyle(.secondary)
-                        }
+            if loaded != key {
+                ProgressView("Loading words…").padding()
+            } else {
+                selectedWords
+            }
+        }
+        .task(id: key) {
+            // Consume the chapter the reader already prepared. Reuse raw row
+            // identities even where printed Psalm numbers differ from storage.
+            let prepared = await app.readerChapter(edition)
+            guard !Task.isCancelled else { return }
+            let selected = Set(verses.sorted().prefix(Self.limit))
+            let enabled = app.wordReplacerEnabled
+            let rules = app.wordReplacerRules
+            rows = prepared.rawRows.filter { selected.contains($0.verseNum) }.map { row in
+                (verse: row.verseNum, tokens: VerseDisplay.studyTokens(row.text, tagged: row.textTagged, textId: textId,
+                                                                     replacerEnabled: enabled, rules: rules))
+            }
+            loaded = key
+        }
+    }
+
+    private var selectedWords: some View {
+        let indexed = rows.contains { $0.tokens.contains { !$0.strongs.isEmpty } }
+        return LazyVStack(alignment: .leading, spacing: 12) {
+            if !indexed {
+                Text(rows.isEmpty
+                     ? "Selected verses unavailable in \(textInfo(textId).name)."
+                     : "This selection in \(textInfo(textId).name) has no Strong’s numbers.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Search Lexicon", systemImage: "magnifyingglass", action: openSearch)
+                    .buttonStyle(.bordered)
+            }
+            ForEach(rows, id: \.verse) { row in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter, verse: row.verse).label
+                         + (textId == "lxx" ? " LXX" : ""))
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    verseText(row.tokens)
+                    if indexed && !row.tokens.contains(where: { !$0.strongs.isEmpty }) {
+                        Text("No Strong’s numbers for this verse.").font(.caption).foregroundStyle(.secondary)
                     }
-                    Divider()
                 }
-                if verses.count > Self.limit {
-                    Text("+\(verses.count - Self.limit) more selected — narrow the selection to see them here.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Divider()
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .task(id: "\(textId)|\(bookId)|\(chapter)|\(verses)|\(app.wordReplacerKey)") {
-            rows = []
-            var out: [(Int, [StudyToken])] = []
-            for v in verses.sorted().prefix(Self.limit) {
-                let row = await app.bible.queryReaderVerse(bookId, chapter, v, textId: textId)
-                guard !Task.isCancelled else { return }
-                guard let row else { continue }
-                out.append((v, VerseDisplay.studyTokens(row.text, tagged: row.textTagged, textId: textId,
-                                                        replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)))
+            if verses.count > Self.limit {
+                Text("+\(verses.count - Self.limit) more selected — narrow the selection to see them here.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            rows = out.map { (verse: $0.0, tokens: $0.1) }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func verseText(_ tokens: [StudyToken]) -> some View {
@@ -1612,7 +1698,6 @@ struct SelectedVersesStrongsView: View {
                 chip.font = .body.monospaced().weight(.semibold)
                 chip.baselineOffset = 2
                 chip.foregroundColor = n.hasPrefix("(") ? .secondary : .accentColor
-                chip.underlineStyle = .single
                 chip.link = URL(string: "berean-lexicon:" + num)
                 out += chip
             }
