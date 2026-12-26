@@ -1942,11 +1942,12 @@ struct NoteDetailView: View {
         #if os(macOS)
         if writing.flow.enabled, canUseWritingPane {
             if case .lexicon(let number) = route, followInWritingPane(.word(number)) { return }
-            if case .verse(_, _, _, _, _, false) = route,
-               let passage = app.resolveLinkedPassage(route, preferring: note?.textId),
-               followInWritingPane(.passage(passage)) { return }
         }
         #endif
+        if let passage = app.noteAttachment(route, in: note?.textId) {
+            followAttachment(passage)
+            return
+        }
         if route != nil || AppModel.isBereanLink(url) {
             guard saveDraftBeforeNavigation() else { return }
             routeFromEditor { app.openBereanLink(route) }

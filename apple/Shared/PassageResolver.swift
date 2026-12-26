@@ -128,6 +128,13 @@ extension AppModel {
         return [preferred, defaultText].compactMap { $0 }.first(where: editions.contains) ?? "kjva"
     }
 
+    /// A translation-less link in a note has the same context as a typed
+    /// reference there. Explicit editions and playback intent take precedence.
+    func noteAttachment(_ route: DeepLinkRoute?, in edition: String?) -> ResolvedPassage? {
+        guard case .verse(_, _, _, _, _, false) = route else { return nil }
+        return resolveLinkedPassage(route, preferring: edition)
+    }
+
     func resolveLinkedPassage(_ route: DeepLinkRoute?, preferring current: String? = nil) -> ResolvedPassage? {
         guard case .verse(let book, let chapter, let verse, let end, let requestedText, _) = route,
               verse.map({ (0...999).contains($0) }) ?? true,

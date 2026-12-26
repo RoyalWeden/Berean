@@ -222,6 +222,19 @@ enum StudyRouteCheck {
                 if failures < 20 { log("FAIL " + message()) }
             }
         }
+        let plainLink = DeepLink.parse("berean://verse/Gen/1/1", hermas: app.hermasEdition)
+        for edition in ["lxx", "kjva"] {
+            let result = app.noteAttachment(plainLink, in: edition)
+            expect(result?.bookId == "GEN" && result?.verse == 1 && result?.textId == edition, "lost note edition \(edition)")
+            let explicit = edition == "lxx" ? "kjva" : "lxx"
+            let link = DeepLink.parse("berean://verse/Genesis/1/1-5?text=" + explicit, hermas: app.hermasEdition)
+            let range = app.noteAttachment(link, in: edition)
+            expect(range?.textId == explicit && range?.verse == 1 && range?.endVerse == 5, "lost explicit range \(explicit)")
+        }
+        expect(app.noteAttachment(.verse(bookId: "GEN", chapter: 1, verse: 1, play: true), in: "lxx") == nil,
+               "note attachment consumed a playback link")
+        expect(app.noteAttachment(.verse(bookId: "GEN", chapter: 1, textId: "missing"), in: "lxx") == nil,
+               "unknown explicit edition silently fell back")
         func place() -> String {
             guard let tab = app.activeTab else { return "none" }
             var place = "\(tab.type) \(AppModel.location(tab))"
