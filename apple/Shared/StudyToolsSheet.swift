@@ -108,6 +108,13 @@ private struct StudyToolsSheet: View {
     @FocusState private var focused: Bool
     #endif
 
+    // Keep the phone's private dock metrics out of the caller's initializer
+    // on toolchains that include defaulted DynamicProperty members.
+    init(recent: Binding<String>, open: @escaping (StudyToolsDestination) -> Void) {
+        self._recent = recent
+        self.open = open
+    }
+
     private var tools: [StudyTool] { StudyTool.matches(query, recent: recent) }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
