@@ -1543,7 +1543,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         private var pendingReaderTap: ReaderTap?
         private var pendingTapTimestamp: TimeInterval = 0
         private var bodyTapIntent = ReaderBodyTapIntent()
-        private var pendingWord: (id: UUID, hit: ReaderWordLookup, nearBottom: Bool)?
+        private var pendingWord: (id: UUID, verse: Int, hit: ReaderWordLookup?, nearBottom: Bool)?
         private var rejectedBodyTap: UUID?
 
         func beginBodyTap(in view: UITextView, at point: CGPoint, timestamp: TimeInterval) {
@@ -1554,10 +1554,14 @@ struct IOSChapterTextView: UIViewRepresentable {
             else { verse = nil }
             pendingWord = nil
             if let action = parent.wordAction, !parent.style.showStrongs, parent.selectedVerses.isEmpty,
-               let verse, let body = bodyRanges[verse], let index = characterAtTap(local, in: view),
-               NSLocationInRange(index, body),
-               let hit = ReaderWordLookup.hit(in: parent.verses, verse: verse, bodyStart: body.location, character: index) {
-                pendingWord = (action.id, hit, local.y > view.bounds.midY)
+               let verse, let body = bodyRanges[verse] {
+                // A word without a code is still a lookup attempt. Keep this
+                // mode active instead of unexpectedly selecting a whole verse.
+                let hit = characterAtTap(local, in: view).flatMap { index -> ReaderWordLookup? in
+                    guard NSLocationInRange(index, body) else { return nil }
+                    return ReaderWordLookup.hit(in: parent.verses, verse: verse, bodyStart: body.location, character: index)
+                }
+                pendingWord = (action.id, verse, hit, local.y > view.bounds.midY)
             }
             bodyTapIntent.begin(verse: verse, point: point, time: timestamp, hasNativeSelection: view.selectedRange.length > 0)
             traceTap("body-start-\(verse.map(String.init) ?? "none")", in: view)
@@ -1582,11 +1586,11 @@ struct IOSChapterTextView: UIViewRepresentable {
             if let word {
                 // Use the existing short-tap recognizer. A double-tap, hold,
                 // drag, swipe or selection stays with the native editor.
-                guard completion.rejectsNativeSelection, completion.verse == word.hit.verse,
+                guard completion.rejectsNativeSelection, completion.verse == word.verse,
                       view.selectedRange.length == 0, parent.selectedVerses.isEmpty, !parent.style.showStrongs,
                       let action = parent.wordAction, action.id == word.id,
-                      let row = parent.verses.first(where: { $0.verse == word.hit.verse }),
-                      ReaderWordLookup(row, offset: word.hit.range.location) == word.hit else { return }
+                      let row = parent.verses.first(where: { $0.verse == word.verse }) else { return }
+                if let hit = word.hit, ReaderWordLookup(row, offset: hit.range.location) != hit { return }
                 action.perform(word.hit, word.nearBottom)
                 return
             }

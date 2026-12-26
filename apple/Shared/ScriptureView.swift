@@ -1219,6 +1219,7 @@ struct ScriptureView: View {
         return ReaderWordAction(id: id) { hit, nearBottom in
             guard var current = currentWordSession(state), current.id == id else { return }
             current.lookup = hit
+            current.untagged = hit == nil
             current.nearBottom = nearBottom
             wordSession = current
         }
@@ -1226,7 +1227,7 @@ struct ScriptureView: View {
 
     @ViewBuilder private func wordLookupControls(_ st: BibleState, bottom: CGFloat) -> some View {
         if let session = currentWordSession(st), chapterPull == nil {
-            ReaderWordLookupCard(lookup: session.lookup) { number in
+            ReaderWordLookupCard(lookup: session.lookup, untagged: session.untagged) { number in
                 guard currentWordSession(state) == session, let hit = session.lookup, hit.numbers.contains(number),
                       let row = readerVerses(state).first(where: { $0.verse == hit.verse }),
                       ReaderWordLookup(row, offset: hit.range.location) == hit else { return }
@@ -1263,7 +1264,7 @@ struct ScriptureView: View {
             Label(looking ? "End Word Lookup" : "Strong's Numbers", systemImage: looking ? "text.magnifyingglass" : "number")
         }
         .clickableCursor()
-        .help(looking ? "End word lookup" : st.compareMode ? "Show Strong’s numbers" : "Toggle Strong’s numbers. Right-click to look up words without codes.")
+        .help(looking ? "End word lookup" : st.compareMode ? "Show Strong’s numbers" : "Toggle Strong’s numbers. Choose Look Up Words in Scripture Display for one word.")
         .contextMenu { wordLookupMenu(st) }
         .popoverTip(StrongsTip())
     }
@@ -1997,7 +1998,13 @@ struct ScriptureView: View {
             Button("Study Tools", systemImage: "books.vertical") { app.showStudyTools = true }
             compareSelectionButton
         }
+        #if os(iOS)
+        Menu("Share and Export", systemImage: "square.and.arrow.up") {
+            selectedVerseExportActions(st)
+        }
+        #else
         selectedVerseExportActions(st)
+        #endif
     }
 
     private var compareSelectionButton: some View {

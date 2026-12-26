@@ -6,6 +6,7 @@ import BereanText
 /// or moves the scroll limit. Opening the full entry is an explicit action.
 struct ReaderWordLookupCard: View {
     let lookup: ReaderWordLookup?
+    let untagged: Bool
     let open: (String) -> Void
     let showCodes: () -> Void
     let done: () -> Void
@@ -25,7 +26,7 @@ struct ReaderWordLookupCard: View {
                     #if os(macOS)
                     Text("Click a word")
                     #else
-                    Text("Tap a word")
+                    Text(untagged ? "No code here" : "Tap a word")
                     #endif
                     Button("Show All Codes", action: showCodes)
                         .foregroundStyle(Color.accentColor)

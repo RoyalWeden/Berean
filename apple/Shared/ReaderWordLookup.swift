@@ -54,7 +54,7 @@ struct ReaderWordLookup: Hashable, Sendable {
 /// Mac single clicks cannot be delivered to a later activation.
 struct ReaderWordAction {
     let id: UUID
-    let perform: @MainActor (ReaderWordLookup, _ nearBottom: Bool) -> Void
+    let perform: @MainActor (ReaderWordLookup?, _ nearBottom: Bool) -> Void
 }
 
 struct ReaderWordSession: Equatable {
@@ -64,6 +64,7 @@ struct ReaderWordSession: Equatable {
     let passage: String
     var lookup: ReaderWordLookup?
     var nearBottom = false
+    var untagged = false
 
     func isCurrent(workspace: String, tab: String?, passage: String, showingCodes: Bool, comparing: Bool,
                    selecting: Bool, finding: Bool) -> Bool {
