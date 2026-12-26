@@ -17,9 +17,12 @@ struct LexiconOccurrenceDisplay: Sendable {
         let count: Int
     }
 
-    let words: [Substring]
+    // Keep a single string per passage. Holding every split token for an
+    // article like G3588 retains more than 750,000 Substrings on iPhone.
+    let text: String
+    var words: [Substring] { text.split(separator: " ") }
     let spans: [Span]
-    let renderings: Set<String>
+    var renderings: Set<String> { Set(spans.map(\.wording)) }
     private let contextIndex: Int
 
     init(_ occurrence: LexiconOccurrence, entry: LexiconEntry, replacerEnabled: Bool, rules: [WordReplacerRule]) {
@@ -66,9 +69,11 @@ struct LexiconOccurrenceDisplay: Sendable {
                 confirmed.removeAll { Self.normalized(plainWords[$0.range]) != $0.wording }
             }
         }
-        words = usesRenderedTokens ? displayed : plainWords
+        let joined = (usesRenderedTokens ? displayed : plainWords).joined(separator: " ")
+        // Usually the original verse already has the required spacing and
+        // wording. Share its storage, preserving exact Unicode spelling.
+        self.text = joined.utf8.elementsEqual(text.utf8) ? text : joined
         spans = confirmed
-        renderings = Set(confirmed.map(\.wording))
         contextIndex = anchor ?? 0
     }
 
@@ -91,7 +96,8 @@ struct LexiconOccurrenceDisplay: Sendable {
 
     /// Approximate one line of context on each side at the current text size.
     /// Preserve every keyed span, including distant repeats in the same verse.
-    func windows(for matches: [Span], context: Int, expanded: Bool) -> [Range<Int>] {
+    func windows(for matches: [Span], context: Int, expanded: Bool, in displayed: [Substring]? = nil) -> [Range<Int>] {
+        let words = displayed ?? self.words
         guard !words.isEmpty else { return [] }
         if expanded { return [words.indices] }
         var windows: [Range<Int>] = []

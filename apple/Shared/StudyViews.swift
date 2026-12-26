@@ -73,7 +73,7 @@ struct LexiconEntryView: View {
     @State private var relatedNotesRevision: Int?
     @State private var occurrences: [LexiconOccurrence] = []
     @State private var occurrencesTruncated = false
-    @State private var previews: [OccurrenceKey: OccurrencePreview] = [:]
+    @State private var occurrenceIndex = LexiconOccurrenceIndex.empty
     @State private var adjacent: (previous: String?, next: String?) = (nil, nil)
     @State private var loaded = false
     @State private var occurrencesLoading = false
@@ -103,6 +103,20 @@ struct LexiconEntryView: View {
         case headword, gloss, definition, derivation, extended
         case related(String), occurrence(OccurrenceKey)
     }
+    private struct FindRequest: Equatable {
+        let number: String
+        let query: String
+        let rendering: String?
+        let filter: LexiconOccurrenceIndex.Filter
+        let count: Int
+    }
+    private struct FindResult {
+        let request: FindRequest
+        let sections: [FindSection]
+        let destinations: Set<FindSection>
+        let count: Int
+    }
+    @State private var findResult: FindResult?
     @State private var findQuery = ""
     @FocusState private var findFocused: Bool
     @State private var selectedRenderings: Set<String> = []
@@ -123,7 +137,7 @@ struct LexiconEntryView: View {
     struct WarmSnapshot {
         let core: LexiconEntrySnapshot
         let renderingKey: String
-        let previews: [OccurrenceKey: OccurrencePreview]
+        let index: LexiconOccurrenceIndex
     }
 
     @MainActor init(strongsId: String, tabId: String, model: AppModel, compact: Bool = false,
@@ -158,7 +172,7 @@ struct LexiconEntryView: View {
             _loaded = State(initialValue: true)
             _loadedCore = State(initialValue: snapshot.core)
             let ready = snapshot.renderingKey == model.wordReplacerKey
-            _previews = State(initialValue: ready ? snapshot.previews : [:])
+            _occurrenceIndex = State(initialValue: ready ? snapshot.index : .empty)
             _previewsRenderingKey = State(initialValue: ready ? snapshot.renderingKey : nil)
             _occurrencesLoading = State(initialValue: !ready)
             if !compact, ready, !changedRendering, cachedNotes != nil, model.lexiconOccurrenceReturns[tabId]?[strongsId] == nil,
@@ -189,7 +203,7 @@ struct LexiconEntryView: View {
 
     private var warmKey: WarmKey { WarmKey(strongsId, compact: compact) }
     private var occurrencesReady: Bool {
-        !occurrencesLoading && !occurrenceLoadFailed && loadedCore != nil && previewsRenderingKey == app.wordReplacerKey
+        hasPreparedOccurrences && previewsRenderingKey == app.wordReplacerKey && occurrenceIndex.filter == occurrenceFilter
     }
     private var hasPreparedOccurrences: Bool {
         !occurrenceLoadFailed && loadedCore != nil && previewsRenderingKey != nil
@@ -227,35 +241,19 @@ struct LexiconEntryView: View {
                           wordReplacerEnabled: app.wordReplacerEnabled, wordReplacerKey: app.wordReplacerKey, groupByWording: groupByWording)
     }
 
-    private var editions: [String] {
-        Array(Set(occurrences.map(\.textId))).sorted()
+    private var occurrenceFilter: LexiconOccurrenceIndex.Filter {
+        .init(edition: occurrenceEdition, book: occurrenceBook, words: selectedRenderings,
+              mostMatches: sortByMatches, grouped: groupByWording)
     }
 
-    private var editionOccurrences: [LexiconOccurrence] {
-        guard let occurrenceEdition else { return occurrences }
-        return occurrences.filter { $0.textId == occurrenceEdition }
+    private var pendingFilter: LexiconOccurrenceIndex.Filter? {
+        guard !occurrencesLoading, hasPreparedOccurrences, previewsRenderingKey == app.wordReplacerKey,
+              occurrenceIndex.filter != occurrenceFilter else { return nil }
+        return occurrenceFilter
     }
 
-    private typealias IndexedOccurrence = (Int, LexiconOccurrence, Set<String>, OccurrencePreview, OccurrenceKey)
-
-    private func indexedOccurrences(_ scoped: [LexiconOccurrence]) -> [IndexedOccurrence] {
-        guard hasPreparedOccurrences, let entry = loadedCore?.entry else { return [] }
-        return scoped.map { occurrence in
-            let key = OccurrenceKey(occurrence)
-            let preview = previews[key] ?? OccurrencePreview(occurrence, entry: entry, replacerEnabled: app.wordReplacerEnabled,
-                                                              rules: app.wordReplacerRules)
-            let count = sortByMatches ? preview.matching(selectedRenderings).count : 0
-            return (count, occurrence, preview.renderings, preview, key)
-        }
-    }
-
-    private func matchingOccurrences(_ indexed: [IndexedOccurrence])
-        -> (rows: [IndexedOccurrence], headings: [OccurrenceKey: OccurrencePreview.Heading]) {
-        let filtered = selectedRenderings.isEmpty ? indexed : indexed.filter { !$0.2.isDisjoint(with: selectedRenderings) }
-        // Swift's stable sort keeps Scripture order within a match-count tie.
-        let ordered = sortByMatches ? filtered.sorted { $0.0 > $1.0 } : filtered
-        guard groupByWording else { return (ordered, [:]) }
-        return OccurrencePreview.grouped(ordered, selected: selectedRenderings, preview: { $0.3 }, id: { $0.4 })
+    private var showingFirstPage: Bool {
+        hasPreparedOccurrences && occurrenceIndex.previews.count < occurrences.count
     }
 
     /// The reader's word replacer (e.g. LORD → Yehovah) applied to lexicon prose, as the original does.
@@ -287,9 +285,14 @@ struct LexiconEntryView: View {
         return out
     }
 
-    private func findMatches(_ e: LexiconEntry, occurrenceRows: [IndexedOccurrence]) -> (sections: [FindSection], count: Int) {
+    private var findRequest: FindRequest? {
         let query = findQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard findShown, query.count >= 2 else { return ([], 0) }
+        guard findShown, query.count >= 2, entry?.strongsNum == warmKey.strongsID else { return nil }
+        return FindRequest(number: strongsId, query: query, rendering: previewsRenderingKey,
+                           filter: occurrenceIndex.filter, count: occurrenceIndex.previews.count)
+    }
+
+    private func entryMatches(_ e: LexiconEntry, query: String) -> (sections: [FindSection], count: Int) {
         let pronunciation = [e.transliteration, e.pronunciation].filter { !$0.isEmpty }.joined(separator: " · ")
         let extended = e.strongsNum.hasPrefix("H") ? BdbNotes.tokens(replaced(e.extendedDef)).map { token in
             switch token {
@@ -303,17 +306,13 @@ struct LexiconEntryView: View {
         for row in related {
             fields += [row.strongsNum, row.lemma, row.gloss].map { (.related(row.strongsNum), $0) }
         }
-        for (_, occurrence, _, preview, key) in occurrenceRows {
-            let passage = ResolvedPassage(textId: occurrence.textId, bookId: occurrence.bookId,
-                                          chapter: occurrence.chapter, verse: occurrence.verseNum)
-            fields += [passage.label, textInfo(occurrence.textId).short, preview.words.joined(separator: " ")]
-                .map { (.occurrence(key), $0) }
-        }
         var sections: [FindSection] = []
         var count = 0
         for (section, text) in fields {
             var start = text.startIndex
-            while let match = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: start..<text.endIndex) {
+            while start < text.endIndex,
+                  let match = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive],
+                                         range: start..<text.endIndex), match.upperBound > start {
                 count += 1
                 if sections.last != section { sections.append(section) }
                 start = match.upperBound
@@ -322,16 +321,16 @@ struct LexiconEntryView: View {
         return (sections, count)
     }
 
-    private func moveFind(_ direction: Int, in sections: [FindSection], rows: [IndexedOccurrence], proxy: ScrollViewProxy) {
+    private func moveFind(_ direction: Int, in sections: [FindSection], rows: [Int], proxy: ScrollViewProxy) {
         guard !sections.isEmpty else { return }
         findSection = (min(findSection, sections.count - 1) + direction + sections.count) % sections.count
         scrollToFind(sections[findSection], rows: rows, proxy: proxy)
     }
 
-    private func scrollToFind(_ section: FindSection, rows: [IndexedOccurrence], proxy: ScrollViewProxy) {
+    private func scrollToFind(_ section: FindSection, rows: [Int], proxy: ScrollViewProxy) {
         pendingFindOccurrence = nil
         if case .occurrence(let key) = section {
-            guard let index = rows.firstIndex(where: { $0.4 == key }) else { return }
+            guard let index = rows.firstIndex(where: { OccurrenceKey(occurrences[$0]) == key }) else { return }
             if index >= visibleOccurrences {
                 visibleOccurrences = min(rows.count, (index / 40 + 1) * 40)
                 pendingFindOccurrence = key
@@ -413,16 +412,16 @@ struct LexiconEntryView: View {
     }
 
     var body: some View {
-        let books = Dictionary(grouping: editionOccurrences, by: \.bookId)
-        let scoped = occurrenceBook.map { books[$0] ?? [] } ?? editionOccurrences
-        let indexed = indexedOccurrences(scoped)
-        let arrangement = matchingOccurrences(indexed)
+        // Capture the indexed source as a pair. Lazy row closures may outlive
+        // the render pass while another entry or replacement set is installed.
+        let source = occurrences
+        let arrangement = occurrenceIndex
         let occurrenceMatches = arrangement.rows
-        let visibleRows = Array(occurrenceMatches.prefix(visibleOccurrences))
-        let matches = (entry?.strongsNum == warmKey.strongsID ? entry : nil)
-            .map { findMatches($0, occurrenceRows: occurrenceMatches) } ?? (sections: [], count: 0)
-        let sections = matches.sections
-        let matchingDestinations = Set(sections)
+        let visibleRows = occurrenceMatches.prefix(visibleOccurrences)
+        let request = findRequest
+        let matches = findResult?.request == request ? findResult : nil
+        let sections = matches?.sections ?? []
+        let matchingDestinations = matches?.destinations ?? []
         ScrollViewReader { proxy in
             GeometryReader { viewport in
             ScrollView {
@@ -504,17 +503,17 @@ struct LexiconEntryView: View {
                             } else if occurrences.isEmpty {
                                 Text("No occurrences found").foregroundStyle(.secondary)
                             } else {
-                                let forms = indexed.reduce(into: [String: Int]()) { counts, row in
-                                    for word in row.2 { counts[word, default: 0] += 1 }
-                                }
-                                occurrenceSummary(occurrenceMatches.count, forms: forms)
+                                let forms = arrangement.forms
+                                occurrenceSummary(showingFirstPage ? source.count : occurrenceMatches.count,
+                                                  words: arrangement.orderedWords)
                                 if occurrencesTruncated {
                                     Text("This preview shows a sample. Open the full entry to see all occurrences.")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 FlowLayout(spacing: 6) {
-                                    occurrenceFilters(books: books, forms: forms, canSort: scoped.count > 1 || sortByMatches)
+                                    occurrenceFilters(books: arrangement.books, forms: forms, canSort: arrangement.scopedCount > 1 || sortByMatches)
+                                        .disabled(showingFirstPage)
                                     Button("Search Scripture", systemImage: "magnifyingglass") {
                                         openDestination { app.openSearch(e.strongsNum, reuseTab: true, returningTo: tabId) }
                                     }
@@ -540,9 +539,12 @@ struct LexiconEntryView: View {
                                 }
                             }
                             LazyVStack(alignment: .leading, spacing: 8) {
-                                ForEach(visibleRows, id: \.4) { _, o, _, preview, key in
+                                ForEach(visibleRows, id: \.self) { index in
+                                    let o = source[index]
+                                    let key = OccurrenceKey(o)
+                                    let preview = arrangement.previews[index]
                                     VStack(alignment: .leading, spacing: 4) {
-                                        if let heading = arrangement.headings[key] {
+                                        if let heading = arrangement.headings[index] {
                                             occurrenceGroupHeading(heading)
                                         }
                                         occurrenceRow(o, preview: preview, key: key, width: viewport.size.width - 46,
@@ -613,9 +615,7 @@ struct LexiconEntryView: View {
                     }
                 }
                 if let key = pendingReturn,
-                   let index = matchingOccurrences(indexedOccurrences(
-                       editionOccurrences.filter { occurrenceBook == nil || $0.bookId == occurrenceBook }
-                   )).rows.firstIndex(where: { $0.4 == key }) {
+                   let index = occurrenceMatches.firstIndex(where: { OccurrenceKey(source[$0]) == key }) {
                     let requiredLimit = (index / 40 + 1) * 40
                     visibleOccurrences = max(visibleOccurrences, requiredLimit)
                     options = occurrenceOptions
@@ -649,7 +649,9 @@ struct LexiconEntryView: View {
                         TextField("Find in Entry", text: $findQuery).textFieldStyle(.plain).focused($findFocused)
                             .onSubmit { moveFind(1, in: sections, rows: occurrenceMatches, proxy: proxy) }
                             .onKeyPress(.escape) { findShown = false; findQuery = ""; return .handled }
-                        if findQuery.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 {
+                        if request != nil, matches == nil {
+                            ProgressView().controlSize(.small).accessibilityLabel("Finding matches")
+                        } else if let matches {
                             Text(sections.count > 1
                                  ? "\(min(findSection + 1, sections.count))/\(sections.count) results"
                                  : matches.count == 1 ? "1 match" : "\(matches.count) matches")
@@ -672,6 +674,17 @@ struct LexiconEntryView: View {
                     .padding(.horizontal, 16).padding(.vertical, 6)
                 }
             }
+            .task(id: request) {
+                guard let request, let entry else { findResult = nil; return }
+                let prose = entryMatches(entry, query: request.query)
+                let names = Dictionary(uniqueKeysWithValues: availableTexts.map { ($0.id, $0.short) })
+                guard let passages = try? await arrangement.find(request.query, in: source, editions: names, label: { row in
+                    ResolvedPassage(textId: row.textId, bookId: row.bookId, chapter: row.chapter, verse: row.verseNum).label
+                }), !Task.isCancelled, findRequest == request else { return }
+                let found = prose.sections + passages.rows.map { FindSection.occurrence(OccurrenceKey(source[$0])) }
+                findResult = FindResult(request: request, sections: found, destinations: Set(found),
+                                        count: prose.count + passages.count)
+            }
             .onChange(of: sections) { _, updated in
                 findSection = 0
                 if let first = updated.first {
@@ -682,7 +695,7 @@ struct LexiconEntryView: View {
             }
             .task(id: pendingFindOccurrence) {
                 guard let key = pendingFindOccurrence, matchingDestinations.contains(.occurrence(key)),
-                      visibleRows.contains(where: { $0.4 == key }) else { return }
+                      visibleRows.contains(where: { OccurrenceKey(source[$0]) == key }) else { return }
                 await Task.yield()
                 guard !Task.isCancelled, pendingFindOccurrence == key else { return }
                 proxy.scrollTo(key, anchor: .top)
@@ -717,19 +730,27 @@ struct LexiconEntryView: View {
             }
         }
         .id(strongsId)
+        .task(id: pendingFilter) {
+            guard ownsEntry, let filter = pendingFilter, let key = previewsRenderingKey else { return }
+            guard let updated = try? await occurrenceIndex.filtered(occurrences, by: filter),
+                  !Task.isCancelled, ownsEntry, pendingFilter == filter, previewsRenderingKey == key else { return }
+            occurrenceIndex = updated
+        }
         .task(id: "\(strongsId)|\(app.wordReplacerKey)") {
             let key = app.wordReplacerKey
             guard ownsEntry, !occurrencesLoading, let core = loadedCore,
                   previewsRenderingKey != key else { return }
-            let updated = await Self.preparePreviews(core.occurrences, entry: core.entry,
-                replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
-            guard !Task.isCancelled, ownsEntry, !occurrencesLoading, app.wordReplacerKey == key else { return }
+            var filter = occurrenceFilter
+            filter.words = []
+            guard let updated = try? await LexiconOccurrenceIndex.prepare(core, filter: filter,
+                replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules),
+                !Task.isCancelled, ownsEntry, !occurrencesLoading, app.wordReplacerKey == key else { return }
             // Commit a complete replacement together; keep the old rows and
             // current page mounted while the new snippets are prepared.
             if previewsRenderingKey != key { selectedRenderings = [] }
-            previews = updated
+            occurrenceIndex = updated
             previewsRenderingKey = key
-            app.retainLexiconEntry(WarmSnapshot(core: core, renderingKey: key, previews: updated), for: warmKey)
+            app.retainLexiconEntry(WarmSnapshot(core: core, renderingKey: key, index: updated), for: warmKey)
         }
         .onChange(of: occurrenceOptions) { _, _ in synchronizeOccurrenceOptions() }
         .task(id: "notes|\(strongsId)|\(app.notesRevision)") {
@@ -757,9 +778,17 @@ struct LexiconEntryView: View {
         .task(id: entryLoadRevision) {
             guard ownsEntry else { return }
             occurrenceLoadFailed = false
+            // A still-mounted view may outlive a background cache purge. Keep
+            // its completed list even when the entry exceeds the cache budget.
+            if let core = loadedCore, core.entry.strongsNum == warmKey.strongsID,
+               previewsRenderingKey == app.wordReplacerKey, occurrenceIndex.previews.count == core.occurrences.count,
+               app.lexiconEntrySnapshots[warmKey] == nil {
+                occurrencesLoading = false
+                return
+            }
             if let snapshot = app.lexiconEntrySnapshots[warmKey], snapshot.renderingKey == app.wordReplacerKey {
                 installCore(snapshot.core)
-                previews = snapshot.previews
+                occurrenceIndex = snapshot.index
                 previewsRenderingKey = snapshot.renderingKey
                 occurrencesLoading = false
                 app.retainLexiconEntry(snapshot, for: warmKey)
@@ -778,7 +807,7 @@ struct LexiconEntryView: View {
                         entry = first
                         loaded = first != nil
                     }
-                    guard let fetched = try await app.lexicon.loadEntrySnapshot(strongsId, quickLimit: warmKey.quickLimit) else {
+                    guard let fetched = try await app.lexicon.loadTaggedEntrySnapshot(strongsId, quickLimit: warmKey.quickLimit) else {
                         guard !Task.isCancelled, ownsEntry else { return }
                         loaded = true
                         occurrencesLoading = false
@@ -788,18 +817,35 @@ struct LexiconEntryView: View {
                 }
                 guard !Task.isCancelled, ownsEntry else { return }
                 var key: String
-                var updated: [OccurrenceKey: OccurrencePreview]
+                var updated: LexiconOccurrenceIndex
                 repeat {
                     key = app.wordReplacerKey
-                    updated = await Self.preparePreviews(core.occurrences, entry: core.entry,
-                        replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
+                    let enabled = app.wordReplacerEnabled
+                    let rules = app.wordReplacerRules
+                    let filter = occurrenceFilter
+                    var prefix: [OccurrencePreview] = []
+                    if LexiconOccurrenceIndex.canShowFirstPage(total: core.occurrences.count, filter: filter, limit: visibleOccurrences) {
+                        let first = try await LexiconOccurrenceIndex.prepare(core, filter: filter, replacerEnabled: enabled,
+                                                                           rules: rules, firstPageOnly: true)
+                        guard !Task.isCancelled, ownsEntry else { return }
+                        let target = app.lexiconOccurrenceReturns[tabId]?[strongsId]
+                        if app.wordReplacerKey == key,
+                           target == nil || first.rows.contains(where: { OccurrenceKey(core.occurrences[$0]) == target }) {
+                            installCore(core)
+                            occurrenceIndex = first
+                            previewsRenderingKey = key
+                        }
+                        prefix = first.previews
+                    }
+                    updated = try await LexiconOccurrenceIndex.prepare(core, filter: filter, replacerEnabled: enabled,
+                                                                       rules: rules, preparedPrefix: prefix)
                     guard !Task.isCancelled, ownsEntry else { return }
                 } while app.wordReplacerKey != key
                 installCore(core)
-                previews = updated
+                occurrenceIndex = updated
                 previewsRenderingKey = key
                 occurrencesLoading = false
-                app.retainLexiconEntry(WarmSnapshot(core: core, renderingKey: key, previews: updated), for: warmKey)
+                app.retainLexiconEntry(WarmSnapshot(core: core, renderingKey: key, index: updated), for: warmKey)
             } catch is CancellationError {
                 return
             } catch {
@@ -905,7 +951,7 @@ struct LexiconEntryView: View {
             Button("Open Verse", systemImage: "book") { openOccurrence(passage, key: key) }
             Button("Open in New Tab", systemImage: "plus.square") { openOccurrence(passage, key: key, newTab: true, intent: .newTab) }
             Divider()
-            if !preview.words.isEmpty {
+            if !preview.text.isEmpty {
                 Button("Copy Verse", systemImage: "doc.on.doc") {
                     Task {
                         Clipboard.copy(await verse.formattedText())
@@ -1011,14 +1057,13 @@ struct LexiconEntryView: View {
         .help("Clear \(kind)")
     }
 
-    private func occurrenceSummary(_ count: Int, forms: [String: Int]) -> some View {
-        let ordered = forms.filter { selectedRenderings.isEmpty || selectedRenderings.contains($0.key) }
-            .sorted { (-$0.value, $0.key) < (-$1.value, $1.key) }
-        let examples = ordered.prefix(2).map { "“\($0.key)”" }.joined(separator: ", ")
+    private func occurrenceSummary(_ count: Int, words: [String]) -> some View {
+        let ordered = selectedRenderings.isEmpty ? words : words.filter { selectedRenderings.contains($0) }
+        let examples = ordered.prefix(2).map { "“\($0)”" }.joined(separator: ", ")
         let more = ordered.count > 2 ? " +\(ordered.count - 2)" : ""
         let counter = Text(occurrenceCountLabel(count)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
         return VStack(alignment: .leading, spacing: 4) {
-            if ordered.count > 1 || groupByWording {
+            if ordered.count > 1 || groupByWording || showingFirstPage {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { counter; groupingButton }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: 4) { counter; groupingButton }
@@ -1027,7 +1072,10 @@ struct LexiconEntryView: View {
                 counter
             }
             if count > 0 {
-                if ordered.isEmpty {
+                if showingFirstPage {
+                    Text("Counting marked words…")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if ordered.isEmpty {
                     Text("No visible word is marked for \(strongsId) in these passages.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else if groupByWording {
@@ -1052,6 +1100,7 @@ struct LexiconEntryView: View {
                   systemImage: groupByWording ? "checkmark" : "rectangle.3.group")
         }
         .buttonStyle(OptionButtonStyle(active: groupByWording))
+        .disabled(showingFirstPage)
         .accessibilityAddTraits(groupByWording ? .isSelected : [])
         .help(groupByWording ? "Return to a single list" : "Group passages by the first matching word")
     }
@@ -1077,7 +1126,7 @@ struct LexiconEntryView: View {
         return "\(matches.formatted()) of \(total) passages"
     }
 
-    private func occurrenceFilters(books: [String: [LexiconOccurrence]], forms: [String: Int], canSort: Bool) -> some View {
+    private func occurrenceFilters(books: [String: Int], forms: [String: Int], canSort: Bool) -> some View {
         Button("Filters", systemImage: hasOccurrenceFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
             occurrenceFilterList = nil
             occurrenceFilterQuery = ""
@@ -1101,7 +1150,8 @@ struct LexiconEntryView: View {
         }
     }
 
-    private func occurrenceFilterPanel(books: [String: [LexiconOccurrence]], forms: [String: Int], canSort: Bool) -> some View {
+    private func occurrenceFilterPanel(books: [String: Int], forms: [String: Int], canSort: Bool) -> some View {
+        let editions = occurrenceIndex.editions
         let bookOptions = Set(books.keys).union(occurrenceBook.map { [$0] } ?? [])
         let wordOptions = Set(forms.keys).union(selectedRenderings)
         return VStack(alignment: .leading, spacing: 12) {
@@ -1131,7 +1181,7 @@ struct LexiconEntryView: View {
                         .sorted { (Reference.bookOrder($0), $0) < (Reference.bookOrder($1), $1) }
                     if matching.isEmpty { occurrenceFilterEmpty("No matching books") }
                     ForEach(matching, id: \.self) { book in
-                        occurrenceChoiceButton(Reference.bookName(book), count: books[book]?.count ?? 0,
+                        occurrenceChoiceButton(Reference.bookName(book), count: books[book] ?? 0,
                                                selected: occurrenceBook == book) {
                             occurrenceBook = book
                             occurrenceFilterList = nil
@@ -1424,22 +1474,11 @@ struct LexiconEntryView: View {
 
     typealias OccurrencePreview = LexiconOccurrenceDisplay
 
-    @concurrent private static func preparePreviews(
-        _ occurrences: [LexiconOccurrence], entry: LexiconEntry, replacerEnabled: Bool, rules: [WordReplacerRule]
-    ) async -> [OccurrenceKey: OccurrencePreview] {
-        var result: [OccurrenceKey: OccurrencePreview] = [:]
-        result.reserveCapacity(occurrences.count)
-        for occurrence in occurrences {
-            guard !Task.isCancelled else { return [:] }
-            result[OccurrenceKey(occurrence)] = OccurrencePreview(occurrence, entry: entry, replacerEnabled: replacerEnabled, rules: rules)
-        }
-        return result
-    }
-
     private func highlighted(_ preview: OccurrencePreview, width: CGFloat, expanded: Bool) -> AttributedString {
         let spans = preview.matching(selectedRenderings)
         let context = Int(max(22, min(120, width / occurrenceCharacterWidth)))
-        let windows = preview.windows(for: spans, context: context, expanded: expanded)
+        let words = preview.words
+        let windows = preview.windows(for: spans, context: context, expanded: expanded, in: words)
         let marked = Set(spans.flatMap(\.range))
         var out = AttributedString()
         for window in windows {
@@ -1447,7 +1486,7 @@ struct LexiconEntryView: View {
             if window.lowerBound > 0 { out += AttributedString("… ") }
             for index in window {
                 if index > window.lowerBound { out += AttributedString(" ") }
-                let word = preview.words[index]
+                let word = words[index]
                 let core = OccurrencePreview.core(word)
                 guard marked.contains(index), !core.isEmpty else {
                     out += AttributedString(String(word))
@@ -1462,7 +1501,7 @@ struct LexiconEntryView: View {
                 out += AttributedString(String(word[core.endIndex...]))
             }
         }
-        if let last = windows.last, last.upperBound < preview.words.count { out += AttributedString(" …") }
+        if let last = windows.last, last.upperBound < words.count { out += AttributedString(" …") }
         return out
     }
 

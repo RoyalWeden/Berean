@@ -135,6 +135,17 @@ public actor LexiconService {
     /// Load an entry and its complete requested corpus scope. A nil result means the entry is absent.
     /// A quick limit keeps the existing inspector sampling rules, including a per-edition limit.
     public func loadEntrySnapshot(_ strongsNum: String, quickLimit: Int? = nil) throws -> LexiconEntrySnapshot? {
+        try snapshot(strongsNum, quickLimit: quickLimit, suggestPositions: true)
+    }
+
+    /// For clients that locate words directly in the rendered tags. The corpus and
+    /// ordering are identical, but `matchWordIndices` is empty. This avoids a
+    /// second, unrelated pass through every verse to guess positions from a gloss.
+    public func loadTaggedEntrySnapshot(_ strongsNum: String, quickLimit: Int? = nil) throws -> LexiconEntrySnapshot? {
+        try snapshot(strongsNum, quickLimit: quickLimit, suggestPositions: false)
+    }
+
+    private func snapshot(_ strongsNum: String, quickLimit: Int?, suggestPositions: Bool) throws -> LexiconEntrySnapshot? {
         try Task.checkCancellation()
         let id = Self.normalizedId(strongsNum)
         guard let lang = id.first, let editions = Self.occurrenceTexts[lang],
@@ -150,14 +161,14 @@ public actor LexiconService {
         let previous = try neighbor(id, number: number, in: db, before: true)
         let next = try neighbor(id, number: number, in: db, before: false)
         let related = try readRelated(id, in: db)
-        let gloss = VerseDisplay.glossWords(entry.gloss)
+        let gloss = suggestPositions ? VerseDisplay.glossWords(entry.gloss) : []
         let rows: [LexiconOccurrence]
         let truncated: Bool
         if let quickLimit {
             (rows, truncated) = try readOccurrenceBatch(id, editions: editions, scope: nil, quickLimit: quickLimit,
-                                                       strict: true, gloss: { gloss })
+                                                       strict: true, suggestPositions: suggestPositions, gloss: { gloss })
         } else {
-            rows = try readAllOccurrences(id, editions: editions, gloss: gloss, strict: true)
+            rows = try readAllOccurrences(id, editions: editions, gloss: gloss, strict: true, suggestPositions: suggestPositions)
             truncated = false
         }
         try Task.checkCancellation()
@@ -353,7 +364,8 @@ public actor LexiconService {
         return (try? db.query(sql, params)) ?? []
     }
 
-    private func readAllOccurrences(_ num: String, editions: [String], gloss: [String], strict: Bool) throws -> [LexiconOccurrence] {
+    private func readAllOccurrences(_ num: String, editions: [String], gloss: [String], strict: Bool,
+                                    suggestPositions: Bool = true) throws -> [LexiconOccurrence] {
         let params: [SQLiteValue] = [.text("%{\(num)}%"), .text("%{\(num)|%"), .text("%|\(num)}%"), .text("%|\(num)|%")]
         let sql = """
             SELECT book_id, chapter, verse_num, text, text_tagged FROM verses
@@ -375,10 +387,11 @@ public actor LexiconService {
                 guard seen.insert("\(book)|\(chapter)|\(verse)").inserted else { continue }
                 let text = row.values[3].string ?? ""
                 let tagged = row.values[4].string
+                let positions = suggestPositions
+                    ? Self.occurrenceIndices(tagged: tagged, plain: text, num: num, gloss: gloss) : []
                 let occurrence = LexiconOccurrence(bookId: book, chapter: chapter, verseNum: verse,
                                                     text: text, textTagged: tagged, textId: edition,
-                                                    matchWordIndices: Self.occurrenceIndices(tagged: tagged, plain: text,
-                                                                                           num: num, gloss: gloss))
+                                                    matchWordIndices: positions)
                 matchesByBook[book, default: []].append(occurrence)
             }
             let books = matchesByBook.keys.sorted { (Reference.bookOrder($0), $0) < (Reference.bookOrder($1), $1) }
@@ -399,7 +412,7 @@ public actor LexiconService {
     }
 
     private func readOccurrenceBatch(_ num: String, editions: [String], scope: String?, quickLimit: Int?, strict: Bool,
-                                     gloss: () -> [String]) throws -> (rows: [LexiconOccurrence], truncated: Bool) {
+                                     suggestPositions: Bool = true, gloss: () -> [String]) throws -> (rows: [LexiconOccurrence], truncated: Bool) {
         var truncated = false
         let limit = quickLimit ?? (editions.count > 1 ? 500 : 1000)
         var params: [SQLiteValue] = [.text("%{\(num)}%"), .text("%{\(num)|%"), .text("%|\(num)}%"), .text("%|\(num)|%")]
@@ -433,9 +446,10 @@ public actor LexiconService {
                 }
                 let text = row?.values[0].string ?? ""
                 let tagged = row?.values[1].string
+                let positions = suggestPositions
+                    ? Self.occurrenceIndices(tagged: tagged, plain: text, num: num, gloss: words) : []
                 matches.append(LexiconOccurrence(bookId: book, chapter: chapter, verseNum: verse, text: text, textTagged: tagged,
-                                                 textId: edition, matchWordIndices: Self.occurrenceIndices(
-                                                    tagged: tagged, plain: text, num: num, gloss: words)))
+                                                 textId: edition, matchWordIndices: positions))
             }
         }
         return (matches, truncated)

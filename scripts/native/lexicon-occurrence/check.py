@@ -28,7 +28,8 @@ output = scratch / "check-lexicon"
 subprocess.run([
     "xcrun", "swiftc", "-swift-version", "6", "-O", "-I", str(modules),
     "-module-cache-path", str(scratch / "module-cache"),
-    str(root / "apple/Shared/LexiconOccurrenceDisplay.swift"), str(here / "main.swift"),
+    str(root / "apple/Shared/LexiconOccurrenceDisplay.swift"),
+    str(root / "apple/Shared/LexiconOccurrenceIndex.swift"), str(here / "main.swift"),
     *map(str, objects), "-lsqlite3", "-o", str(output),
 ], check=True)
 data = root / "data"
