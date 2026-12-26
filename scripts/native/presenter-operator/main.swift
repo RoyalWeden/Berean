@@ -48,3 +48,35 @@ precondition(up.destination(in: paneA, offset: 125, extent: 1000, height: .infin
 precondition(up.destination(in: paneA, offset: .nan, extent: 1000, height: 300) == nil)
 precondition(down != PresenterPageControl.Step(viewport: paneA, forward: true))
 print("Presenter page controls passed viewport isolation, forward, reverse, clamping, repeated presses and invalid geometry")
+
+struct TestAnchor: Equatable {
+    let pane: UUID
+    let offset: Int
+}
+
+let same = TestAnchor(pane: paneA, offset: 0)
+let moved = TestAnchor(pane: paneA, offset: 1)
+let differentPane = TestAnchor(pane: paneB, offset: 0)
+for local in [false, true] {
+    for held in [false, true] {
+        for returnTo in [same, moved, differentPane] {
+            var resume = PresenterBlankReturn<TestAnchor>()
+            precondition(!resume.keepsLocalPosition(from: same, to: nil, local: local, held: held, visible: false))
+            let preserved = resume.keepsLocalPosition(from: nil, to: returnTo, local: local, held: false, visible: true)
+            precondition(preserved == (local && !held && returnTo == same))
+            precondition(!resume.keepsLocalPosition(from: returnTo, to: same, local: local, held: false, visible: true),
+                         "Blank can preserve one return only")
+        }
+    }
+}
+var held = PresenterBlankReturn<TestAnchor>()
+precondition(!held.keepsLocalPosition(from: same, to: nil, local: true, held: true, visible: true))
+precondition(!held.keepsLocalPosition(from: nil, to: same, local: true, held: false, visible: true),
+             "Explicit Hold → Follow must return to the source")
+print("Presenter blank return passed local paging, hold, movement and pane isolation")
+
+precondition(PresenterPreviewLabel.verses(first: 1...1, last: 1...1) == "v. 1")
+precondition(PresenterPreviewLabel.verses(first: 1...1, last: 4...5) == "vv. 1–5")
+precondition(PresenterPreviewLabel.verses(first: 4...5, last: 4...5) == "vv. 4–5")
+precondition(PresenterPreviewLabel.verses(first: 4...5, last: 8...8) == "vv. 4–8")
+print("Presenter preview passed displayed numbering and combined LXX rows")

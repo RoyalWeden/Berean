@@ -1215,7 +1215,6 @@ struct ChapterTextView: NSViewRepresentable {
         @MainActor fileprivate func presenterPosition(in scroll: ChapterPullScrollView) -> AppModel.PresenterAnchor.Position? {
             guard let parent, lastPassage == parent.passageId, let view = textView,
                   view.frame.width > 0, !scroll.contentView.bounds.isEmpty else { return nil }
-            if scroll.isAtChapterOpening { return .opening }
             let clip = scroll.contentView
             let bottom = ChapterTextView.chapterBottom(clip)
             if bottom > clip.documentRect.minY + 1 && clip.bounds.minY >= bottom { return .end }
@@ -1223,12 +1222,24 @@ struct ChapterTextView: NSViewRepresentable {
             // near its center instead of pinning every visible range to its top edge.
             let readableHeight = max(0, clip.bounds.height - view.visibleTitleBarClearance - parent.actionClearance)
             let openingOffset = clip.bounds.minY - clip.documentRect.minY
+            let blend = PresenterFollowSpan.endBlend(offset: openingOffset,
+                extent: bottom - clip.documentRect.minY, readableHeight: readableHeight)
+            // The ordinary "at opening" tolerance can occupy most of a short
+            // chapter's travel. Keep even fractional movement for the audience.
+            if scroll.isAtChapterOpening, blend == 0 { return .opening }
             let sampleY = clip.bounds.minY + PresenterFollowSpan.openingLead(offset: openingOffset, readableHeight: readableHeight)
+            let readableTop = view.convert(NSPoint(x: clip.bounds.minX, y: sampleY), from: clip).y + view.visibleTitleBarClearance
             guard let anchor = readingAnchor(at: sampleY, in: view),
                   var index = parent.verses.firstIndex(where: { $0.verse == anchor.verse }),
                   let range = verseRanges[anchor.verse],
-                  var first = view.firstVerseLineTop(in: range) else { return .opening }
-            let readableTop = view.convert(NSPoint(x: clip.bounds.minX, y: sampleY), from: clip).y + view.visibleTitleBarClearance
+                  var first = view.firstVerseLineTop(in: range) else {
+                // TextKit has no verse anchor in the top padding or a heading.
+                if blend > 0, let first = parent.verses.first, let range = verseRanges[first.verse],
+                   let firstY = view.firstVerseLineTop(in: range), readableTop <= firstY {
+                    return .verse(first.verse, fraction: 0, endBlend: blend)
+                }
+                return .opening
+            }
             // TextKit can resolve a gap to the following glyph. Own that gap
             // with the preceding verse instead of holding at zero then jumping.
             if readableTop < first, index > 0,
@@ -1242,8 +1253,6 @@ struct ChapterTextView: NSViewRepresentable {
                 self.verseRanges[row.verse].flatMap { view.firstVerseLineTop(in: $0) }
             }.first
             let end = nextTop ?? verseRanges[verse].flatMap { view.lastVerseLineBottom(in: $0) } ?? first
-            let blend = PresenterFollowSpan.endBlend(offset: openingOffset,
-                extent: bottom - clip.documentRect.minY, readableHeight: readableHeight)
             return .verse(verse, fraction: PresenterFollowSpan.fraction(at: readableTop, start: first, end: end),
                           endBlend: blend)
         }

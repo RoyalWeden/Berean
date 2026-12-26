@@ -30,7 +30,7 @@ func sample(at line: CGFloat, verses: [Int] = installed, measured: [Int: Bracket
 }
 
 func expectVerse(_ verse: Int, fraction: CGFloat, at line: CGFloat) {
-    guard case .verse(let actualVerse, let actualFraction) = sample(at: line) else {
+    guard case .verse(let actualVerse, let actualFraction, 0) = sample(at: line) else {
         preconditionFailure("Missing verse at reading line \(line)")
     }
     precondition(actualVerse == verse && abs(actualFraction - fraction) < 0.0001)
@@ -156,3 +156,37 @@ precondition(motion.samples.isEmpty, "Late duplicate-order geometry cannot publi
 motion.publish([.init(scope: swappedFirst, position: live), .init(scope: swappedSecond, position: .end)])
 precondition(motion.samples[column]?.position == live && motion.samples[otherColumn]?.position == .end)
 print("Compare Presenter duplicate-order callback isolation passed")
+
+// A 30-point extent can leave the entire reading line above the first
+// verse. Forward the actual progress here instead of missing every sample
+// from the initial opening until a single jump at the bottom.
+func shortSource(offset: CGFloat, blend: CGFloat, stacked: Bool = false) -> Bracket.Position? {
+    let sourceFrames: [Int: Bracket.Frame] = [
+        1: .init(start: 96 - offset, end: 400 - offset),
+        2: .init(start: 410 - offset, end: 790 - offset)
+    ]
+    return Bracket.position(at: offset, viewportHeight: 800, orderedVerses: [1, 2], frames: sourceFrames,
+                            atOpening: offset <= 0, atEnd: offset >= 30, stackedSection: stacked, endBlend: blend)
+}
+for n in Array(0...300) + Array((0...300).reversed()) {
+    let offset = CGFloat(n) / 10
+    let blend = offset / 30
+    let expected: Bracket.Position = n == 0 ? .opening : n == 300 ? .end : .verse(1, fraction: 0, endBlend: blend)
+    precondition(shortSource(offset: offset, blend: blend) == expected)
+}
+precondition(shortSource(offset: 15, blend: 0.5, stacked: true) == .opening,
+             "Do not scroll a later stacked section before the reader reaches it")
+for invalid: CGFloat in [-0.1, 1.01, .nan, .infinity] {
+    precondition(shortSource(offset: 15, blend: invalid) == nil)
+}
+precondition(Bracket.position(at: 20, viewportHeight: 150, orderedVerses: installed, frames: frames,
+                              atOpening: false, atEnd: false, endBlend: 0.625)
+             == .verse(2, fraction: 0.25, endBlend: 0.625))
+precondition(Bracket.position(at: 5, viewportHeight: 150, orderedVerses: installed, frames: [8: frames[8]!],
+                              atOpening: false, atEnd: false, endBlend: 0.5) == nil,
+             "An absent first verse must not be inferred from a later mounted one")
+precondition(Bracket.position(at: 5, viewportHeight: 150, orderedVerses: installed,
+                              frames: [2: .init(start: 190, end: 240)],
+                              atOpening: false, atEnd: false, endBlend: 0.5) == nil,
+             "An offscreen first verse is not a visible chapter header")
+print("Compare Presenter passed 602 short-source samples, stacked sections, missing rows and end-blend validation")

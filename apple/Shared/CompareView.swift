@@ -138,8 +138,11 @@ private struct ComparePresenterSource {
         guard readableHeight > 0 else { return nil }
         let line = max(0, topInset) + PresenterFollowSpan.openingLead(offset: offset, readableHeight: readableHeight)
         return ComparePresenterBracket.position(at: line, viewportHeight: viewportHeight,
-            orderedVerses: orderedVerses, frames: measured.frames, atOpening: canReachOpening && offset <= 1,
-            atEnd: canReachEnd && end > 1 && offset >= end - 1, stackedSection: scope.layout == "stacked")
+            orderedVerses: orderedVerses, frames: measured.frames, atOpening: canReachOpening && offset <= 0,
+            atEnd: canReachEnd && end > 1 && offset >= end, stackedSection: scope.layout == "stacked",
+            endBlend: canReachEnd
+                ? PresenterFollowSpan.endBlend(offset: offset, extent: end, readableHeight: readableHeight)
+                : 0)
     }
 }
 

@@ -60,3 +60,25 @@ struct PresenterPageControl: Equatable {
         }
     }
 }
+
+/// Blanking is temporary. When the source still points at the same passage,
+/// preserve a page reached by the operator or by short-source wheel relay.
+/// Resuming an explicit Hold always follows the study window again.
+struct PresenterBlankReturn<Intent: Equatable> {
+    private var suspended: Intent?
+
+    mutating func keepsLocalPosition(from old: Intent?, to next: Intent?, local: Bool,
+                                     held: Bool, visible: Bool) -> Bool {
+        let previous = suspended
+        suspended = local && !held && !visible ? old : nil
+        return local && !held && visible && next != nil && next == previous
+    }
+}
+
+enum PresenterPreviewLabel {
+    /// Use displayed numbering for Psalm superscriptions and combined records.
+    static func verses(first: ClosedRange<Int>, last: ClosedRange<Int>) -> String {
+        let start = first.lowerBound, end = last.upperBound
+        return start == end ? "v. \(start)" : "vv. \(start)–\(end)"
+    }
+}

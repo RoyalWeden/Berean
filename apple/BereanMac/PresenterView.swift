@@ -22,6 +22,14 @@ private struct PresenterScriptureFollow: Equatable {
     let position: AppModel.PresenterAnchor.Position
     var tracksMotion = false
     var comparisonScope: ComparePresenterMotionScope?
+
+    var nearEnd: Bool {
+        switch position {
+        case .end: true
+        case .verse(_, _, let blend): blend > 0
+        case .opening: false
+        }
+    }
 }
 
 /// A calm audience view. Pausing retains the rendered document as well as its
@@ -49,6 +57,7 @@ struct PresenterView: View {
     @State private var loadedSource: Source = .idle
     @State private var loadedRequest: Request?
     @State private var loading = false
+    @State private var coverageRevision: UInt64 = 0
     @State private var renderedComparisonConfiguration: ComparisonIdentity?
     @State private var retainedCompareSelection: [UUID: Set<Int>] = [:]
     @State private var selectionFocus: AppModel.PresenterAnchor?
@@ -82,6 +91,7 @@ struct PresenterView: View {
     private struct PresentedVerse {
         let id: Int
         let number: String
+        let displayNumbers: ClosedRange<Int>
         let title: String?
         let text: String
     }
@@ -561,7 +571,7 @@ struct PresenterView: View {
         let typography = PresenterScriptureTypography(scale: scale, family: renderedAppearance.family,
             spacing: renderedAppearance.spacing, numbers: renderedAppearance.numbers)
         return PresenterScriptureViewport(edition: edition, readerTabID: readerTabID, follow: follow, typography: typography,
-            isPaused: paused || outputHidden, isVisible: !outputHidden, chapterLabel: label,
+            isHeld: paused, isVisible: !outputHidden, chapterLabel: label, coverageRevision: coverageRevision,
             coverageContext: coverageContext ?? .scripture(readerTabID, edition), onCoverage: onCoverage) {
             VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(verses, id: \.id) { verse in
@@ -611,10 +621,11 @@ struct PresenterView: View {
             rows = pane.verses
         default: return
         }
-        let label = range.first.verse == range.last.verse
-            ? "v. \(range.first.verse)" : "vv. \(range.first.verse)–\(range.last.verse)"
+        guard let first = rows.first(where: { $0.id == range.first.verse }),
+              let last = rows.first(where: { $0.id == range.last.verse }) else { return }
+        let label = PresenterPreviewLabel.verses(first: first.displayNumbers, last: last.displayNumbers)
         guard session.preview[index].range != label || session.preview[index].pages != report.pages else { return }
-        let text = rows.first { $0.id == range.first.verse }?.text ?? ""
+        let text = first.text
         var next = session.preview[index]
         next.range = label
         next.pages = report.pages
@@ -656,7 +667,8 @@ struct PresenterView: View {
         let chapter = await app.readerChapter(edition)
         return chapter.rows.filter { $0.verseNum > 0 || $0.title == nil }.map { row in
             let visible = row.hidingTextAnnotations(request.hiddenAnnotations, textId: edition.text)
-            return PresentedVerse(id: row.verseNum, number: row.readerVerseLabel, title: visible.title,
+            return PresentedVerse(id: row.verseNum, number: row.readerVerseLabel,
+                           displayNumbers: row.readerVerseNumbers, title: visible.title,
                            text: VerseDisplay.text(visible.text, tagged: visible.textTagged, textId: edition.text,
                                replacerEnabled: request.replacer, rules: request.rules,
                                hideSuppliedWords: request.hiddenAnnotations.contains(AnnotationFilters.kjvaSuppliedWords)))
@@ -670,6 +682,8 @@ struct PresenterView: View {
         // Re-fetching it can erase the audience page controls after the last
         // viewport measurement, particularly on short, stationary chapters.
         if loadedRequest == request {
+            // A cancelled refresh may already have withdrawn coverage.
+            if loading { coverageRevision &+= 1 }
             loading = false
             return
         }
@@ -719,6 +733,9 @@ struct PresenterView: View {
         loadedSource = request.source
         loadedRequest = request
         loading = false
+        // The reader may not move or reflow after a theme or wording change.
+        // Re-publish even then so the relay and per-pane page controls survive.
+        coverageRevision &+= 1
     }
 }
 
@@ -749,7 +766,8 @@ private struct CompareAudienceFollow<Content: View>: View {
         let position: AppModel.PresenterAnchor.Position
         switch sample.position {
         case .opening: position = .opening
-        case .verse(let verse, let fraction): position = .verse(verse, fraction: fraction)
+        case .verse(let verse, let fraction, let blend):
+            position = .verse(verse, fraction: fraction, endBlend: blend)
         case .end: position = .end
         }
         return PresenterScriptureFollow(position: position, tracksMotion: true, comparisonScope: scope)
@@ -812,9 +830,11 @@ private struct PresenterScriptureViewport<Content: View>: View {
     let readerTabID: String?
     let follow: PresenterScriptureFollow?
     let typography: PresenterScriptureTypography
-    let isPaused: Bool
+    let isHeld: Bool
     let isVisible: Bool
     let chapterLabel: String?
+    let coverageRevision: UInt64
+    private var isPaused: Bool { isHeld || !isVisible }
     let coverageContext: PresenterCoverageContext
     let onCoverage: (PresenterViewportReport?) -> Void
     @ViewBuilder let content: Content
@@ -828,6 +848,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
     @State private var lastCommand: PresenterScrollCommand?
     @State private var motion = PresenterScrollMotion()
     @State private var localOwnership = false
+    @State private var blankReturn = PresenterBlankReturn<PresenterScriptureFollow>()
     @State private var observedComparisonFollow: PresenterScriptureFollow?
     @State private var lastNonNilFollow: PresenterScriptureFollow?
     @State private var lastCoverageContext: PresenterCoverageContext?
@@ -902,7 +923,9 @@ private struct PresenterScriptureViewport<Content: View>: View {
             let reordered = !isPaused && !awaitingResumeFollow && next != nil && sameIntent && (changedOrder || pendingOrder)
             if changedOrder { lastCoverageContext = coverageContext }
             if let next { lastNonNilFollow = next; awaitingResumeFollow = false }
-            let keepsLocalPosition = reordered || (localOwnership && !isPaused
+            let returning = blankReturn.keepsLocalPosition(from: old, to: next,
+                local: localOwnership, held: isHeld, visible: isVisible)
+            let keepsLocalPosition = returning || reordered || (localOwnership && !isPaused
                 && isScopeRefresh(atSamePosition: next, previous: observedComparisonFollow))
             if let next { observedComparisonFollow = next.comparisonScope == nil ? nil : next }
             if keepsLocalPosition {
@@ -925,7 +948,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
             if old?.tracksMotion == true, !interpolate, motion.isMoving {
                 lastCommand = nil
             }
-            apply(next, interpolate: interpolate)
+            apply(next, interpolate: interpolate, leavingEnd: old?.nearEnd == true)
         }
         .onScrollPhaseChange { _, phase in
             if phase == .interacting || phase == .decelerating {
@@ -994,6 +1017,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
             updateSourceScrollRoute()
             restartCoverage()
         }
+        .onChange(of: coverageRevision) { _, _ in restartCoverage() }
         .onChange(of: coverageContext, initial: true) { old, next in
             if !isPaused && !awaitingResumeFollow && isReorderContext(next, previous: old) {
                 claimLocalViewport()
@@ -1191,7 +1215,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
         }
     }
 
-    private func apply(_ follow: PresenterScriptureFollow?, interpolate: Bool) {
+    private func apply(_ follow: PresenterScriptureFollow?, interpolate: Bool, leavingEnd: Bool = false) {
         guard let follow else {
             lastCommand = nil
             motion.cancel()
@@ -1201,13 +1225,10 @@ private struct PresenterScriptureViewport<Content: View>: View {
         // Geometry observations must not restart motion at the same target.
         guard let command = scrollCommand(for: follow.position), command != lastCommand else { return }
         lastCommand = command
-        let approachingEnd: Bool
-        switch follow.position {
-        case .end: approachingEnd = true
-        case .verse(_, _, let blend): approachingEnd = blend > 0
-        case .opening: approachingEnd = false
-        }
-        if interpolate && !reduceMotion, motion.follow(command, approachingEnd: approachingEnd) { return }
+        // On short sources the reverse step can leave the final screen
+        // altogether. Apply the same timing in both directions.
+        if interpolate && !reduceMotion,
+           motion.follow(command, approachingEnd: leavingEnd || follow.nearEnd) { return }
         motion.cancel()
         move(command)
     }

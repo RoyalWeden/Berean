@@ -12,13 +12,15 @@ enum ComparePresenterBracket {
 
     enum Position: Equatable {
         case opening
-        case verse(Int, fraction: CGFloat)
+        case verse(Int, fraction: CGFloat, endBlend: CGFloat = 0)
         case end
     }
 
     static func position(at line: CGFloat, viewportHeight: CGFloat, orderedVerses: [Int],
-                         frames: [Int: Frame], atOpening: Bool, atEnd: Bool, stackedSection: Bool = false) -> Position? {
-        guard line.isFinite, line >= 0, viewportHeight.isFinite, viewportHeight > line,
+                         frames: [Int: Frame], atOpening: Bool, atEnd: Bool,
+                         stackedSection: Bool = false, endBlend: CGFloat = 0) -> Position? {
+        guard endBlend.isFinite, (0...1).contains(endBlend),
+              line.isFinite, line >= 0, viewportHeight.isFinite, viewportHeight > line,
               let first = orderedVerses.first, let last = orderedVerses.last else { return nil }
         let installed = Set(orderedVerses)
         guard installed.count == orderedVerses.count, installed.allSatisfy({ $0 >= 0 }),
@@ -41,6 +43,13 @@ enum ComparePresenterBracket {
            atEnd || (stackedSection && line >= frame.end) {
             return .end
         }
+        // On a barely scrollable page the reading line can remain in the
+        // header until the very last pixel. Carry the source's end progress
+        // while the real first row is in sight, even before reaching its text.
+        if endBlend > 0, !stackedSection, let frame = frames[first],
+           line < frame.start, frame.start < viewportHeight {
+            return .verse(first, fraction: 0, endBlend: endBlend)
+        }
         guard let index = containingIndex, let current = frames[orderedVerses[index]] else { return nil }
         let end: CGFloat
         if index + 1 < orderedVerses.count {
@@ -54,7 +63,7 @@ enum ComparePresenterBracket {
         }
         let span = end - current.start
         guard span.isFinite else { return nil }
-        return .verse(orderedVerses[index], fraction: (line - current.start) / span)
+        return .verse(orderedVerses[index], fraction: (line - current.start) / span, endBlend: endBlend)
     }
 }
 
