@@ -49,8 +49,12 @@ struct PresenterView: View {
     private var noteTarget: PresenterNoteTarget? { PresenterSession.noteTarget(app) }
     private var privateNote: Bool { !paused && source == .privateNote }
     private var canHold: Bool {
-        !loading && !outputHidden && loadedSource == source
-            && source != .privateNote && source != .idle && source != .comparisonUnavailable
+        guard !loading, !outputHidden, loadedSource == source else { return false }
+        switch source {
+        case .comparison(_, let columns): return !columns.isEmpty
+        case .scripture, .note, .lexicon: return true
+        case .privateNote, .idle, .comparisonPending: return false
+        }
     }
     @State private var windowHost = PresenterWindowHost()
     @State private var frozenText: [Int: PresenterTextRange] = [:]
@@ -76,7 +80,7 @@ struct PresenterView: View {
     private enum Source: Hashable {
         case scripture(tabID: String, edition: ChapterEdition)
         case comparison(AppModel.ComparePresentationVisit, [AppModel.ComparePresentationColumn])
-        case comparisonUnavailable
+        case comparisonPending
         case note(UUID)
         case privateNote
         case lexicon(String)
@@ -84,7 +88,7 @@ struct PresenterView: View {
 
         var rendersScripture: Bool {
             switch self {
-            case .scripture, .comparison: return true
+            case .scripture, .comparison, .comparisonPending: return true
             default: return false
             }
         }
@@ -124,7 +128,7 @@ struct PresenterView: View {
         // Compare briefly withdraws its publication while it transfers source
         // viewports. Keep identical chapter content mounted, with follow and
         // coverage still gated by the exact currently published visit.
-        guard case .comparisonUnavailable = source, let tab = app.activeTab,
+        guard case .comparisonPending = source, let tab = app.activeTab,
               tab.id == loaded.mount.tabID, app.currentSessionId == loaded.mount.workspaceID,
               tab.tabType == .bible, BibleState(tab.state).compareMode else { return false }
         guard let renderedComparisonConfiguration else { return false }
@@ -147,7 +151,7 @@ struct PresenterView: View {
 
     private var requestedComparisonConfiguration: ComparisonIdentity? {
         if let current = comparisonIdentity(source) { return configuredComparisonIdentity(owner: current.mount.owner) }
-        if case .comparisonUnavailable = source, let loaded = comparisonIdentity(loadedSource) {
+        if case .comparisonPending = source, let loaded = comparisonIdentity(loadedSource) {
             return configuredComparisonIdentity(owner: loaded.mount.owner)
         }
         return nil
@@ -159,6 +163,7 @@ struct PresenterView: View {
         case note(Note, RichNotePreviewConfiguration, [BereanNotes.NoteReferencePreview.Segment])
         case lexicon(LexiconEntry)
         case missing(String)
+        case preparingComparison
         case idle
     }
     private struct Request: Equatable {
@@ -198,7 +203,7 @@ struct PresenterView: View {
         case .bible:
             let reader = BibleState(tab.state)
             if reader.compareMode {
-                guard let comparison else { return .comparisonUnavailable }
+                guard let comparison else { return .comparisonPending }
                 return .comparison(comparison.visit, comparison.panes.map(\.column))
             }
             return .scripture(tabID: tab.id, edition: ChapterEdition(reader))
@@ -303,9 +308,12 @@ struct PresenterView: View {
             if privateNote {
                 Color.black.ignoresSafeArea()
             } else if !paused && !outputHidden && loadedSource != source && !retainsComparisonAudience {
-                ProgressView().controlSize(.small)
-                    .opacity(outputHidden ? 0 : 1)
-                    .accessibilityHidden(outputHidden)
+                // Keep transitions quiet for the audience. Never show a
+                // previous note, or claim a chapter is missing during a read.
+                switch source {
+                case .comparison, .comparisonPending: comparisonBackdrop
+                default: ProgressView().controlSize(.small)
+                }
             } else {
                 audienceContent
                     .id(audienceMountIdentity)
@@ -532,12 +540,18 @@ struct PresenterView: View {
                 .padding(40).padding(.bottom, 16)
                 .frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
             }
+        case .preparingComparison:
+            comparisonBackdrop
         case .missing(let message):
             ContentUnavailableView("Nothing to Present", systemImage: "rectangle.on.rectangle", description: Text(message))
         case .idle:
             ContentUnavailableView("Ready to Present", systemImage: "rectangle.on.rectangle",
                                    description: Text("Choose Scripture, a note or a lexicon entry in the main window."))
         }
+    }
+
+    private var comparisonBackdrop: some View {
+        Color.clear.accessibilityElement().accessibilityLabel("Preparing comparison")
     }
 
     private func comparisonAudience(_ visit: AppModel.ComparePresentationVisit, panes: [PresentedColumn]) -> some View {
@@ -698,7 +712,7 @@ struct PresenterView: View {
 
     @MainActor private func load(_ request: Request) async {
         guard !request.paused, !Task.isCancelled else { return }
-        if case .comparisonUnavailable = request.source, retainsComparisonAudience { return }
+        if case .comparisonPending = request.source, retainsComparisonAudience { return }
         // Resuming an unchanged document needs only a new follow position.
         // Re-fetching it can erase the audience page controls after the last
         // viewport measurement, particularly on short, stationary chapters.
@@ -715,6 +729,10 @@ struct PresenterView: View {
         case .scripture(_, let edition):
             result = .scripture(edition, await presentVerses(edition, request: request))
         case .comparison(let visit, let columns):
+            guard !columns.isEmpty else {
+                result = .missing("Choose an available passage in Compare.")
+                break
+            }
             var panes: [PresentedColumn] = []
             var editions: [ChapterEdition: [PresentedVerse]] = [:]
             for column in columns {
@@ -734,7 +752,7 @@ struct PresenterView: View {
         case .privateNote: result = .idle
         case .lexicon(let id):
             result = await app.lexicon.entry(id).map(Snapshot.lexicon) ?? .missing("This lexicon entry is not available.")
-        case .comparisonUnavailable: result = .missing("Choose an available passage in Compare.")
+        case .comparisonPending: result = .preparingComparison
         case .idle: result = .idle
         }
         guard !Task.isCancelled, self.request == request else { return }
@@ -747,7 +765,7 @@ struct PresenterView: View {
             session.preview = panes.map { .init(column: $0.column.id, title: $0.column.label) }
         case .lexicon(let entry):
             session.preview = [.init(column: nil, title: entry.strongsNum + " · " + entry.lemma)]
-        case .note, .idle, .missing: session.preview = []
+        case .note, .idle, .missing, .preparingComparison: session.preview = []
         }
         renderedComparisonConfiguration = request.comparisonConfiguration
         renderedAppearance = request.appearance

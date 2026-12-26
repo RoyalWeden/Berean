@@ -4332,7 +4332,9 @@ struct CompareView: View {
             return .init(column: descriptor, verses: selected?.edition == edition ? compareSelection.verses : [],
                          explicitFocus: picked?.verse ?? (isDirect ? compareSelection.focus : nil))
         }
-        guard !panes.isEmpty else { return nil }
+        // nil means the visit is still loading or transferring column IDs.
+        // An empty, validated visit means no saved chapter could be read.
+        guard panes.count == available.count else { return nil }
         let visit = AppModel.ComparePresentationVisit(workspaceID: app.currentSessionId, owner: presentationOwner,
             tabID: tabId, generation: app.navigationGestureGeneration,
             configuration: ComparePresentationConfiguration(state: tab.state, columns: columns))
