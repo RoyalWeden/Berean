@@ -816,7 +816,7 @@ struct NoteDetailView: View {
 
     var body: some View {
         Group {
-            if let note {
+            if let note, note.deletedAt == nil {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         if let icon = note.icon { Text(icon).font(.largeTitle).accessibilityHidden(true) }
@@ -897,6 +897,16 @@ struct NoteDetailView: View {
                 }
                 .ignoresSafeArea(.container, edges: stickyOnTop == nil ? [] : .top)
                 #endif
+            } else if let note, note.deletedAt != nil {
+                ContentUnavailableView {
+                    Label("Note in Trash", systemImage: "trash")
+                } description: {
+                    Text("Restore this note to edit it again.")
+                } actions: {
+                    Button("Restore Note") { restoreFromTrash(note) }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("note-editor-restore-trash")
+                }
             } else {
                 ContentUnavailableView("Note not found", systemImage: "note.text")
             }
@@ -979,12 +989,7 @@ struct NoteDetailView: View {
         .onChange(of: app.noteStrongsBlockSuggest) { invalidateDisabledReferenceSuggestion() }
         .onChange(of: app.noteVerseBlockSuggest) { invalidateDisabledReferenceSuggestion() }
         // Reflect changes made elsewhere (import, version restore, another window) unless this view has unsaved edits.
-        .onChange(of: app.notesRevision) {
-            guard loadedId == noteId, let fresh = try? app.notes?.one(noteId), let note, fresh != note,
-                  !hasDirtyDraft else { return }
-            if stickyOnTop != nil && fresh.deletedAt != nil { dismiss(); return }
-            reload(); lastSnapshot = content
-        }
+        .onChange(of: app.notesRevision) { refreshAfterExternalChange() }
         .onChange(of: scenePhase) { _, phase in
             // A suspended scene may never get to finish the editor's debounce task.
             if phase == .background { saveNow() }
@@ -1013,6 +1018,7 @@ struct NoteDetailView: View {
                         guard saveDraftBeforeNavigation() else { return }
                         performDestination { app.openNote(noteId) }
                     }
+                    .disabled(!ownsLoadedNote)
                 } else {
                     Button {
                         guard saveDraftBeforeNavigation() else { return }
@@ -1040,7 +1046,7 @@ struct NoteDetailView: View {
             }
             if #available(macOS 26.0, *) { ToolbarSpacer(.fixed) }
             #endif
-            if let note {
+            if let note, note.deletedAt == nil {
                 ToolbarItemGroup {
                     Menu {
                         Section("Paragraph") {
@@ -1336,10 +1342,10 @@ struct NoteDetailView: View {
         if performDestination != nil, let note, note.deletedAt == nil {
             app.recordHistory(type: "note", title: note.displayTitle, noteId: note.id)
         }
-        if note?.content.isEmpty == true {
+        if note?.deletedAt == nil, note?.content.isEmpty == true {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, ownsEditorCommands, loadedId == noteId, mountedNoteId == noteId,
-                  content.isEmpty else { return }
+                  note?.deletedAt == nil, content.isEmpty else { return }
             focus = (note?.title.isEmpty ?? true) ? .title : .body
         }
     }
@@ -2016,13 +2022,59 @@ struct NoteDetailView: View {
         lastSnapshot = content
     }
 
+    private func refreshAfterExternalChange() {
+        guard loadedId == noteId, mountedNoteId == noteId, let service = app.notes else { return }
+        let fresh: Note?
+        do { fresh = try service.one(noteId) }
+        catch { return } // A transient read failure does not mean the note was removed.
+        guard fresh != note else { return }
+        if hasDirtyDraft {
+            // Never replace an unsaved editor's baseline. If its other window
+            // just removed the note, protect edits even before the debounce.
+            if fresh == nil || fresh?.deletedAt != nil, let draft = stageRecoveryDraft() {
+                if app.durableNoteDraftRevisions[draftID] != draft.revision {
+                    app.checkpointNoteDraft(draft)
+                }
+            }
+            return
+        }
+        if fresh == nil || fresh?.deletedAt != nil {
+            focus = nil
+            formatRequest = nil
+            showingHistory = false
+            insertingReference = false
+            insertingLink = false
+            saveTask?.cancel()
+            snapshotTask?.cancel()
+            if stickyOnTop != nil { dismiss(); return }
+        }
+        loadDocument(fresh)
+        lastSnapshot = content
+    }
+
+    private func restoreFromTrash(_ deleted: Note) {
+        guard ownsEditorCommands, deleted.id == noteId, loadedId == noteId, mountedNoteId == noteId,
+              !hasDirtyDraft, deleted.deletedAt != nil, let service = app.notes else { return }
+        app.attempt("Couldn’t restore the note") {
+            // A stale button must not restore a later deletion of the same ID.
+            if let row = try service.one(deleted.id), row.deletedAt == deleted.deletedAt {
+                _ = try service.restore(deleted.id)
+            }
+            refreshAfterExternalChange()
+        }
+    }
+
     func reload() {
-        note = try? app.notes?.one(noteId)
+        loadDocument(try? app.notes?.one(noteId))
+    }
+
+    private func loadDocument(_ note: Note?) {
+        self.note = note
         title = note?.title ?? ""
         content = note?.content ?? ""
         idiomFields = note.flatMap { $0.type == "idiom" ? NoteIdiomFields(note: $0) : nil }
         noteSaveError = nil
-        if let note { app.refreshNoteTabTitles(note) }
+        if let note, note.deletedAt == nil { app.refreshNoteTabTitles(note) }
     }
 
     func scheduleSave() {

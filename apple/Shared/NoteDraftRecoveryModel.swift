@@ -94,8 +94,10 @@ extension AppModel {
     }
 
     @discardableResult
-    func checkpointPendingNoteDrafts() -> Bool {
-        let pending = noteDraftRecords.values.filter { durableNoteDraftRevisions[$0.id] != $0.revision }
+    func checkpointPendingNoteDrafts(for noteID: String? = nil) -> Bool {
+        let pending = noteDraftRecords.values.filter {
+            (noteID == nil || $0.noteID == noteID) && durableNoteDraftRevisions[$0.id] != $0.revision
+        }
         var safe = true
         for record in pending { if !checkpointNoteDraft(record) { safe = false } }
         return safe

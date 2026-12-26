@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import BereanNotes
 import BereanSQLite
@@ -77,6 +78,33 @@ struct NoteDraftCASTests {
         #expect(try !notes.update(original.id, draft, ifUnchangedDraft: baseline))
         #expect(try notes.one(original.id) == nil)
         #expect(changes.items.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func stickyDeletionPreservesTheOtherEditorsCheckpoint(unrelatedEdit: Bool) throws {
+        let original = try notes.create(.init(id: "overlap", title: "Reading", content: "Original"), pinned: true).note
+        let draft = NoteDraftRecord(baseline: .init(note: original), title: original.title,
+                                    content: "In progress", updatedAt: 43)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try NoteDraftRecoveryStore(directory: directory)
+        try notes.delete(original.id)
+        try store.write(draft)
+        #expect(try !notes.update(original.id, draft.update, ifUnchangedDraft: draft.baseline))
+        #expect(try notes.one(original.id)?.content == original.content)
+        let recovered = try #require(try NoteDraftRecoveryStore(directory: directory).scan().records.first)
+        #expect(recovered == draft)
+        #expect(try notes.restore(original.id))
+        if unrelatedEdit {
+            // This service deliberately has a fixed clock. Timestamps alone
+            // cannot tell two windows' work apart.
+            _ = try notes.update(original.id, .init(content: "Edited elsewhere"))
+        }
+        let applied = try notes.update(original.id, recovered.update, ifUnchangedDraft: recovered.baseline)
+        #expect(applied == !unrelatedEdit)
+        let final = try #require(try notes.one(original.id))
+        #expect(final.pinned && final.deletedAt == nil)
+        #expect(final.content == (unrelatedEdit ? "Edited elsewhere" : "In progress"))
     }
 
     enum DraftField: CaseIterable {

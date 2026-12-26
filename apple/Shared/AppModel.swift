@@ -637,7 +637,18 @@ final class AppModel {
             try Migrator.migrate(db.connection, backup: { from, _ in try Self.backup(db.connection, from: from) })
             let svc = SessionsService(db: db.connection, now: { Int64(Date().timeIntervalSince1970 * 1000) })
             database = db
-            notes = NotesService(db: db.connection, onChange: { [weak self] _, _, _ in Task { @MainActor in self?.notesRevision += 1 } })
+            notes = NotesService(db: db.connection, onChange: { [weak self] entity, id, operation in
+                Task { @MainActor in
+                    guard let self else { return }
+                    // This window can remove a note while another editor is
+                    // mid-debounce or offscreen. Preserve its original baseline
+                    // before notifying views. A folder deletion reports a batch.
+                    if entity == "note", operation == "delete" || operation == "bulk" {
+                        self.checkpointPendingNoteDrafts(for: operation == "delete" ? id : nil)
+                    }
+                    self.notesRevision += 1
+                }
+            })
             prepareNoteDraftRecovery()
             settingsService = SettingsService(db: db.connection)
             workspaces = WorkspacesService(db: db.connection, now: { Int64(Date().timeIntervalSince1970 * 1000) }, uuid: { Self.newId() }, onChange: { _ in })
