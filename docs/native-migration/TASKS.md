@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC73a.** Test 132 ordered destination pairs, Notes links and Forward, iPhone dock at reading edges and live Presenter privacy. Leave an open Applications copy alone. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
 
 December 26 · CC72. Review groups 1–4 in the [design review](DESIGN-REVIEW-2026-12-26.md) before changing navigation, layouts, search architecture or visual identity. Independent bug work remains in [AI-WORK-QUEUE](AI-WORK-QUEUE.md). Check all [surface inventory](DESIGN-SURFACES.md) gaps with real data fixtures.

@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC73a.** Native Presenter now provides operator controls and a blank screen. Search distinguishes prefix and whole word, and Notes provides a continuation card. Interaction and runtime checks remain separate from compilation. [Evidence and scope](DESIGN-DELIVERY.md).
+
 December 26 · CC72. Native keyboard search result activation, reference summaries and note routing improved. Tab type now remains recognizable when the active document differs from its storage space. The [surface inventory](DESIGN-SURFACES.md) covers secondary features and notes the remaining interactions. No blanket parity or acceptance claim.
 
 **December 22 owner override · voice only.** The native apps must have no AI features except voice. Do not revive Ask Berean, model selection, Ollama, embedding/indexing proposals, generated summaries or answer generation from older tasks. Preserve saved records and deterministic search, links, Study Trail, notes and personal Messages. Keep Berean Voices work, with no Apple voice fallback. See [completion checklist](COMPLETION-CHECKLIST.md) and [reader stress checks](READER-STRESS-2026-12-22.md).

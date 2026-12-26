@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC73a.** Signed builds at 32b50f11. Installer correctly refused to replace an open development app. Integrated Presenter, Notes and search checks recorded. Navigation and mobile shelf work continues. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73.** Deliver the Mac app at `/Applications/Berean Native Dev.app` alongside untouched `/Applications/Berean.app`. After all three signed builds in ~/Berean-native run `npm run native:mac:install -- --built` there, verify the installed app and include the Applications launch path. The standalone rebuild command is `npm run native:mac:install`. Do not force quit any owner process. Phone discovery now uses Xcode JSON. Use `npm run native:ios:device -- --check` without installation or `npm run native:ios:device` for owner installation. These supersede older launch instructions.
 
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.

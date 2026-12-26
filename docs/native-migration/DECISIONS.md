@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC73a.** Leave a running development app untouched. Keep signed products in ~/Berean-native. Presenter requires an explicit saved-note snapshot for an individual visit. History jumps transfer skipped entries to the reverse stack without loading them. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
 
 December 26 · CC72. Owner requested broad design review before further major UI changes. The [design review](DESIGN-REVIEW-2026-12-26.md) records the original proposal. Keep the source document type distinct from its storage space. Do not persist gesture preview images. Close iPhone study sheets before replacing the owning document. Voice-only scope and PDF deferral continue.
