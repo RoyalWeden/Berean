@@ -320,9 +320,12 @@ struct LexiconSearchView: View {
     }
 
     private func savePosition(for requested: ScrollContext) {
-        guard restoredScrollContext == requested, restoredResponseID == response?.generation else { return }
+        // SwiftUI can deliver onDisappear after close or workspace removal.
+        // A disappearing view must not recreate a deleted tab's history.
+        guard restoredScrollContext == requested, restoredResponseID == response?.generation,
+              let tab = app.findTab(tabId) else { return }
         app.lexiconSearchPositions[tabId, default: [:]][requested] = scrollOffset
-        guard let tab = app.findTab(tabId), tab.tabType == .lexicon,
+        guard tab.tabType == .lexicon,
               tab.state["strongsNum"]?.stringValue?.string.isEmpty != false,
               Self.savedContext(tab) == requested else { return }
         if tab.state["searchScrollTop"]?.numberValue != Double(scrollOffset) {

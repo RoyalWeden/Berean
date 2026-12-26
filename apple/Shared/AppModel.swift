@@ -878,7 +878,15 @@ final class AppModel {
     }
     func deleteSession(_ id: String) {
         guard sessions.count > 1, let i = sessions.firstIndex(where: { $0.id == id }) else { return }
-        sessions.remove(at: i)
+        let deleted = sessions.remove(at: i)
+        // A workspace removal bypasses close(_:). Imported workspaces can
+        // share legacy IDs, so keep all visits still owned by a live tab.
+        let remaining = Set(sessions.flatMap(\.allTabs).map(\.id))
+        for tab in deleted.allTabs where !remaining.contains(tab.id) {
+            releaseClosedTabVisits(tab.id)
+            pendingPdfPages.removeValue(forKey: tab.id)
+            pdfDocumentEpochs.removeValue(forKey: tab.id)
+        }
         studyPaneStates = studyPaneStates.filter { $0.key.workspace != id }
         studyMessageDraft?.discard(workspace: id)
         workspaceSpaces.removeValue(forKey: id)
@@ -1317,7 +1325,25 @@ final class AppModel {
         if let keep = findTab(tabId) { select(keep.id, in: keep.spaceId) }
     }
 
-    func close(_ tabId: String) {
+    /// Drop only disposable UI state once a tab has no owner. Navigation
+    /// entries own decoded return data and indirectly retain page previews.
+    /// Do not evict editor drafts, saved positions or other workspaces here.
+    private func releaseClosedTabVisits(_ tabId: String) {
+        navigationHistory.remove(tabId)
+        historyBrowseOptions.removeValue(forKey: tabId)
+        historyReturnRows.removeValue(forKey: tabId)
+        noteListReturnTabs.removeValue(forKey: tabId)
+        notesBrowseOptions.removeValue(forKey: tabId)
+        notesFolderPositions.removeValue(forKey: tabId)
+        notesSearchOffsets.removeValue(forKey: tabId)
+        notesSearchReturnRows.removeValue(forKey: tabId)
+        scriptureReadingPositions.removeValue(forKey: tabId)
+        lexiconSearchPositions.removeValue(forKey: tabId)
+        lexiconSearches.removeValue(forKey: tabId)
+        if scriptureHistoryRestore?.tabID == tabId { scriptureHistoryRestore = nil }
+        if scriptureJumpRequest?.tabID == tabId { scriptureJumpRequest = nil }
+        discardYouTubePage(for: tabId)
+        youtubePageEpochs.removeValue(forKey: tabId)
         invalidateScriptureEditionSelection(in: tabId)
         lexiconPanelHistory.removeValue(forKey: tabId)
         searchViewportRecords.removeValue(forKey: tabId)
@@ -1339,31 +1365,35 @@ final class AppModel {
         lexiconOccurrenceReturns.removeValue(forKey: tabId)
         if compareHistoryRestore?.tabID == tabId { compareHistoryRestore = nil }
         studyVerseFocus.removeValue(forKey: tabId)
-        studyPaneStates.removeValue(forKey: .init(workspace: currentSessionId, tab: tabId))
         dailyCalendarPages.removeValue(forKey: tabId)
+    }
+
+    func close(_ tabId: String) {
+        guard findTab(tabId) != nil else { return }
         let wasActive = activeTab?.id == tabId
         let ordered = orderedTabs
         let recent = recentTabIDs(in: currentSessionId)
         let returnID = TabCloseDestination.resolve(closing: tabId, ordered: ordered.map(\.id), recent: recent)
         if wasActive { advanceNavigationGestureGeneration() }
-        navigationHistory.remove(tabId)
+        studyPaneStates.removeValue(forKey: .init(workspace: currentSessionId, tab: tabId))
+        let shared = sessions.contains { session in
+            session.id != currentSessionId && session.allTabs.contains { $0.id == tabId }
+        }
+        if !shared { releaseClosedTabVisits(tabId) }
         defer {
             if wasActive, let id = returnID, let previous = findTab(id) { select(id, in: previous.spaceId, rememberPrevious: false) }
         }
         for sp in SpaceId.allCases {
             guard var list = sessions[sessionIndex].tabs[sp], let idx = list.firstIndex(where: { $0.id == tabId }) else { continue }
-            if scriptureHistoryRestore?.tabID == tabId { scriptureHistoryRestore = nil }
             let closed = list.remove(at: idx)
             sessions[sessionIndex].tabs[sp] = list
-            if Self.pdfDocumentID(in: closed) != nil {
+            if !shared, Self.pdfDocumentID(in: closed) != nil {
                 // Archive restoration retains the original ID, including on an immediate return.
                 invalidatePdfDocument(for: tabId)
-            } else {
+            } else if !shared {
                 pendingPdfPages.removeValue(forKey: tabId)
                 pdfDocumentEpochs.removeValue(forKey: tabId)
             }
-            discardYouTubePage(for: tabId)
-            youtubePageEpochs.removeValue(forKey: tabId)
             if activeTabId(in: sp) == tabId { sessions[sessionIndex].activeTabId[sp] = list.isEmpty ? nil : list[min(idx, list.count - 1)].id }
             if closed.tabType == .note, let id = closed.state["noteId"]?.stringValue?.string {
                 finalizeNoteIfClosed(id)

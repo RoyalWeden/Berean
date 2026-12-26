@@ -297,15 +297,73 @@ enum StudyRouteCheck {
             app.goBack()
             expect(place() == before, "undo type \(kind)")
         }
+        // Warm multiple return paths per scratch tab. The live sibling must
+        // survive memory pressure, closing other tabs and deleting a workspace.
+        func warmVisits(_ id: String, count: Int) {
+            for index in 0..<count {
+                let text = "QA-\(index)"
+                let location = NotesFolderScrollContext(location: text, sort: "modified", grouping: "none",
+                                                        layout: "list", type: "all", status: "")
+                var options = NotesHomeView.BrowseOptions()
+                options.query = text
+                let key = NotesHomeView.SearchPosition(folder: nil, options: options, sort: "modified")
+                app.notesSearchOffsets[id, default: [:]][key] = CGFloat(index)
+                app.notesSearchReturnRows[id, default: [:]][key] = text
+                app.notesFolderPositions[id, default: [:]][location] = text
+                app.lexiconSearchPositions[id, default: [:]][.init(query: text, lang: "all")] = CGFloat(index)
+                app.lexiconScrollOffsets[id, default: [:]][text] = CGFloat(index)
+                app.compareScrollOffsets[id, default: [:]][text] = CGFloat(index)
+                app.scriptureReadingPositions[id, default: [:]][text] = ScriptureReadingPosition(offset: CGFloat(index), verse: 3)
+            }
+            app.lexiconSearches[id] = ("word", "all")
+            app.notesBrowseOptions[id] = NotesHomeView.BrowseOptions()
+            app.historyBrowseOptions[id] = HistoryView.BrowseOptions()
+            app.historyReturnRows[id] = "row"
+        }
+        func visitCount(_ id: String) -> Int {
+            let totals = [app.notesSearchOffsets[id]?.count, app.notesSearchReturnRows[id]?.count,
+                          app.notesFolderPositions[id]?.count, app.lexiconSearchPositions[id]?.count,
+                          app.lexiconScrollOffsets[id]?.count, app.compareScrollOffsets[id]?.count,
+                          app.scriptureReadingPositions[id]?.count]
+            let flags = [app.lexiconSearches[id] != nil, app.notesBrowseOptions[id] != nil,
+                         app.historyBrowseOptions[id] != nil, app.historyReturnRows[id] != nil]
+            return totals.compactMap { $0 }.reduce(0, +) + flags.filter { $0 }.count
+        }
+        warmVisits(sibling.id, count: 2)
+        let survivingVisits = visitCount(sibling.id)
+        app.releaseInactiveCaches()
+        expect(survivingVisits == 18 && visitCount(sibling.id) == survivingVisits,
+               "memory trim lost a live tab's return state")
         for (label, open) in routes {
             open()
             let origin = place()
             app.visitScripture(passage, intent: .newTab)
             guard let added = app.activeTab, added.id != target.id else { expect(false, "explicit new from \(label)"); continue }
             expect(app.session.allTabs.count == count + 1 && !app.canGoBack, "new tab history \(label)")
+            warmVisits(added.id, count: 128)
+            expect(visitCount(added.id) == 900, "did not seed visits for \(label)")
             app.close(added.id)
+            expect(visitCount(added.id) == 0 && visitCount(sibling.id) == survivingVisits, "leaked closed visits for \(label)")
             expect(app.activeTab?.id == target.id && place() == origin, "close returns to \(label)")
         }
+        let originalWorkspace = app.currentSessionId
+        let beforeScratchWorkspace = app.tabNavEntryCount
+        app.newSession(named: "QA disposable return history")
+        if let scratch = app.activeTab, app.currentSessionId != originalWorkspace {
+            let disposable = app.currentSessionId
+            app.openSearch("scratch history", intent: .currentTab)
+            app.openLexicon("G3056", intent: .currentTab)
+            warmVisits(scratch.id, count: 128)
+            expect(app.tabNavEntryCount > beforeScratchWorkspace && visitCount(scratch.id) == 900,
+                   "fixture did not warm detached workspace")
+            app.switchSession(originalWorkspace)
+            expect(visitCount(scratch.id) == 900, "switching workspace released open tabs")
+            app.deleteSession(disposable)
+            expect(visitCount(scratch.id) == 0 && app.tabNavEntryCount == beforeScratchWorkspace,
+                   "deleted workspace retained a tab's navigation history or return keys")
+            expect(visitCount(sibling.id) == survivingVisits && app.session.allTabs.count == count,
+                   "workspace cleanup touched surviving tabs")
+        } else { expect(false, "missing disposable QA workspace") }
         log("MATRIX \(routes.count * (routes.count - 1)) ordered routes \(checks) checks \(failures) failures")
         app.togglePin(target.id)
         app.select(target.id, in:app.findTab(target.id)?.spaceId ?? .notes)
