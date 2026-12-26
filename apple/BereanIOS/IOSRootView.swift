@@ -253,6 +253,7 @@ struct IOSRootView: View {
         .background { IOSHistorySnapshotSource(controller: historySnapshotSource) }
         .onAppear {
             let source = historySnapshotSource
+            source.didDisplay(app.navigationGestureGeneration)
             app.navigationPageCapture = (source.id, { [weak source] in
                 guard let source else { return nil }
                 return source.frozenOutgoing ?? source.presentedSource ?? source.capture()
@@ -266,14 +267,15 @@ struct IOSRootView: View {
                     }
                 }
                 return true
-            })
+            }, { [weak source] in source?.renderedGeneration })
+        }
+        .onChange(of: app.navigationGestureGeneration) { _, generation in
+            // Mark the generation SwiftUI has actually applied. Deferring
+            // another turn loses already-visible pages during quick reversals.
+            historySnapshotSource.didDisplay(generation)
         }
         .onChange(of: goRequest == nil) { _, closed in
-            if closed {
-                DispatchQueue.main.async {
-                    if goRequest == nil { historySnapshotSource.presentedSource = nil }
-                }
-            }
+            if closed { releaseClosedGoPreview() }
         }
         .onChange(of: scenePhase) { _, phase in
             // A suspended/cancelled gesture must never commit on return from background.
@@ -510,11 +512,24 @@ struct IOSRootView: View {
     }
 
     private func openGo(newTab: Bool = false) {
-        historySnapshotSource.presentedSource = historySnapshotSource.capture()
+        historySnapshotSource.presentedSource = !newTab && app.activeTab != nil
+            && historySnapshotSource.renderedGeneration == app.navigationGestureGeneration
+            ? historySnapshotSource.capture() : nil
         GoTip().invalidate(reason: .actionPerformed)   // the hint has done its job once Go is used
         // Presentation and destination intent travel together. Separate state
         // variables can leave a newly presented sheet with the previous mode.
         goRequest = GoRequest(newTab: newTab)
+        // A presentation cancelled before the next display pass won't
+        // trigger onChange. Don't retain the outgoing page in that case.
+        if historySnapshotSource.presentedSource != nil { releaseClosedGoPreview() }
+    }
+
+    private func releaseClosedGoPreview() {
+        // Go closes its sheet immediately before executing the route. Keep
+        // the unobscured source until that synchronous navigation finishes.
+        DispatchQueue.main.async {
+            if goRequest == nil { historySnapshotSource.presentedSource = nil }
+        }
     }
 
     private var browserDockDestination: IOSBrowserSearchDockContext.Destination? {

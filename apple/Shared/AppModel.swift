@@ -1436,6 +1436,7 @@ final class AppModel {
         for sp in SpaceId.allCases {
             guard let idx = sessions[sessionIndex].tabs[sp]?.firstIndex(where: { $0.id == tabId }) else { continue }
             let before = sessions[sessionIndex].tabs[sp]![idx]
+            let sourceGeneration = navigationGestureGeneration
             change(&sessions[sessionIndex].tabs[sp]![idx])
             // Capture in the same mutation, before navigation/history or persistence can run.
             // A disappearing Search view must not cancel an options-save task.
@@ -1488,7 +1489,8 @@ final class AppModel {
                    Self.selectionLocation(before) != Self.selectionLocation(after) {
                     sessions[sessionIndex].tabs[sp]![idx].state.remove("nativeSelectedVerses")
                 }
-                recordHistoryLocation(historyLocation(before), in: tabId, limit: tabNavMaxStack, capturePreview: capturePreview)
+                recordHistoryLocation(historyLocation(before), in: tabId, limit: tabNavMaxStack,
+                                      capturePreview: capturePreview, sourceGeneration: sourceGeneration)
             }
             if Self.pdfDocumentID(in: before) != Self.pdfDocumentID(in: after) {
                 invalidatePdfDocument(for: tabId)
@@ -1525,32 +1527,36 @@ final class AppModel {
     #if os(iOS)
     /// Read-only page images belong to this process, never the library or sync payload.
     @ObservationIgnored weak var chapterSwipePreview: ChapterSwipeDeck?
-    @ObservationIgnored var navigationPageCapture: (owner: UUID, capture: () -> UIImage?, beginChapter: () -> Bool)?
-    @ObservationIgnored private let navigationPageImages = NavigationPageStore()
+    @ObservationIgnored var navigationPageCapture: (owner: UUID, capture: () -> UIImage?, beginChapter: () -> Bool, rendered: () -> UInt64?)?
+    @ObservationIgnored private let navigationPageImages = NavigationPageImages<UIImage> { image in
+        autoreleasepool { image.jpegData(compressionQuality: 0.85) }
+    }
 
     func historyPagePreview(forward: Bool) -> (title: String, image: UIImage?)? {
         guard let tab = activeTab, let target = navigationHistory.peek(in: tab.id, forward: forward) else { return nil }
-        let image = target.page.data.flatMap { UIImage(data: $0) }
+        let image = navigationPageImages.pending(in: target.page) ?? target.page.data.flatMap { UIImage(data: $0) }
         return (target.tab.navigationLabel, image)
     }
 
-    private func captureHistoryPage(_ location: TabHistoryLocation) {
-        guard activeTab?.id == location.tab.id, let image = chapterSwipePreview?.outgoing ?? navigationPageCapture?.capture(),
-              let data = image.jpegData(compressionQuality: 0.85), data.count <= 4_000_000 else { return }
-        navigationPageImages.store(data, in: location.page)
+    private func captureHistoryPage(_ location: TabHistoryLocation, generation: UInt64) {
+        // A second synchronous jump can happen before the first destination
+        // was rendered. Do not give the new visit pixels from the prior note.
+        guard activeTab?.id == location.tab.id, let source = navigationPageCapture,
+              source.rendered() == generation,
+              let image = chapterSwipePreview?.outgoing ?? source.capture() else { return }
+        navigationPageImages.capture(image, in: location.page)
     }
     #endif
 
-    private func recordHistoryLocation(_ location: TabHistoryLocation, in tabID: String, limit: Int, capturePreview: Bool = true) {
+    private func recordHistoryLocation(_ location: TabHistoryLocation, in tabID: String, limit: Int,
+                                       capturePreview: Bool = true, sourceGeneration: UInt64) {
         navigationHistory.record(location, in: tabID, limit: limit)
         #if os(iOS)
         // Recording first releases abandoned Forward pages. A duplicate
         // location keeps the original stack entry, so refresh its image.
         guard capturePreview, let saved = navigationHistory.peek(in: tabID, forward: false) else { return }
-        if let captured = location.page.data {
-            if saved.page !== location.page { navigationPageImages.store(captured, in: saved.page) }
-        } else {
-            captureHistoryPage(saved)
+        if !navigationPageImages.reuse(from: location.page, in: saved.page) {
+            captureHistoryPage(saved, generation: sourceGeneration)
         }
         #endif
     }
@@ -1666,10 +1672,11 @@ final class AppModel {
             return true
         }
         let previous = historyLocation(current)
+        let sourceGeneration = navigationGestureGeneration
         #if os(iOS)
         // A cross-Space replacement removes the host from activeSpace before recording history.
         // Capture while the outgoing host still owns this scene.
-        if current.spaceId != space { captureHistoryPage(previous) }
+        if current.spaceId != space { captureHistoryPage(previous, generation: sourceGeneration) }
         #endif
         let distinctOrigin = origin?.id == current.id ? nil : origin
         let destination = BereanWorkspace.Tab(id: current.id, spaceId: space, type: type.rawValue,
@@ -1681,7 +1688,7 @@ final class AppModel {
         if scriptureHistoryRestore?.tabID == current.id { scriptureHistoryRestore = nil }
         if compareHistoryRestore?.tabID == current.id { compareHistoryRestore = nil }
         advanceNavigationGestureGeneration()
-        recordHistoryLocation(previous, in: current.id, limit: tabNavMaxStack)
+        recordHistoryLocation(previous, in: current.id, limit: tabNavMaxStack, sourceGeneration: sourceGeneration)
         noteListReturnTabs.removeValue(forKey: current.id)
         notesBrowseOptions.removeValue(forKey: current.id)
         dailyCalendarPages.removeValue(forKey: current.id)
@@ -2460,7 +2467,7 @@ final class AppModel {
         guard let location = navigationHistory.traverse(in: current.id, current: outgoing, forward: forward, steps: steps) else { return }
         #if os(iOS)
         navigationPageImages.discard(location.page)
-        captureHistoryPage(outgoing)
+        captureHistoryPage(outgoing, generation: navigationGestureGeneration)
         #endif
         advanceNavigationGestureGeneration()
         restoreLocation(location, for: current.id)
@@ -2784,6 +2791,7 @@ final class AppModel {
                     intent: TabOpeningIntent = .automatic) {
         guard mayChangePane() else { return }
         let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
+        let sourceGeneration = navigationGestureGeneration
         let previous = disposition == .newTab ? nil : activeTab.map(historyLocation)
         openNotesHome(newTab: newTab, preferActiveTab: preferActiveTab, preserveSearch: true, intent: intent)
         guard let tab = activeTab else { return }
@@ -2792,14 +2800,19 @@ final class AppModel {
         options.searchEverywhere = true
         notesBrowseOptions[tab.id] = options
         notesSearchSeed += 1
-        if let previous { recordAuxiliaryLocationChange(from: previous) }
+        if let previous { recordAuxiliaryLocationChange(from: previous, sourceGeneration: sourceGeneration) }
     }
 
     /// Query/filter options live outside tab JSON, but still belong to in-tab history.
-    private func recordAuxiliaryLocationChange(from previous: TabHistoryLocation) {
+    private func recordAuxiliaryLocationChange(from previous: TabHistoryLocation, sourceGeneration: UInt64? = nil) {
         guard let tab = activeTab, tab.id == previous.tab.id, previous != historyLocation(tab) else { return }
+        // Changing Space or leaving an editor already saved the outgoing page.
+        // Only query-only visits need the extra recording below.
+        if let sourceGeneration, navigationGestureGeneration != sourceGeneration,
+           navigationHistory.peek(in: tab.id, forward: false) == previous { return }
+        let generation = sourceGeneration ?? navigationGestureGeneration
         advanceNavigationGestureGeneration()
-        recordHistoryLocation(previous, in: tab.id, limit: tabNavMaxStack)
+        recordHistoryLocation(previous, in: tab.id, limit: tabNavMaxStack, sourceGeneration: generation)
     }
 
     func openNotesHome(newTab: Bool = false, preferActiveTab: Bool = false, preserveSearch: Bool = false,
@@ -2807,13 +2820,14 @@ final class AppModel {
         guard mayChangePane() else { return }
         let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
         if disposition == .currentTab {
+            let sourceGeneration = navigationGestureGeneration
             let previous = activeTab.map(historyLocation)
             var state = JSObject(); state["noteId"] = .null; state["listFolderId"] = .null
             if replaceCurrentTab(.note, in: .notes, title: "Notes", state: state) {
                 if !preserveSearch, let tab = activeTab {
                     notesBrowseOptions[tab.id] = NotesHomeView.BrowseOptions()
                     notesSearchSeed += 1
-                    if let previous { recordAuxiliaryLocationChange(from: previous) }
+                    if let previous { recordAuxiliaryLocationChange(from: previous, sourceGeneration: sourceGeneration) }
                 }
                 return
             }

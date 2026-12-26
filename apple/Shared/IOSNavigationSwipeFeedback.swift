@@ -302,8 +302,16 @@ struct ChapterSwipeCard: View {
 final class IOSHistorySnapshotController {
     let id = UUID()
     weak var anchor: UIView?
+    private(set) var renderedGeneration: UInt64?
     var frozenOutgoing: UIImage?
     var presentedSource: UIImage?
+
+    func didDisplay(_ generation: UInt64) {
+        // A sheet may disappear in the same run-loop turn as its source.
+        // Its undimmed preview belongs to exactly one visit.
+        if renderedGeneration != generation { presentedSource = nil }
+        renderedGeneration = generation
+    }
 
     func capture() -> UIImage? {
         guard let window = anchor?.window, !window.isHidden,
