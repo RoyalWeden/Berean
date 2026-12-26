@@ -541,6 +541,7 @@ struct NotesHomeView: View {
             NavigationStack {
                 VStack(spacing: 16) {
                     DatePicker("Date", selection: $newDailyDate, displayedComponents: .date)
+                        .environment(\.calendar, DailyNotePreferences.calendar)
                         .datePickerStyle(.graphical)
                         .frame(maxWidth: 360)
                     Button("Open Daily Note") {

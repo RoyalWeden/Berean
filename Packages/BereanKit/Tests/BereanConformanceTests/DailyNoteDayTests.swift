@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 import BereanNotes
+import BereanSQLite
+import BereanStore
 
 struct DailyNoteDayTests {
     @Test func sunriseOnDaylightSavingTransitionAndMonthBoundary() throws {
@@ -35,6 +37,35 @@ struct DailyNoteDayTests {
 }
 
 @Suite("daily note display title") struct DailyDisplayTitleTests {
+    @Test func calendarKeysAreCivilDaysAndInvalidDatesNeverRollForward() {
+        let day = "2024-02-29"
+        #expect(NotesService.dailyDateKey("Daily — February 29, 2024") == day)
+        #expect(NotesService.dailyDateKey("Journal — February 29, 2024") == day)
+        #expect(NotesService.isValidDailyDateKey(day))
+        #expect(NotesService.dailyDisplayTitle(day) == "Thursday, February 29, 2024")
+        for bad in ["0000-01-01", "2024-02-30", "2023-02-29", "2025-06-31", "2025-13-01", "2026-01-01x"] {
+            #expect(!NotesService.isValidDailyDateKey(bad))
+            #expect(NotesService.dailyDisplayTitle(bad) == nil)
+        }
+        // Keep the original library identity even for a malformed old key.
+        #expect(NotesService.dailyDateKey("Daily — 2023-02-29") == "2023-02-29")
+    }
+
+    @Test func staleTimelineCellCannotRevealAnotherDayOrTrashedText() throws {
+        let db = try SQLiteConnection(readWritePath: ":memory:", create: true)
+        try Migrator.migrate(db)
+        let notes = NotesService(db: db)
+        let item = try notes.create(.init(type: "general", title: "Journal — January 9, 2026", content: "Day nine")).note
+        #expect(try notes.dailyNote(id: item.id, on: "2026-01-09")?.content == "Day nine")
+        #expect(try notes.dailyNote(id: item.id, on: "2026-01-08") == nil)
+        try notes.delete(item.id)
+        #expect(try notes.dailyNote(id: item.id, on: "2026-01-09") == nil)
+        #expect(try notes.restore(item.id))
+        #expect(try notes.dailyNote(id: item.id, on: "2026-01-09")?.id == item.id)
+        try db.run("UPDATE notes SET title = '2026-01-09' WHERE id = ?", [.text(item.id)])
+        #expect(try notes.dailyNote(id: item.id, on: "2026-01-09") == nil)
+    }
+
     @Test func weekdayAndSabbath() {
         #expect(NotesService.dailyDisplayTitle("2026-11-13") == "Friday, November 13, 2026")
         #expect(NotesService.dailyDisplayTitle("2026-11-14") == "Sabbath, November 14, 2026")

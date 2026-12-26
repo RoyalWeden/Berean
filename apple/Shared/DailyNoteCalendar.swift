@@ -16,15 +16,12 @@ struct DailyNoteCalendar: View {
     @State private var indexError = false
     @State private var showLocation = false
     @State private var showMonthPicker = false
+    @State private var retryIndex = 0
     @State private var timelineStart: Date?
     @State private var weekAnchor: Date?
     @AppStorage(DailyNotePreferences.locationKey) private var storedLocation = ""
 
-    private static var calendar: Calendar {
-        var calendar = DailyNoteDay.localCalendar
-        calendar.locale = .autoupdatingCurrent
-        return calendar
-    }
+    private static var calendar: Calendar { DailyNotePreferences.calendar }
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
 
     private func month(for today: Date) -> Date {
@@ -42,7 +39,7 @@ struct DailyNoteCalendar: View {
 
     private func days(in month: Date) -> [Date] {
         let calendar = Self.calendar
-        let leading = calendar.component(.weekday, from: month) - 1
+        let leading = DailyNotePreferences.weekOffset(month, in: calendar)
         let count = calendar.range(of: .day, in: .month, for: month)?.count ?? 0
         let cells = ((leading + count + 6) / 7) * 7
         return (0..<cells).compactMap { calendar.date(byAdding: .day, value: $0 - leading, to: month) }
@@ -51,15 +48,15 @@ struct DailyNoteCalendar: View {
     private func days(inWeekOf date: Date) -> [Date] {
         let calendar = Self.calendar
         let day = calendar.startOfDay(for: date)
-        let leading = calendar.component(.weekday, from: day) - 1
+        let leading = DailyNotePreferences.weekOffset(day, in: calendar)
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - leading, to: day) }
     }
 
     private func periodTitle(month: Date, week: [Date]) -> String {
         guard let first = week.first, let last = week.last else {
-            return month.formatted(.dateTime.month(.wide).year())
+            return month.formatted(DailyNotePreferences.dateStyle.month(.wide).year())
         }
-        let style: Date.FormatStyle = .dateTime.month(.abbreviated).day()
+        let style = DailyNotePreferences.dateStyle.month(.abbreviated).day()
         if Self.calendar.isDate(first, equalTo: last, toGranularity: .year) {
             return "\(first.formatted(style)) – \(last.formatted(style.year()))"
         }
@@ -78,7 +75,7 @@ struct DailyNoteCalendar: View {
         .onAppear { timelineStart = app.dailyTimelinePositions[tabId] }
         .sheet(isPresented: $showLocation) { DailyNoteLocationSettings(storedLocation: $storedLocation) }
         .navigationTitle("Calendar")
-        .task(id: app.notesRevision) {
+        .task(id: [app.notesRevision, retryIndex]) {
             do {
                 let dates = try app.notes?.dailyDates() ?? []
                 notes = Dictionary(uniqueKeysWithValues: dates.map { ($0.dateKey, DailyEntry(noteId: $0.noteId, length: $0.length)) })
@@ -104,7 +101,7 @@ struct DailyNoteCalendar: View {
                     Button { step(1, from: month) } label: { Label("Next \(period)", systemImage: "chevron.right").labelStyle(.iconOnly) }
                 }
                 LazyVGrid(columns: columns, spacing: 4) {
-                    ForEach(Array(Self.calendar.veryShortStandaloneWeekdaySymbols.enumerated()), id: \.offset) { _, symbol in
+                    ForEach(Array(DailyNotePreferences.weekdays.enumerated()), id: \.offset) { _, symbol in
                         Text(symbol).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
                     }
                     ForEach(week.isEmpty ? days(in: month) : week, id: \.self) { day in
@@ -113,7 +110,10 @@ struct DailyNoteCalendar: View {
                     }
                 }
                 if indexError {
-                    Text("Could not load daily notes.").foregroundStyle(.secondary)
+                    HStack {
+                        Text("Couldn’t load daily notes.").foregroundStyle(.secondary)
+                        Button("Try Again") { retryIndex += 1 }
+                    }
                 }
                 HStack {
                     Button("Current \(period)") {
@@ -177,7 +177,8 @@ struct DailyNoteCalendar: View {
             let key = DailyNoteDay.dateKey(date)
             let entry = notes[key]
             DailyTimelineRow(date: date, isToday: Self.calendar.isDate(date, inSameDayAs: today),
-                             noteId: entry?.noteId, indexError: indexError, calendarTabID: tabId) {
+                             noteId: entry?.noteId, indexError: indexError, calendarTabID: tabId,
+                             retry: { retryIndex += 1 }) {
                 app.dailyTimelinePositions[tabId] = date
                 saveMonth(nil, selected: key)
                 app.openDailyNote(key, fromCalendar: tabId)
@@ -233,7 +234,7 @@ struct DailyNoteCalendar: View {
             .contentShape(.rect)
         }
         .buttonStyle(.interactivePlain)
-        .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
+        .accessibilityLabel(date.formatted(DailyNotePreferences.dateStyle.weekday(.wide).month(.wide).day().year()))
         .accessibilityValue([today ? "Today" : nil, notes[key] == nil ? "No note" : "Daily note"].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -340,12 +341,23 @@ private struct DailyTimelineRow: View {
     let noteId: String?
     let indexError: Bool
     let calendarTabID: String
+    let retry: () -> Void
     let open: () -> Void
     @State private var note: Note?
     @State private var failed = false
+    @State private var loaded: Request?
+
+    private struct Request: Equatable {
+        let key: String
+        let id: String?
+        let revision: Int
+        let indexError: Bool
+    }
 
     var body: some View {
-        let dateLabel = date.formatted(date: .complete, time: .omitted)
+        let dateLabel = date.formatted(DailyNotePreferences.dateStyle.weekday(.wide).month(.wide).day().year())
+        let request = Request(key: DailyNoteDay.dateKey(date), id: noteId,
+                              revision: app.notesRevision, indexError: indexError)
         let action = noteId == nil ? "Create Daily Note" : "Open Daily Note"
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -366,8 +378,20 @@ private struct DailyTimelineRow: View {
                 .help(action)
                 .disabled(indexError)
             }
-            if let note, !note.content.isEmpty {
-                MarkdownText(note.content)
+            if indexError || (loaded == request && failed) {
+                HStack {
+                    Text("Couldn’t load this day.").foregroundStyle(.secondary)
+                    Button("Try Again") {
+                        retry()
+                        loadNote(request)
+                    }
+                }
+            } else if noteId == nil {
+                Text("No note for this day").foregroundStyle(.secondary)
+            } else if loaded != request {
+                ProgressView().controlSize(.small)
+            } else if let note, !note.content.isEmpty {
+                RichNotePreview(source: note.content, textId: note.textId, identity: note.id)
                     .textSelection(.enabled)
                     .environment(\.openURL, OpenURLAction { url in
                         let route = DeepLink.parse(url.absoluteString, hermas: app.hermasEdition)
@@ -376,25 +400,27 @@ private struct DailyTimelineRow: View {
                         app.openBereanLink(route, returningTo: calendarTabID)
                         return .handled
                     })
-            } else if failed || indexError {
-                Text("Could not load daily note.").foregroundStyle(.secondary)
-            } else if noteId == nil {
-                Text("No note for this day").foregroundStyle(.secondary)
-            } else if note == nil {
-                ProgressView().controlSize(.small)
             } else {
                 Text("Empty note").foregroundStyle(.secondary)
             }
             Divider()
         }
-        .task(id: noteId) { loadNote() }
-        .onChange(of: app.notesRevision) { _, _ in loadNote() }
+        .task(id: request) {
+            guard !Task.isCancelled else { return }
+            loadNote(request)
+        }
     }
 
-    private func loadNote() {
+    private func loadNote(_ request: Request) {
+        loaded = request
+        guard let id = request.id, !request.indexError else {
+            note = nil
+            failed = false
+            return
+        }
         do {
-            note = try noteId.flatMap { try app.notes?.one($0) }
-            failed = noteId != nil && note == nil
+            note = try app.notes?.dailyNote(id: id, on: request.key)
+            failed = note == nil
         } catch {
             note = nil
             failed = true
@@ -460,6 +486,31 @@ private struct CalendarMonthPicker: View {
 
 enum DailyNotePreferences {
     static let locationKey = "dailyNoteSunriseCoordinates"
+
+    /// Both calendar surfaces use Gregorian day numbers and localized names.
+    /// Keep their headings, first weekday and accessibility dates in agreement.
+    static var calendar: Calendar {
+        var calendar = DailyNoteDay.localCalendar
+        calendar.locale = .autoupdatingCurrent
+        calendar.firstWeekday = Calendar.autoupdatingCurrent.firstWeekday
+        return calendar
+    }
+
+    static var dateStyle: Date.FormatStyle {
+        var style: Date.FormatStyle = .dateTime
+        style.calendar = calendar
+        return style
+    }
+
+    static var weekdays: [String] {
+        let calendar = Self.calendar
+        let labels = calendar.veryShortStandaloneWeekdaySymbols
+        return (0..<7).map { labels[($0 + calendar.firstWeekday - 1) % 7] }
+    }
+
+    static func weekOffset(_ date: Date, in calendar: Calendar) -> Int {
+        (calendar.component(.weekday, from: date) - calendar.firstWeekday + 7) % 7
+    }
 
     static func location(_ stored: String) -> DailyNoteDay.Location? {
         let fields = stored.split(separator: ",")

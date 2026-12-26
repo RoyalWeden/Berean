@@ -328,10 +328,17 @@ extension AppModel {
 
     func openDailyNote(_ key: String, fromCalendar source: String? = nil, newTab: Bool = false, preferActiveTab: Bool = false,
                       intent: TabOpeningIntent = .automatic) {
+        guard NotesService.isValidDailyDateKey(key) else {
+            userMessage = "Choose a valid date for this daily note."
+            return
+        }
         guard let notes else {
             userMessage = "The notes library is unavailable."
             return
         }
+        // Save pending edits before resolving the day. A draft may itself be
+        // the requested entry, and a failed save must not create an empty one.
+        guard mayChangePane() else { return }
         do {
             if let hit = try notes.dailyDates().first(where: { $0.dateKey == key }) {
                 openNote(hit.noteId, newTab: newTab, fromList: source, preferActiveTab: preferActiveTab, intent: intent)

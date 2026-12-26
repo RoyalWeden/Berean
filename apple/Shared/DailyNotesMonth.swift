@@ -9,24 +9,19 @@ struct DailyNotesMonth: View {
     let openDay: (Date) -> Void
     @State private var displayed = DailyNotePreferences.today()
 
-    private var calendar: Calendar {
-        var calendar = DailyNoteDay.localCalendar
-        calendar.locale = .autoupdatingCurrent
-        calendar.firstWeekday = Calendar.autoupdatingCurrent.firstWeekday
-        return calendar
-    }
+    private var calendar: Calendar { DailyNotePreferences.calendar }
 
     var body: some View {
         let month = calendar.dateInterval(of: .month, for: displayed)?.start ?? displayed
-        let leading = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
+        let leading = DailyNotePreferences.weekOffset(month, in: calendar)
         let count = calendar.range(of: .day, in: .month, for: month)?.count ?? 0
-        let weekdays = calendar.veryShortStandaloneWeekdaySymbols
+        let weekdays = DailyNotePreferences.weekdays
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Button { step(-1) } label: { Label("Previous Month", systemImage: "chevron.left") }
                     .labelStyle(.iconOnly).frame(width: 44, height: 44)
                 Button { chooseDate(displayed) } label: {
-                    Text(month.formatted(.dateTime.month(.wide).year())).font(.headline)
+                    Text(month.formatted(DailyNotePreferences.dateStyle.month(.wide).year())).font(.headline)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 Button { step(1) } label: { Label("Next Month", systemImage: "chevron.right") }
@@ -35,7 +30,7 @@ struct DailyNotesMonth: View {
             .buttonStyle(.interactivePlain)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
                 ForEach(0..<7, id: \.self) { index in
-                    Text(weekdays[(index + calendar.firstWeekday - 1) % 7])
+                    Text(weekdays[index])
                         .font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
                 }
                 ForEach(0..<(leading + count), id: \.self) { index in
@@ -80,7 +75,7 @@ struct DailyNotesMonth: View {
             .contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.interactivePlain)
-        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
+        .accessibilityLabel(day.formatted(DailyNotePreferences.dateStyle.weekday(.wide).month(.wide).day().year()))
         .accessibilityHint(hasNote ? "Open existing daily note" : "Create daily note")
     }
 }

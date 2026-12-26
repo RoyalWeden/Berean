@@ -410,26 +410,57 @@ public final class NotesService: @unchecked Sendable {
 
     // MARK: daily notes
 
-    static let longDate: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "MMMM d, yyyy"; return f }()
+    // A title names a civil day, not an instant. Parse and display with the
+    // same fixed Gregorian calendar even if the device changes time zone or
+    // uses a Hebrew, Buddhist or other calendar. Today still uses local sunrise.
+    private static let titleCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
 
-    /// `dailyNoteDisplayTitle` (dailyNoteUtils.ts): "Friday, November 13, 2026", with Saturday shown as "Sabbath".
+    private static func titleFormatter(_ format: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = titleCalendar
+        formatter.timeZone = titleCalendar.timeZone
+        formatter.isLenient = false
+        formatter.dateFormat = format
+        return formatter
+    }
+
+    private static let longDate = titleFormatter("MMMM d, yyyy")
+    private static let weekdayDate = titleFormatter("EEEE, MMMM d, yyyy")
+
+    private static func titleDate(_ key: String) -> Date? {
+        guard key.utf8.count == 10 else { return nil }
+        let parts = key.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, let year = Int(parts[0]), (1...9999).contains(year),
+              let month = Int(parts[1]), (1...12).contains(month),
+              let day = Int(parts[2]), (1...31).contains(day),
+              let date = titleCalendar.date(from: DateComponents(year: year, month: month, day: day)),
+              DailyNoteDay.dateKey(date, calendar: titleCalendar) == key else { return nil }
+        return date
+    }
+
+    /// Only real calendar days may start a new entry. Older, malformed titles
+    /// retain their original storage identities without rolling onto another day.
+    public static func isValidDailyDateKey(_ key: String) -> Bool { titleDate(key) != nil }
+
+    /// `dailyNoteDisplayTitle` (dailyNoteUtils.ts) displays Saturday as "Sabbath".
     public static func dailyDisplayTitle(_ dateKey: String) -> String? {
-        let p = dateKey.split(separator: "-").compactMap { Int($0) }
-        guard p.count == 3, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return nil }
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US"); f.calendar = Calendar(identifier: .gregorian)
-        f.dateFormat = "EEEE, MMMM d, yyyy"
-        let text = f.string(from: date)
-        return Calendar(identifier: .gregorian).component(.weekday, from: date) == 7 ? text.replacingOccurrences(of: "Saturday", with: "Sabbath") : text
+        guard let date = titleDate(dateKey) else { return nil }
+        return weekdayDate.string(from: date).replacingOccurrences(of: "Saturday", with: "Sabbath")
     }
 
     /// `dailyTitleDateKey` ("Daily — 2026-01-09" or the older "Daily — January 9, 2026").
     public static func dailyDateKey(_ title: String) -> String? {
         var s = title
         for p in ["Daily — ", "Journal — "] where s.hasPrefix(p) { s.removeFirst(p.count); break }
+        // Keep the legacy ISO identity path, even for an old unrenderable date.
         if s.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil { return s }
-        guard let d = longDate.date(from: s) else { return nil }
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
-        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+        guard let date = longDate.date(from: s) else { return nil }
+        return DailyNoteDay.dateKey(date, calendar: titleCalendar)
     }
 
     public func dailyDates() throws -> [(dateKey: String, noteId: String, length: Int)] {
@@ -440,6 +471,16 @@ public final class NotesService: @unchecked Sendable {
             if best[key] == nil || len > best[key]!.1 { best[key] = (r["id"]!.string!, len) }
         }
         return best.keys.sorted().map { ($0, best[$0]!.0, best[$0]!.1) }
+    }
+
+    /// A calendar cell can briefly outlive its index. Never show the content
+    /// of a trashed, moved-to-another-day or repurposed note in that cell.
+    public func dailyNote(id: String, on key: String) throws -> Note? {
+        guard Self.isValidDailyDateKey(key), let value = try one(id), value.deletedAt == nil,
+              value.type == "journal" || value.type == "daily"
+                 || value.title.hasPrefix("Daily — ") || value.title.hasPrefix("Journal — "),
+              Self.dailyDateKey(value.title) == key else { return nil }
+        return value
     }
 
     // MARK: writes (create / update / trash / folders) — same rules and change events as notesService.ts
