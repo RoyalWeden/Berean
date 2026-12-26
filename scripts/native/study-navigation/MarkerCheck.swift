@@ -63,7 +63,7 @@ enum ReaderMarkerCheck {
                    "outbound link after preview limit")
             expect(initial.verseCitations[18]?.contains { $0.noteID == incoming && $0.bookId == "ROM" && $0.verse == 28 } == true,
                    "reverse link")
-            expect(initial.indirectMentions[18]?.contains(mention) == true, "ordinary mention missing")
+            expect(initial.indirectMentions[18]?.contains(where: { $0.id == mention }) == true, "ordinary mention missing")
             let preview = try await reader.preview(passage)
             expect(preview != nil && (preview?.source.count ?? 0) <= 4096, "unbounded hover preview")
             let stamp = app.notesRevision
@@ -84,7 +84,7 @@ enum ReaderMarkerCheck {
             try notes.delete(mention)
             ids.removeAll { $0 == mention }
             guard let final = await rendered(after: deletion) else { log("FAIL deletion render timed out"); return }
-            expect(final.indirectMentions[18]?.contains(mention) != true, "deleted mention still visible")
+            expect(final.indirectMentions[18]?.contains(where: { $0.id == mention }) != true, "deleted mention still visible")
             let gone = try await reader.preview(mention)
             expect(gone == nil, "deleted source still visible in hover")
             let failed = app.readerPresentation(chapter, markers: .unavailable)
@@ -117,7 +117,7 @@ enum ReaderMarkerCheck {
                    "history lost the original tab or destination")
             expect(restored?.attachments[18]?.contains(passage) == true &&
                    restored?.verseCitations[18]?.contains { $0.noteID == passage && $0.chapter == 1 && $0.verse == 1 } == true &&
-                   restored?.indirectMentions[18]?.contains(mention) != true, "history restored stale or empty markers")
+                   restored?.indirectMentions[18]?.contains(where: { $0.id == mention }) != true, "history restored stale or empty markers")
             log("MARKERS \(checks) checks")
         } catch { log("FAIL marker fixture \(error)") }
     }

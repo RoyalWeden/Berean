@@ -10,6 +10,9 @@ public struct NoteVerseRef: Equatable, Sendable {
     public let lxx: Bool
     public let sourceNoteTitle: String
     public let context: String
+    /// UTF-16 coordinates in the original content. The legacy context is a
+    /// shortened display string and cannot identify repeated or aliased text.
+    public let sourceRange: NSRange
 }
 
 public enum NoteVerseRefs {
@@ -30,7 +33,8 @@ public enum NoteVerseRefs {
                 let key = "\(hit.parsed.bookId)|\(hit.parsed.chapter)|\(verse)|\(end.map(String.init) ?? "")|\(hit.lxx)"
                 guard seen.insert(key).inserted else { continue }
                 references.append(.init(bookId: hit.parsed.bookId, chapter: hit.parsed.chapter, verse: verse, endVerse: end,
-                                        isChapter: isChapter, lxx: hit.lxx, sourceNoteTitle: title, context: hit.context))
+                                        isChapter: isChapter, lxx: hit.lxx, sourceNoteTitle: title, context: hit.context,
+                                        sourceRange: hit.range))
             }
         }
         return references

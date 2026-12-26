@@ -186,6 +186,20 @@ public actor StudyNoteReader {
         try notes().tabShelfPreview(id)
     }
 
+    public func preview(_ mention: ReaderNoteMarkers.Mention) throws -> StudyNoteConnections.Source? {
+        guard let note = try notes().one(mention.id), note.deletedAt == nil, note.updatedAt == mention.updatedAt else { return nil }
+        try Task.checkCancellation()
+        let excerpt = StudyCitationExcerpt.Document(note.content).excerpt(at: mention.sourceRange)
+        return .init(note, excerpt: excerpt)
+    }
+
+    public func connections(in source: StudyNotePassage) throws -> StudyNoteConnections {
+        let data = try notes().crossReferences(bookId: source.book, chapter: source.chapter,
+                                               textId: source.text, selected: source.selected)
+        try Task.checkCancellation()
+        return try StudyNoteConnections(data)
+    }
+
     public func markers(book: String, chapter: Int, text: String, verses: Set<Int>) throws -> ReaderNoteMarkers {
         let service = try notes()
         let result = service.readerNoteMarkers(book, chapter, textId: text, verses: verses)
@@ -228,8 +242,6 @@ public actor StudyNoteReader {
     }
 
     public func hasConnections(in source: StudyNotePassage) throws -> Bool {
-        let references = try notes().crossReferences(bookId: source.book, chapter: source.chapter,
-                                                    textId: source.text, selected: source.selected)
-        return !references.indirect.isEmpty || references.byVerse.values.contains { !$0.isEmpty }
+        try notes().hasStudyConnections(in: source)
     }
 }

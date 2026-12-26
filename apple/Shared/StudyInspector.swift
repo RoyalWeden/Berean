@@ -141,6 +141,9 @@ struct StudyWordSelection: Equatable {
 /// The Scripture tab's study panel for Notes, Lexicon, and Cross References.
 struct StudyInspector: View {
     @State private var referenceDisclosure = ReferenceDisclosure()
+    #if os(iOS)
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    #endif
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppModel.self) private var app
     let tabId: String
@@ -241,10 +244,18 @@ struct StudyInspector: View {
             // middle ("Lexicon") segment, so tapping Lexicon only resized the sheet.
             .padding(.top, 14)
             .padding(.bottom, 4)
+            .background(Color(uiColor: .systemBackground).opacity(reduceTransparency ? 1 : 0.50))
             #endif
             Divider()
             panelContent(panel, st: reader, selection: selection)
+                #if os(iOS)
+                // The compact sheet floats above high-contrast verses. Keep the
+                // toolbar translucent but put a stable surface behind long text.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(Color(uiColor: .systemBackground).opacity(reduceTransparency ? 1 : 0.9).ignoresSafeArea())
+                #else
                 .frame(maxHeight: .infinity, alignment: .top)
+                #endif
         }
     }
 

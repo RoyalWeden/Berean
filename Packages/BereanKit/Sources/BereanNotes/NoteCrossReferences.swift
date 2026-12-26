@@ -1,3 +1,4 @@
+import Foundation
 import BereanBible
 import BereanReference
 import BereanSQLite
@@ -12,9 +13,10 @@ public struct NoteCrossReferences: Sendable {
         public let textId: String
         public let note: Note
         public let context: String
+        public let sourceRange: NSRange
 
         fileprivate init(bookId: String, chapter: Int, verse: Int?, endVerse: Int?, textId: String,
-                         note: Note, context: String) {
+                         note: Note, context: String, sourceRange: NSRange) {
             let address = PassageAliases.resolve(bookId, chapter: chapter, textId: textId)
             self.bookId = address.bookId
             self.chapter = address.chapter
@@ -27,6 +29,7 @@ public struct NoteCrossReferences: Sendable {
             self.textId = textId
             self.note = note
             self.context = context
+            self.sourceRange = sourceRange
         }
 
         fileprivate var key: String {
@@ -50,6 +53,8 @@ public struct NoteCrossReferences: Sendable {
     /// Preserve `indirect` for the legacy source while exposing exact indicator
     /// locations without repeating the search once per rendered verse.
     public let indirectByVerse: [Int: [Note]]
+    /// First in-scope mention per ordinary note, in original UTF-16 coordinates.
+    let indirectAnchors: [String: NSRange]
 }
 
 /// A reader chapter can stay warm for several visits. Store identities and
@@ -75,9 +80,15 @@ public struct ReaderNoteMarkers: Sendable, Equatable {
         }
     }
 
+    public struct Mention: Sendable, Equatable, Identifiable {
+        public let id: String
+        public let updatedAt: Int64
+        public let sourceRange: NSRange
+    }
+
     public struct References: Sendable, Equatable {
         public fileprivate(set) var links: [Int: [Destination]] = [:]
-        public fileprivate(set) var mentions: [Int: [String]] = [:]
+        public fileprivate(set) var mentions: [Int: [Mention]] = [:]
         public var rows: Set<Int> { Set(links.keys).union(mentions.keys) }
     }
 
@@ -128,7 +139,7 @@ extension NotesService {
     /// Number-only FTS candidates can be the bulk of a library for chapter 1.
     /// Consume rows in order, without first materializing every matching body.
     private func visitCitationCandidates(_ target: ReaderNoteChapter, cancellable: Bool = false,
-                                         _ visit: (Note) -> Void) throws {
+                                         stopWhen: () -> Bool = { false }, _ visit: (Note) -> Void) throws {
         let match = target.citationChapters.map { address in
             let number = Int(Reference.displayChapter(address.bookId, Double(address.chapter)))
             return Self.ftsQuery(String(number), phrase: true)
@@ -141,9 +152,22 @@ extension NotesService {
             """, [.text(match)]) { row in
             if cancellable && Task.isCancelled { return false }
             visit(Self.note(row))
-            return true
+            return !stopWhen()
         }
         if cancellable { try Task.checkCancellation() }
+    }
+
+    /// Notes shows one affordance when any personal reference exists. Reuse
+    /// the exact same eligibility and self-reference rules and stop at the
+    /// first match. A fast direct match avoids the library-wide FTS read.
+    func hasStudyConnections(in source: StudyNotePassage) throws -> Bool {
+        let target = ReaderNoteChapter(source.book, source.chapter, source.text)
+        let attached = try readerAttachments(target)
+        var found = false
+        _ = try collectReferences(target, attached: attached, selected: source.selected, includeChapters: false,
+            stopWhen: { found }, link: { _, _ in found = true }, mention: { _, _ in found = true })
+        try Task.checkCancellation()
+        return found
     }
 
     /// Read-only counterpart of the legacy My Notes cross-reference source.
@@ -153,13 +177,15 @@ extension NotesService {
         var links: [Int: [NoteCrossReferences.Link]] = [:]
         var indirect: [Note] = []
         var indirectByVerse: [Int: [Note]] = [:]
+        var anchors: [String: NSRange] = [:]
         _ = try collectReferences(target, attached: attached, selected: selected, includeChapters: false,
             link: { item, verse in links[verse, default: []].append(item) },
-            mention: { note, verses in
+            mention: { note, matches in
                 indirect.append(note)
-                for verse in verses { indirectByVerse[verse, default: []].append(note) }
+                anchors[note.id] = matches.values.map(\.sourceRange).min { $0.location < $1.location }
+                for verse in matches.keys { indirectByVerse[verse, default: []].append(note) }
             })
-        return .init(byVerse: links, indirect: indirect, indirectByVerse: indirectByVerse)
+        return .init(byVerse: links, indirect: indirect, indirectByVerse: indirectByVerse, indirectAnchors: anchors)
     }
 
     /// One attachment read and one citation pass for the chapter. The displayed
@@ -183,8 +209,11 @@ extension NotesService {
         var references = ReaderNoteMarkers.References()
         let cited = try? collectReferences(target, attached: attached, selected: [], includeChapters: true,
             link: { item, verse in references.links[verse, default: []].append(.init(item)) },
-            mention: { note, verses in
-                for verse in verses { references.mentions[verse, default: []].append(note.id) }
+            mention: { note, matches in
+                for (verse, link) in matches {
+                    references.mentions[verse, default: []].append(.init(id: note.id, updatedAt: note.updatedAt,
+                                                                       sourceRange: link.sourceRange))
+                }
             })
         return .init(attachments: attachments, chapterCitations: cited, references: cited == nil ? nil : references)
     }
@@ -194,8 +223,9 @@ extension NotesService {
     private func collectReferences(_ target: ReaderNoteChapter,
                                    attached: [(note: Note, spans: [ReaderNoteChapter.Span])],
                                    selected: Set<Int>, includeChapters: Bool,
+                                   stopWhen: () -> Bool = { false },
                                    link emit: (NoteCrossReferences.Link, Int) -> Void,
-                                   mention: (Note, [Int]) -> Void) throws -> Set<String> {
+                                   mention: (Note, [Int: NoteCrossReferences.Link]) -> Void) throws -> Set<String> {
         let (bookId, chapter, textId) = (target.book, target.chapter, target.text)
         let attachedIDs = Set(attached.map(\.note.id))
         let hermas = HermasText(textId: textId)
@@ -231,27 +261,31 @@ extension NotesService {
                     PsalmSuperscription.storedVerseNum(number, bookId: ref.bookId, chapter: ref.chapter, textId: edition)
                 }
                 return .init(bookId: ref.bookId, chapter: ref.chapter, verse: ref.isChapter ? nil : stored(ref.verse),
-                             endVerse: ref.endVerse.map(stored), textId: edition, note: note, context: ref.context)
+                             endVerse: ref.endVerse.map(stored), textId: edition, note: note, context: ref.context,
+                             sourceRange: ref.sourceRange)
             }
         }
 
         for (note, spans) in attached.sorted(by: { Self.refLess($0.note, $1.note) }) {
-            if includeChapters { try Task.checkCancellation() }
+            try Task.checkCancellation()
+            let rows = spans.flatMap { numbers($0.verse, $0.endVerse) }
+            if !includeChapters && rows.isEmpty { continue }
             let refs = NoteVerseRefs.extract(content: note.content, title: note.title, hermas: hermas)
             if includeChapters, Self.hasVerseAttachment(note), Self.citesChapter(refs, target: target, hermas: hermas) {
                 attachedChapterHits.insert(note.id)
             }
             let outgoing = citations(note, refs)
-            for span in spans {
-                for verse in numbers(span.verse, span.endVerse) {
-                    for link in outgoing { add(link, at: verse) }
+            for verse in rows {
+                for link in outgoing {
+                    add(link, at: verse)
+                    if stopWhen() { return chapterHits }
                 }
             }
         }
 
         // Keep chapter citations independent from the deduplicated links at
         // verse zero, and only count titles/bodies returned by the FTS query.
-        try visitCitationCandidates(target, cancellable: includeChapters) { note in
+        try visitCitationCandidates(target, cancellable: true, stopWhen: stopWhen) { note in
             if attachedIDs.contains(note.id) {
                 if attachedChapterHits.contains(note.id) { chapterHits.insert(note.id) }
                 return
@@ -261,26 +295,25 @@ extension NotesService {
                 chapterHits.insert(note.id)
             }
             let outgoing = citations(note, refs)
-            var matching = Set<Int>()
-            var contexts: [Int: String] = [:]
+            var matching: [Int: NoteCrossReferences.Link] = [:]
             for link in outgoing {
                 let spans = target.spans(book: link.bookId, chapter: link.chapter, text: link.textId,
                                          verse: link.verse, end: link.endVerse)
                 for span in spans {
                     let rows = span.verse == nil && !selected.isEmpty ? Array(selected) : numbers(span.verse, span.endVerse)
-                    for verse in rows where matching.insert(verse).inserted { contexts[verse] = link.context }
+                    for verse in rows where matching[verse] == nil { matching[verse] = link }
                 }
             }
             guard !matching.isEmpty else { return }
             guard let attachment = note.verseRef else {
-                mention(note, matching.sorted())
+                mention(note, matching)
                 return
             }
             let sources = attachment.split(separator: ",").compactMap { Reference.parseNoteAttachment(String($0)) }
-            for verse in matching.sorted() {
+            for (verse, match) in matching.sorted(by: { $0.key < $1.key }) {
                 for source in sources {
                     add(.init(bookId: source.bookId, chapter: source.chapter, verse: source.verse, endVerse: source.endVerse,
-                              textId: note.textId, note: note, context: contexts[verse] ?? ""), at: verse)
+                              textId: note.textId, note: note, context: match.context, sourceRange: match.sourceRange), at: verse)
                 }
                 for link in outgoing { add(link, at: verse) }
             }

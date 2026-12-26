@@ -220,7 +220,7 @@ struct ScriptureChapterPresentation {
     let attachments: [Int: [String]]
     let chapterCitations: Set<String>
     let verseCitations: [Int: [ReaderNoteMarkers.Destination]]
-    let indirectMentions: [Int: [String]]
+    let indirectMentions: [Int: [ReaderNoteMarkers.Mention]]
     let verseTags: [Int: [TagLite]]
     let chapterTags: [TagLite]
     let highlights: [Int: [Highlight]]
@@ -859,7 +859,7 @@ struct ScriptureView: View {
         guard let presentation else { return nil }
         let relatedNotes = presentation.chapterCitations
             .union((presentation.verseCitations[0] ?? []).map(\.noteID))
-            .union(presentation.indirectMentions[0] ?? [])
+            .union(presentation.indirectMentions[0]?.map(\.id) ?? [])
         let tags = presentation.chapterTags.map { "#" + $0.name }
         guard !relatedNotes.isEmpty || !tags.isEmpty else { return nil }
         var details: [String] = []
@@ -3565,14 +3565,19 @@ extension ScriptureView {
         // Read attached/mention notes lazily, keep linked passages first, and
         // avoid repeating the source note already identified by a passage card.
         var seen = Set(links.map(\.noteID))
-        let attachedIDs = Set(attached)
-        for id in attached + mentioned {
+        for id in attached {
             guard previews.count < 3, !Task.isCancelled else { break }
             guard seen.insert(id).inserted, let note = try? await app.studyNoteReader?.preview(id) else { continue }
-            previews.append(ReaderStudyPreview(id: "note|\(note.id)",
-                reference: attachedIDs.contains(note.id) ? "Attached note" : "Mentioned in",
+            previews.append(ReaderStudyPreview(id: "note|\(note.id)", reference: "Attached note",
                 noteTitle: note.title.isEmpty ? "Untitled" : note.title,
                 text: note.source, isNoteExcerpt: true))
+        }
+        for mention in mentioned {
+            guard previews.count < 3, !Task.isCancelled else { break }
+            guard seen.insert(mention.id).inserted,
+                  let note = try? await app.studyNoteReader?.preview(mention) else { continue }
+            previews.append(ReaderStudyPreview(id: "note|\(note.id)", reference: "Mentioned in",
+                noteTitle: note.title, text: "", isNoteExcerpt: true, citationExcerpt: note.excerpt?.formatted))
         }
         guard !Task.isCancelled, app.notesRevision == revision, ChapterEdition(state) == edition else { return [] }
         return previews

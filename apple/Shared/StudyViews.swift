@@ -1515,6 +1515,34 @@ struct LexiconEntryView: View {
 }
 
 /// Cross references for a verse: Classic (votes) or TSKe (grouped by heading), switchable as in the existing app.
+/// The passage and source note have separate buttons. Inline styles never
+/// introduce additional tap targets or expose the underlying link destination.
+extension StudyCitationExcerpt {
+    var formatted: AttributedString {
+        var result = AttributedString()
+        for part in parts {
+            var text = AttributedString(part.text)
+            var intent: InlinePresentationIntent = []
+            for mark in part.marks {
+                switch mark {
+                case .bold: intent.insert(.stronglyEmphasized)
+                case .italic: intent.insert(.emphasized)
+                case .code: intent.insert(.code)
+                case .strike: intent.insert(.strikethrough)
+                case .underline: text.underlineStyle = .single
+                case .highlight(let color):
+                    text.backgroundColor = Color.highlight(color ?? "yellow").opacity(0.3)
+                    text.foregroundColor = .primary
+                case .link, .passage: text.foregroundColor = .primary
+                }
+            }
+            if !intent.isEmpty { text.inlinePresentationIntent = intent }
+            result += text
+        }
+        return result
+    }
+}
+
 struct CrossRefsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -1550,7 +1578,7 @@ struct CrossRefsView: View {
         return textId == "lxx" ? label + " LXX" : label
     }
     @State private var failed = false
-    @State private var indirectNotes: [Note] = []
+    @State private var indirectNotes: [StudyNoteConnections.Source] = []
     @State private var chapterScopeOverride: String?
 
     private var selectionKey: String {
@@ -1577,13 +1605,14 @@ struct CrossRefsView: View {
         let text: String
         let detail: String?
         var textId = "kjva"
-        var noteID: String?
+        var note: StudyNoteConnections.Connection?
 
-        init(_ link: NoteCrossReferences.Link) {
-            (book, chapter, verse, end, text) = (link.bookId, link.chapter, link.verse ?? 0, link.endVerse, link.context)
+        init(_ connection: StudyNoteConnections.Connection) {
+            let link = connection.destination
+            (book, chapter, verse, end, text) = (link.bookId, link.chapter, link.verse ?? 0, link.endVerse, "")
             textId = link.textId
-            detail = link.note.title.isEmpty ? "Untitled" : link.note.title
-            noteID = link.note.id
+            detail = nil
+            note = connection
         }
 
         init(_ ref: CrossRef) {
@@ -1691,9 +1720,23 @@ struct CrossRefsView: View {
                                 Button {
                                     openSourceNote(note.id)
                                 } label: {
-                                    Label(note.title.isEmpty ? "Untitled" : note.title, systemImage: "note.text")
-                                        .frame(maxWidth: .infinity, minHeight: controlHeight, alignment: .leading)
-                                        .contentShape(.rect)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Label {
+                                            Text(notePreviewExcerpt(note.title, limit: 120, singleLine: true))
+                                                .font(.body.weight(.medium)).lineLimit(2)
+                                        } icon: {
+                                            Image(systemName: "note.text").foregroundStyle(.secondary)
+                                        }
+                                        if let excerpt = note.excerpt {
+                                            Text(excerpt.formatted)
+                                                .font(.callout).foregroundStyle(.primary.opacity(0.80))
+                                                .multilineTextAlignment(.leading).lineLimit(3)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                    .frame(maxWidth: .infinity, minHeight: controlHeight, alignment: .leading)
+                                    .contentShape(.rect)
                                 }
                                 .buttonStyle(.interactivePlain)
                                 Divider()
@@ -1817,18 +1860,96 @@ struct CrossRefsView: View {
 
     private func referenceHeading(_ title: String) -> some View {
         Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.primary.opacity(0.72))
             .padding(.top, 12)
             .padding(.bottom, 6)
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func referenceRows(_ rows: [ReferenceRow], fromVerse: Int) -> some View {
-        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-            refRow(row, fromVerse: fromVerse)
-                .padding(.vertical, 6)
-            Divider()
+    @ViewBuilder private func referenceRows(_ rows: [ReferenceRow], fromVerse: Int) -> some View {
+        if source == "notes" {
+            let notes = StudyNoteConnections.Group.grouping(rows.compactMap(\.note))
+            ForEach(Array(notes.enumerated()), id: \.offset) { _, group in
+                personalReferences(group, fromVerse: fromVerse)
+                    .padding(.bottom, 6)
+                Divider()
+            }
+        } else {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                refRow(row, fromVerse: fromVerse)
+                    .padding(.vertical, 6)
+                Divider()
+            }
+        }
+    }
+
+    private func personalReferences(_ group: StudyNoteConnections.Group, fromVerse: Int) -> some View {
+        let origin = group.source
+        let title = notePreviewExcerpt(origin.title, limit: 120, singleLine: true)
+        let passages = group.destinations.map {
+            ResolvedPassage(textId: $0.textId, bookId: $0.bookId, chapter: $0.chapter,
+                            verse: $0.verse, endVerse: $0.endVerse)
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Button { openSourceNote(origin.id) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "note.text").foregroundStyle(.secondary)
+                        Text(title).font(.body.weight(.semibold)).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.forward").font(.caption2.weight(.medium))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: controlHeight, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.interactivePlain)
+                .accessibilityLabel("Open source note, \(String(title.characters))")
+                .help("Open source note")
+                VerseActionsMenu(label: "Passage actions for \(String(title.characters))") {
+                    if let first = passages.first, passages.count == 1 {
+                        referenceActions(first, fromVerse: fromVerse, sourceNote: origin.id)
+                    } else {
+                        ForEach(Array(passages.enumerated()), id: \.offset) { _, passage in
+                            Menu(referenceLabel(passage)) { referenceActions(passage, fromVerse: fromVerse, sourceNote: nil) }
+                        }
+                        Divider()
+                        Button("Open Source Note", systemImage: "note.text") { openSourceNote(origin.id) }
+                    }
+                }
+            }
+            if let excerpt = origin.excerpt {
+                CrossReferencePreview(text: excerpt.formatted, range: nil)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { passageLinks(passages, fromVerse: fromVerse, noteID: origin.id) }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 0) { passageLinks(passages, fromVerse: fromVerse, noteID: origin.id) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func referenceLabel(_ passage: ResolvedPassage) -> String {
+        passage.textId == "kjva" ? passage.label : editionMarkedReference(passage.label, textId: passage.textId)
+    }
+
+    private func passageLinks(_ passages: [ResolvedPassage], fromVerse: Int, noteID: String) -> some View {
+        ForEach(Array(passages.enumerated()), id: \.offset) { _, passage in
+            Button { openReference(passage, fromVerse: fromVerse) } label: {
+                Text(referenceLabel(passage))
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Color.accentColor.opacity(0.10), in: .capsule)
+                    .frame(minHeight: controlHeight)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.interactivePlain)
+            .accessibilityHint("Open this passage")
+            .contextMenu { referenceActions(passage, fromVerse: fromVerse, sourceNote: noteID) }
         }
     }
 
@@ -1836,10 +1957,12 @@ struct CrossRefsView: View {
         let result: (groups: [ReferenceGroup], error: Bool)
         let targets = scopedSelection.isEmpty ? scopedVerse.map { [$0] } ?? [] : scopedSelection
         let classic = source == "classic"
-        var indirect: [Note] = []
+        var indirect: [StudyNoteConnections.Source] = []
         if source == "notes" {
-            if let data = try? app.notes?.crossReferences(bookId: bookId, chapter: chapter, textId: textId, selected: Set(targets)) {
-                indirect = data.indirect
+            let passage = StudyNotePassage(book: bookId, chapter: chapter, text: textId, selected: Set(targets))
+            if let data = try? await app.studyNoteReader?.connections(in: passage) {
+                guard !Task.isCancelled else { return }
+                indirect = data.mentions
                 result = (data.byVerse.keys.sorted().map { number in
                     ReferenceGroup(verse: number, heading: nil, rows: (data.byVerse[number] ?? []).map(ReferenceRow.init))
                 }, false)
@@ -1899,50 +2022,35 @@ struct CrossRefsView: View {
     private func refRow(_ row: ReferenceRow, fromVerse: Int) -> some View {
         let passage = ResolvedPassage(textId: row.textId, bookId: row.book, chapter: row.chapter,
                                       verse: row.verse > 0 ? row.verse : nil, endVerse: row.end)
-        let preview = row.noteID != nil ? row.text : VerseDisplay.text(
+        let preview = AttributedString(VerseDisplay.text(
             row.text, tagged: nil, textId: passage.textId, replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules
-        )
+        ))
         return HStack(alignment: .top, spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
                 Button {
                     openReference(passage, fromVerse: fromVerse)
                 } label: {
                     HStack {
-                        Text(passage.textId == "kjva" ? passage.label : editionMarkedReference(passage.label, textId: passage.textId))
+                        Text(referenceLabel(passage))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
                         Spacer(minLength: 4)
-                        if row.noteID == nil, let detail = row.detail {
+                        if let detail = row.detail {
                             Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.interactivePlain)
-                let range = row.noteID == nil && row.verse > 0 && (row.end ?? row.verse) > row.verse ? passage : nil
-                if !preview.isEmpty || range != nil {
+                let range = row.verse > 0 && (row.end ?? row.verse) > row.verse ? passage : nil
+                if !preview.characters.isEmpty || range != nil {
                     CrossReferencePreview(text: preview, range: range)
-                }
-                if let noteID = row.noteID, let title = row.detail {
-                    Button {
-                        openSourceNote(noteID)
-                    } label: {
-                        Label(title, systemImage: "note.text")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .frame(minHeight: controlHeight, alignment: .leading)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.interactivePlain)
-                    .accessibilityLabel("Open source note, \(title)")
-                    .help("Open source note")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contextMenu { referenceActions(passage, fromVerse: fromVerse, sourceNote: row.noteID) }
+            .contextMenu { referenceActions(passage, fromVerse: fromVerse, sourceNote: nil) }
             VerseActionsMenu(label: "Actions for \(passage.label), \(textInfo(passage.textId).short)") {
-                referenceActions(passage, fromVerse: fromVerse, sourceNote: row.noteID)
+                referenceActions(passage, fromVerse: fromVerse, sourceNote: nil)
             }
         }
         .accessibilityElement(children: .contain)
@@ -2002,26 +2110,26 @@ struct CrossRefsView: View {
 private struct CrossReferencePreview: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let text: String
+    let text: AttributedString
     let range: ResolvedPassage?
     @State private var expanded = false
     @State private var rangeRows: [ChapterVerseRow]?
     @State private var collapsedHeight: CGFloat = 0
     @State private var fullHeight: CGFloat = 0
 
-    private func preview(_ text: String) -> some View {
+    private func preview(_ text: AttributedString) -> some View {
         Text(text)
             .font(.callout)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.primary.opacity(0.80))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var displayedText: String {
+    private var displayedText: AttributedString {
         guard expanded, let range, let rangeRows, !rangeRows.isEmpty else { return text }
-        return rangeRows.map {
+        return AttributedString(rangeRows.map {
             VerseDisplay.text($0.text, tagged: nil, textId: range.textId,
                               replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules)
-        }.joined(separator: " ")
+        }.joined(separator: " "))
     }
 
     var body: some View {

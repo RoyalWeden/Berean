@@ -1954,9 +1954,13 @@ private struct ReaderStudyHoverCard: View {
                     if index > 0 { Divider().opacity(0.5) }
                     VStack(alignment: .leading, spacing: 6) {
                         if item.isNoteExcerpt {
-                            Label(item.noteTitle, systemImage: "note.text")
-                                .font(.subheadline.weight(.semibold)).lineLimit(2)
-                            Text(notePreviewExcerpt(item.text, limit: 320, skippingFirstLineMatching: item.noteTitle))
+                            Label {
+                                Text(notePreviewExcerpt(item.noteTitle, limit: 120, singleLine: true))
+                            } icon: {
+                                Image(systemName: "note.text")
+                            }
+                            .font(.subheadline.weight(.semibold)).lineLimit(2)
+                            Text(item.citationExcerpt ?? notePreviewExcerpt(item.text, limit: 320, skippingFirstLineMatching: item.noteTitle))
                                 .font(.callout).lineSpacing(3).lineLimit(5)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(item.reference).font(.caption).foregroundStyle(.secondary)
@@ -1965,8 +1969,12 @@ private struct ReaderStudyHoverCard: View {
                                 .foregroundStyle(.tint)
                             Text(item.text).font(.callout).lineSpacing(3).lineLimit(5)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Label(item.noteTitle, systemImage: "note.text")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Label {
+                                Text(notePreviewExcerpt(item.noteTitle, limit: 120, singleLine: true))
+                            } icon: {
+                                Image(systemName: "note.text")
+                            }
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
