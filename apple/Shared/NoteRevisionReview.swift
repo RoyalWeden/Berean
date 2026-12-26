@@ -4,14 +4,14 @@ import BereanNotes
 /// The note the person actually reviewed. Save and Restore always use original
 /// bodies, never a truncated excerpt, a rendered projection, or the editor's old title.
 struct NoteRevisionReview: Equatable {
-    let id: String
-    let title: String
-    let body: String
-    let textID: String
-    let updatedAt: Int64
+    private let baseline: Note
+    var id: String { baseline.id }
+    var title: String { baseline.title }
+    var body: String { baseline.content }
+    var textID: String { baseline.textId }
 
     enum Failure: Error, LocalizedError {
-        case missing, changed, draft, unavailable, identical, clock
+        case missing, changed, draft, unavailable, identical, notRetained
         var errorDescription: String? {
             switch self {
             case .missing: "This note is no longer available. Check Recently Deleted."
@@ -19,53 +19,47 @@ struct NoteRevisionReview: Equatable {
             case .draft: "This note has unsaved changes. Save or recover the draft before changing its history."
             case .unavailable: "That version changed or is no longer available. Reload history and choose a version again."
             case .identical: "This version already matches the current text."
-            case .clock: "The saved versions are dated ahead of this device. Check the date before saving a safety copy."
+            case .notRetained: "Berean couldn’t keep the new copy. Nothing changed. Check the device date and try again."
             }
         }
     }
 
     init(_ note: Note?) throws {
         guard let note, note.deletedAt == nil else { throw Failure.missing }
-        id = note.id
-        title = note.title
-        body = note.content
-        textID = note.textId
-        updatedAt = note.updatedAt
+        baseline = note
     }
 
-    func validate(in notes: NotesService, editorTitle: String, editorBody: String, pendingDraft: Bool) throws {
+    /// Only editor state belongs in the UI check. The service verifies the
+    /// persisted note and version while holding the transaction's write lock.
+    private func write<T>(editorTitle: String, editorBody: String, pendingDraft: Bool, action: () throws -> T) throws -> T {
         guard !pendingDraft else { throw Failure.draft }
-        let now = try NoteRevisionReview(notes.one(id))
-        guard updatedAt == now.updatedAt, textID == now.textID,
-              title.utf8.elementsEqual(now.title.utf8), body.utf8.elementsEqual(now.body.utf8),
-              title.utf8.elementsEqual(editorTitle.utf8), body.utf8.elementsEqual(editorBody.utf8)
+        guard title.utf8.elementsEqual(editorTitle.utf8), body.utf8.elementsEqual(editorBody.utf8)
         else { throw Failure.changed }
+        do { return try action() }
+        catch let error as NoteVersionWriteError {
+            switch error {
+            case .noteChanged: throw Failure.changed
+            case .targetChanged: throw Failure.unavailable
+            case .alreadyCurrent: throw Failure.identical
+            case .copyNotRetained: throw Failure.notRetained
+            }
+        }
     }
 
     func save(in notes: NotesService, editorTitle: String, editorBody: String, pendingDraft: Bool) throws -> NoteVersionResult {
-        try validate(in: notes, editorTitle: editorTitle, editorBody: editorBody, pendingDraft: pendingDraft)
-        return try notes.createVersion(noteId: id, title: title, content: body, kind: "manual")
+        try write(editorTitle: editorTitle, editorBody: editorBody, pendingDraft: pendingDraft) {
+            try notes.createVersion(ifUnchanged: baseline)
+        }
     }
 
     func restore(_ target: NoteVersion, in notes: NotesService, editorTitle: String,
                  editorBody: String, pendingDraft: Bool) throws -> String {
-        try validate(in: notes, editorTitle: editorTitle, editorBody: editorBody, pendingDraft: pendingDraft)
-        let versions = try notes.versions(of: id)
-        guard target.noteId == id, let saved = versions.first(where: { $0.id == target.id }),
-              saved == target, saved.content.utf8.elementsEqual(target.content.utf8),
-              saved.title.utf8.elementsEqual(target.title.utf8) else { throw Failure.unavailable }
-        // The service uses canonical String equality to decide whether it needs
-        // a safety copy. Never overwrite a canonically equivalent spelling.
-        guard body != saved.content else { throw Failure.identical }
-        // The existing retention cap could immediately prune a new safety copy
-        // if 50 newer (or tied) versions already exist on a misdated device.
-        if versions.count >= 50, versions[49].createdAt >= Int64(Date().timeIntervalSince1970 * 1000) {
-            throw Failure.clock
-        }
-        switch try notes.restoreVersion(noteId: id, versionId: saved.id) {
-        case .restored(let content): return content
-        case .noteNotFound: throw Failure.missing
-        case .versionNotFound: throw Failure.unavailable
+        try write(editorTitle: editorTitle, editorBody: editorBody, pendingDraft: pendingDraft) {
+            switch try notes.restoreVersion(target, ifUnchanged: baseline) {
+            case .restored(let content): return content
+            case .noteNotFound: throw Failure.missing
+            case .versionNotFound: throw Failure.unavailable
+            }
         }
     }
 

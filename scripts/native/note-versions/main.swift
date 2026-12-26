@@ -130,3 +130,107 @@ let stillFull = try notes.versions(of: full.id)
 let untouched = try notes.one(full.id)
 precondition(stillFull == atLimit && untouched == full)
 print("Revision comparison, attachment bounds, stale and failed writes, body-only restore and undo verified")
+
+// Exercise the service directly so a UI preflight cannot hide a missing
+// transaction check. All writes below use the same isolated memory database.
+func mustFail(_ expected: NoteVersionWriteError, _ action: () throws -> Void) {
+    do { try action(); fatalError("Guarded operation unexpectedly committed") }
+    catch let reason as NoteVersionWriteError { precondition(reason == expected) }
+    catch { fatalError("Unexpected error: \(error)") }
+}
+final class VersionNotifications: @unchecked Sendable {
+    // All fixture callbacks run synchronously on the calling thread.
+    var names: [String] = []
+}
+let events = VersionNotifications()
+let guarded = NotesService(db: db, now: { 1_900_000_000_000 },
+                           onChange: { entity, _, _ in events.names.append(entity) })
+let decomposed = "Cafe\u{301}"
+let composed = "Caf\u{e9}"
+let seen = try notes.create(.init(title: "Reviewed", content: decomposed, textId: "lxx")).note
+try notes.createVersion(noteId: seen.id, title: "Then", content: "Earlier " + decomposed)
+let chosen = try notes.versions(of: seen.id)[0]
+
+// Read the UI preview, then change the stored row without advancing the clock.
+// Swift compares the two strings as equal but the reviewed bytes are different.
+try db.run("UPDATE notes SET content = ? WHERE id = ?", [.text(composed), .text(seen.id)])
+mustFail(.noteChanged) { _ = try guarded.restoreVersion(chosen, ifUnchanged: seen) }
+mustFail(.noteChanged) { _ = try guarded.createVersion(ifUnchanged: seen) }
+try db.run("UPDATE notes SET content = ?, text_id = 'kjva' WHERE id = ?", [.text(decomposed), .text(seen.id)])
+mustFail(.noteChanged) { _ = try guarded.restoreVersion(chosen, ifUnchanged: seen) }
+try db.run("UPDATE notes SET text_id = 'lxx' WHERE id = ?", [.text(seen.id)])
+try db.run("UPDATE note_versions SET content = ? WHERE id = ?", [.text("Earlier " + composed), .text(chosen.id)])
+mustFail(.targetChanged) { _ = try guarded.restoreVersion(chosen, ifUnchanged: seen) }
+try db.run("UPDATE note_versions SET content = ?, kind = 'manual' WHERE id = ?", [.text(chosen.content), .text(chosen.id)])
+mustFail(.targetChanged) { _ = try guarded.restoreVersion(chosen, ifUnchanged: seen) }
+try db.run("UPDATE note_versions SET kind = ? WHERE id = ?", [.text(chosen.kind), .text(chosen.id)])
+mustFail(.targetChanged) { _ = try guarded.restoreVersion(unrelated, ifUnchanged: seen) }
+mustFail(.alreadyCurrent) { _ = try guarded.restoreVersion(equivalent, ifUnchanged: unicode) }
+precondition(events.names.isEmpty)
+
+// A forged NUL-terminated prefix cannot satisfy the exact SQLite predicates.
+try db.run("UPDATE note_versions SET content = content || char(0) || 'tail' WHERE id = ?", [.text(chosen.id)])
+mustFail(.targetChanged) { _ = try guarded.restoreVersion(chosen, ifUnchanged: seen) }
+try db.run("UPDATE note_versions SET content = ? WHERE id = ?", [.text(chosen.content), .text(chosen.id)])
+
+// The retention pass can remove an insertion without an INSERT error. The
+// exact safety body must still exist before committing any note change.
+try db.exec("""
+    CREATE TRIGGER alter_copy AFTER INSERT ON note_versions
+    BEGIN UPDATE note_versions SET content = 'different' WHERE id = NEW.id; END;
+    """)
+mustFail(.copyNotRetained) { _ = try guarded.restoreVersion(chosen, ifUnchanged: seen) }
+mustFail(.copyNotRetained) { _ = try guarded.createVersion(ifUnchanged: seen) }
+try db.exec("DROP TRIGGER alter_copy")
+try db.exec("CREATE TRIGGER ignore_body BEFORE UPDATE OF content ON notes BEGIN SELECT RAISE(IGNORE); END")
+mustFail(.noteChanged) { _ = try guarded.restoreVersion(chosen, ifUnchanged: seen) }
+try db.exec("DROP TRIGGER ignore_body")
+let intact = try notes.one(seen.id)
+let intactHistory = try notes.versions(of: seen.id)
+precondition(intact?.content.utf8.elementsEqual(seen.content.utf8) == true && intactHistory == [chosen])
+precondition(events.names.isEmpty)
+
+// At the 50-version limit a faulty clock can otherwise prune a fresh copy.
+mustFail(.copyNotRetained) { _ = try guarded.createVersion(ifUnchanged: full) }
+mustFail(.copyNotRetained) { _ = try guarded.restoreVersion(atLimit[0], ifUnchanged: full) }
+// A failing DELETE must roll back both manual insertion and restore.
+let later = NotesService(db: db, now: { 4_102_444_801_000 },
+                         onChange: { entity, _, _ in events.names.append(entity) })
+try db.exec("CREATE TRIGGER reject_prune BEFORE DELETE ON note_versions BEGIN SELECT RAISE(ABORT, 'fixture'); END")
+mustReject { _ = try later.createVersion(ifUnchanged: full) }
+mustReject { _ = try later.restoreVersion(atLimit[0], ifUnchanged: full) }
+try db.exec("DROP TRIGGER reject_prune")
+let retained = try notes.versions(of: full.id)
+let protected = try notes.one(full.id)
+precondition(retained == atLimit && protected == full && events.names.isEmpty)
+
+// Manual save preserves a canonically equivalent spelling. Identical repeats
+// at the newest millisecond are skipped even when multiple rows tie.
+let sameTime = NotesService(db: db, now: { 1_779_000_000_000 },
+                            onChange: { entity, _, _ in events.names.append(entity) })
+let created = try sameTime.createVersion(ifUnchanged: unicode)
+guard case .created(let createdID) = created else { fatalError("A byte-distinct spelling was skipped") }
+let copies = try notes.versions(of: unicode.id)
+precondition(copies.count == 2 && copies.first { $0.id == createdID }?.content.utf8.elementsEqual(decomposed.utf8) == true)
+let skipped = try sameTime.createVersion(ifUnchanged: unicode)
+precondition(skipped == .skipped && events.names == ["note_version"])
+events.names.removeAll()
+let good = try guarded.restoreVersion(chosen, ifUnchanged: seen)
+precondition(good == .restored(content: chosen.content))
+precondition(events.names == ["note_version", "note"])
+// The existing API keeps its return values, body-only write and duplicate
+// suppression. Existing import, older app and autosave callers need no changes.
+let legacy = try notes.create(.init(title: "Legacy", content: "Current")).note
+let snapshot = try notes.createVersion(noteId: legacy.id, title: "Saved", content: "Earlier")
+guard case .created(let legacyID) = snapshot else { fatalError("Legacy snapshot missing") }
+let duplicate = try notes.createVersion(noteId: legacy.id, title: "Another", content: "Earlier")
+let legacyMissing = try notes.restoreVersion(noteId: legacy.id, versionId: "missing")
+let legacyForeign = try notes.restoreVersion(noteId: seen.id, versionId: legacyID)
+let legacyFirst = try notes.restoreVersion(noteId: legacy.id, versionId: legacyID)
+let legacyAgain = try notes.restoreVersion(noteId: legacy.id, versionId: legacyID)
+let legacyVersions = try notes.versions(of: legacy.id)
+let legacyResult = try notes.one(legacy.id)
+precondition(duplicate == .skipped && legacyMissing == .versionNotFound && legacyForeign == .versionNotFound)
+precondition(legacyFirst == .restored(content: "Earlier") && legacyAgain == legacyFirst)
+precondition(legacyResult?.title == "Legacy" && legacyResult?.content == "Earlier" && legacyVersions.count == 2)
+print("Atomic reviewed writes, stale snapshots, exact retention, rollback and legacy compatibility verified")

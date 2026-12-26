@@ -63,6 +63,12 @@ public enum NoteRestoreResult: Equatable, Sendable {
     case restored(content: String), versionNotFound, noteNotFound
 }
 
+/// A reviewed version write failed safely. The transaction leaves the note
+/// and its saved history as they were when it acquired the database lock.
+public enum NoteVersionWriteError: Error, Equatable, Sendable {
+    case noteChanged, targetChanged, alreadyCurrent, copyNotRetained
+}
+
 public enum NotesWordMode: String, Sendable { case all, any, phrase }
 
 /// Notes read path (lists, search, verse/chapter lookups with KJV⇄LXX cross-links, trash, daily dates).
@@ -642,12 +648,10 @@ public final class NotesService: @unchecked Sendable {
     public func createVersion(noteId: String, title: String, content: String, kind: String = "auto") throws -> NoteVersionResult {
         if let last = try db.query("SELECT content FROM note_versions WHERE note_id = ? ORDER BY created_at DESC LIMIT 1", [.text(noteId)]).first,
            last.values[0].string == content { return .skipped }
-        let id = uuid()
-        try db.run("INSERT INTO note_versions (id, note_id, title, content, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                   [.text(id), .text(noteId), .text(title), .text(content), .text(kind), .integer(now())])
+        let copy = try insertVersion(noteId: noteId, title: title, content: content, kind: kind)
         try pruneVersions(noteId)
-        onChange("note_version", id, "upsert")
-        return .created(id: id)
+        onChange("note_version", copy.id, "upsert")
+        return .created(id: copy.id)
     }
 
     public func versions(of noteId: String) throws -> [NoteVersion] {
@@ -657,13 +661,88 @@ public final class NotesService: @unchecked Sendable {
         }
     }
 
+    /// Validate with SQLite's byte comparison under the write lock. Timestamps
+    /// can tie and Swift String equality folds canonically equivalent spellings.
+    private func requireReviewedNote(_ note: Note) throws {
+        guard note.deletedAt == nil,
+              ![note.id, note.type, note.title, note.content, note.textId].contains(where: { $0.contains("\0") }),
+              try !db.query("""
+                  SELECT 1 FROM notes WHERE id = ? AND deleted_at IS NULL AND updated_at = ?
+                    AND type = ? AND COALESCE(text_id, 'kjva') = ? COLLATE BINARY
+                    AND COALESCE(title, '') = ? COLLATE BINARY AND content = ? COLLATE BINARY
+                  """, [.text(note.id), .integer(note.updatedAt), .text(note.type),
+                        .text(note.textId), .text(note.title), .text(note.content)]).isEmpty
+        else { throw NoteVersionWriteError.noteChanged }
+    }
+
+    private func hasExactVersion(_ version: NoteVersion) throws -> Bool {
+        guard ![version.id, version.noteId, version.title, version.content, version.kind]
+            .contains(where: { $0.contains("\0") }) else { return false }
+        return try !db.query("""
+            SELECT 1 FROM note_versions WHERE id = ? AND note_id = ? AND created_at = ?
+              AND kind = ? COLLATE BINARY AND COALESCE(title, '') = ? COLLATE BINARY AND content = ? COLLATE BINARY
+            """, [.text(version.id), .text(version.noteId), .integer(version.createdAt),
+                  .text(version.kind), .text(version.title), .text(version.content)]).isEmpty
+    }
+
+    private func insertVersion(noteId: String, title: String?, content: String?, kind: String) throws -> NoteVersion {
+        let id = uuid(), at = now()
+        try db.run("INSERT INTO note_versions (id, note_id, title, content, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                   [.text(id), .text(noteId), Self.t(title), Self.t(content), .text(kind), .integer(at)])
+        return NoteVersion(id: id, noteId: noteId, title: title ?? "", content: content ?? "", kind: kind, createdAt: at)
+    }
+
+    /// A manual history action reviews the saved body, unlike an autosave
+    /// which may snapshot a caller-supplied draft. Publish only after commit.
+    @discardableResult
+    public func createVersion(ifUnchanged note: Note) throws -> NoteVersionResult {
+        try db.exec("BEGIN IMMEDIATE")
+        var committed = false
+        defer { if !committed { try? db.exec("ROLLBACK") } }
+        try requireReviewedNote(note)
+        // Any exact copy at the newest timestamp qualifies, regardless of tie order.
+        let match = try db.query("""
+            SELECT 1 FROM note_versions WHERE note_id = ? AND created_at =
+                (SELECT MAX(created_at) FROM note_versions WHERE note_id = ?)
+              AND content = ? COLLATE BINARY LIMIT 1
+            """, [.text(note.id), .text(note.id), .text(note.content)])
+        guard match.isEmpty else { return .skipped }
+        let copy = try insertVersion(noteId: note.id, title: note.title, content: note.content, kind: "manual")
+        try pruneVersions(note.id)
+        guard try hasExactVersion(copy) else { throw NoteVersionWriteError.copyNotRetained }
+        try db.exec("COMMIT")
+        committed = true
+        onChange("note_version", copy.id, "upsert")
+        return .created(id: copy.id)
+    }
+
+    /// Explicit restore and Undo use the exact target and baseline reviewed,
+    /// not just a note ID and a version ID that may now refer to other data.
+    @discardableResult
+    public func restoreVersion(_ version: NoteVersion, ifUnchanged note: Note) throws -> NoteRestoreResult {
+        try restoreVersion(noteId: note.id, versionId: version.id, reviewing: (note, version))
+    }
+
     /// Restores a version's content, first snapshotting the current content as `pre-restore` so it can be undone.
     @discardableResult
     public func restoreVersion(noteId: String, versionId: String) throws -> NoteRestoreResult {
+        try restoreVersion(noteId: noteId, versionId: versionId, reviewing: nil)
+    }
+
+    private func restoreVersion(noteId: String, versionId: String,
+                                reviewing: (note: Note, version: NoteVersion)?) throws -> NoteRestoreResult {
         try db.exec("BEGIN IMMEDIATE")
         var committed = false
         defer { if !committed { try? db.exec("ROLLBACK") } }
 
+        if let reviewing {
+            try requireReviewedNote(reviewing.note)
+            guard reviewing.version.noteId.utf8.elementsEqual(noteId.utf8),
+                  try hasExactVersion(reviewing.version) else { throw NoteVersionWriteError.targetChanged }
+            // The legacy no-change rule uses canonical String equality. Reject
+            // that case explicitly so it can never bypass the safety copy.
+            guard reviewing.note.content != reviewing.version.content else { throw NoteVersionWriteError.alreadyCurrent }
+        }
         guard let ver = try db.query("SELECT note_id, content FROM note_versions WHERE id = ?", [.text(versionId)]).first else {
             return .versionNotFound
         }
@@ -673,18 +752,26 @@ public final class NotesService: @unchecked Sendable {
         guard ver["note_id"]?.string == noteId else { return .versionNotFound }
 
         let content = ver["content"]?.string
-        var snapshotID: String?
+        var safety: NoteVersion?
         if cur["content"]?.string != content {
-            let pre = uuid()
-            try db.run("INSERT INTO note_versions (id, note_id, title, content, kind, created_at) VALUES (?, ?, ?, ?, 'pre-restore', ?)",
-                       [.text(pre), .text(noteId), Self.t(cur["title"]?.string), Self.t(cur["content"]?.string), .integer(now())])
-            snapshotID = pre
+            safety = try insertVersion(noteId: noteId, title: cur["title"]?.string,
+                                       content: cur["content"]?.string, kind: "pre-restore")
         }
-        try db.run("UPDATE notes SET content = ?, updated_at = ? WHERE id = ?", [Self.t(content), .integer(now()), .text(noteId)])
+        let updatedAt = now()
+        try db.run("UPDATE notes SET content = ?, updated_at = ? WHERE id = ?", [Self.t(content), .integer(updatedAt), .text(noteId)])
         try pruneVersions(noteId)
+        if let reviewing {
+            // Pruning, a tied timestamp, or an incorrect device clock must not
+            // leave a successful restore without its original, recoverable body.
+            guard let safety, try hasExactVersion(safety) else { throw NoteVersionWriteError.copyNotRetained }
+            var restored = reviewing.note
+            restored.content = reviewing.version.content
+            restored.updatedAt = updatedAt
+            try requireReviewedNote(restored)
+        }
         try db.exec("COMMIT")
         committed = true
-        if let snapshotID { onChange("note_version", snapshotID, "upsert") }
+        if let safety { onChange("note_version", safety.id, "upsert") }
         onChange("note", noteId, "upsert")
         return .restored(content: content ?? "")
     }

@@ -656,6 +656,55 @@ func noteJSON(_ n: Note) -> JSValue {
 
 
 @Suite("note version restore safety") struct NoteVersionRestoreSafetyTests {
+    @Test func reviewedWritesRejectSameTimestampChangesAndTamperedVersions() throws {
+        let db = try SQLiteConnection(readWritePath: ":memory:", create: true)
+        try Migrator.migrate(db)
+        let service = NotesService(db: db, now: { 1_700_000_000_000 })
+        let baseline = try service.create(.init(title: "Study", content: "Café")).note
+        try service.createVersion(noteId: baseline.id, title: "Study", content: "Earlier")
+        let target = try #require(try service.versions(of: baseline.id).first)
+        // Same timestamp and canonically equal in Swift, different document bytes.
+        let edit = "Cafe\u{301}"
+        try db.run("UPDATE notes SET content = ? WHERE id = ?", [.text(edit), .text(baseline.id)])
+        #expect(throws: NoteVersionWriteError.noteChanged) {
+            try service.createVersion(ifUnchanged: baseline)
+        }
+        #expect(throws: NoteVersionWriteError.noteChanged) {
+            try service.restoreVersion(target, ifUnchanged: baseline)
+        }
+        let current = try #require(try service.one(baseline.id))
+        try db.run("UPDATE note_versions SET content = 'Other' WHERE id = ?", [.text(target.id)])
+        #expect(throws: NoteVersionWriteError.targetChanged) {
+            try service.restoreVersion(target, ifUnchanged: current)
+        }
+        #expect(try service.one(baseline.id)?.content.utf8.elementsEqual(edit.utf8) == true)
+        #expect(try service.versions(of: baseline.id).count == 1)
+    }
+
+    @Test func reviewedRestoreRequiresRecoverableCopyAndPreservesTitle() throws {
+        let db = try SQLiteConnection(readWritePath: ":memory:", create: true)
+        try Migrator.migrate(db)
+        let service = NotesService(db: db)
+        let baseline = try service.create(.init(title: "Study", content: "My edits")).note
+        try service.createVersion(noteId: baseline.id, title: "Old title", content: "Earlier")
+        let target = try #require(try service.versions(of: baseline.id).first)
+        try db.exec("""
+            CREATE TRIGGER drop_copy AFTER INSERT ON note_versions WHEN NEW.kind = 'pre-restore'
+            BEGIN DELETE FROM note_versions WHERE id = NEW.id; END;
+            """)
+        #expect(throws: NoteVersionWriteError.copyNotRetained) {
+            try service.restoreVersion(target, ifUnchanged: baseline)
+        }
+        #expect(try service.one(baseline.id) == baseline)
+        #expect(try service.versions(of: baseline.id) == [target])
+        try db.exec("DROP TRIGGER drop_copy")
+        #expect(try service.restoreVersion(target, ifUnchanged: baseline) == .restored(content: "Earlier"))
+        let restored = try #require(try service.one(baseline.id))
+        #expect(restored.title == baseline.title)
+        let copy = try #require(try service.versions(of: baseline.id).first { $0.kind == "pre-restore" })
+        #expect(try service.restoreVersion(copy, ifUnchanged: restored) == .restored(content: baseline.content))
+    }
+
     @Test func rejectsForeignVersionsAndRollsBackFailedRestore() throws {
         let db = try SQLiteConnection(readWritePath: ":memory:", create: true)
         try Migrator.migrate(db)
