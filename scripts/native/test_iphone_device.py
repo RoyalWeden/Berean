@@ -203,6 +203,69 @@ class PhoneDiscoveryTests(unittest.TestCase):
                 discover(target=DEVICE, check=True)
                 self.assertEqual(len(attempts), 3)
 
+    def core_only(self, xc_timeout=True):
+        item = dict(hardwareProperties=dict(deviceType="iPhone", udid=DEVICE, reality="physical"),
+                    connectionProperties=dict(pairingState="paired", tunnelState="connected"))
+
+        def scan(tool, report, deadline):
+            if tool == "xcdevice":
+                if xc_timeout:
+                    raise subprocess.TimeoutExpired(tool, 9)
+                return []
+            return list(corephones(dict(result=dict(devices=[item]))))
+
+        with patch("iphone_device._scan", side_effect=scan):
+            return probe()
+
+    def test_cached_tunnel_never_suffices_after_timeout_or_omission(self):
+        for timeout in (True, False):
+            result = self.core_only(timeout)
+            with self.subTest(timed_out=timeout), \
+                    patch("iphone_device.subprocess.run", side_effect=subprocess.TimeoutExpired("info", 5)) as run, \
+                    contextlib.redirect_stderr(io.StringIO()) as errors, \
+                    contextlib.redirect_stdout(io.StringIO()) as destination, \
+                    self.assertRaisesRegex(ValueError, "No reachable"):
+                discover(wait=0, probe_devices=lambda: result)
+            self.assertEqual(destination.getvalue(), "")
+            self.assertIn("waiting for a live connection", errors.getvalue())
+            self.assertIn("lockState", run.call_args.args[0])
+
+    def test_live_coredevice_fallback_checks_only_the_intended_phone(self):
+        result = self.core_only()
+        with patch("iphone_device.subprocess.run") as run, contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()) as destination:
+            discover(DEVICE.lower(), wait=0, probe_devices=lambda: result)
+        self.assertEqual(destination.getvalue().strip(), DEVICE)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][2:7], ["device", "info", "lockState", "--device", DEVICE])
+        self.assertTrue(run.call_args.kwargs["check"])
+        self.assertLessEqual(run.call_args.kwargs["timeout"], 5)
+
+    def test_coredevice_listing_and_ambiguity_do_not_contact_any_phone(self):
+        result = self.core_only()
+        with patch("iphone_device.subprocess.run") as run, contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            discover(listing=True, probe_devices=lambda: result)
+            self.assertIn("connection unconfirmed", output.getvalue())
+            result[0].extend(xcphones([dict(IOS, identifier=OTHER)]))
+            with self.assertRaisesRegex(ValueError, "More than one"):
+                discover(wait=0, probe_devices=lambda: result)
+            run.assert_not_called()
+
+    @patch("iphone_device.time.sleep")
+    def test_coredevice_retry_does_not_switch_to_a_new_phone(self, sleep):
+        for identifier in (DEVICE.lower(), OTHER):
+            scans = iter([self.core_only(), (list(xcphones([dict(IOS, identifier=identifier)])), [])])
+            with self.subTest(identifier=identifier), patch("iphone_device.confirm_connection", return_value=False), \
+                    contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as output:
+                if identifier == OTHER:
+                    with self.assertRaisesRegex(ValueError, "different iPhone"):
+                        discover(probe_devices=lambda: next(scans))
+                    self.assertEqual(output.getvalue(), "")
+                else:
+                    discover(probe_devices=lambda: next(scans))
+                    self.assertEqual(output.getvalue().strip(), DEVICE.lower())
+
     def test_missing_tools_and_bad_ids(self):
         with self.assertRaisesRegex(ValueError, "Xcode"):
             discover(wait=0, probe_devices=lambda: ([], ["xcdevice", "devicectl"]))

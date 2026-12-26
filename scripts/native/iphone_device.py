@@ -24,10 +24,12 @@ class Phone:
     reason: str = ""
     reported_error: bool = False
     disputed: bool = False
+    needs_confirmation: bool = False
 
     def describe(self, full=False):
         suffix = self.identifier if full else "…" + self.identifier[-6:]
-        state = "available" if self.ready else self.reason or "not reachable"
+        state = "connection unconfirmed" if self.needs_confirmation else (
+            "available" if self.ready else self.reason or "not reachable")
         return f"{self.name} ({suffix}) — {self.transport}, {state}"
 
 
@@ -129,6 +131,10 @@ def probe(deadline=None, blocked=None):
                 blocked[key] = chosen
         elif key in blocked:
             chosen = blocked[key]
+        elif chosen.ready:
+            # CoreDevice can retain an apparently live tunnel after loss of
+            # Wi-Fi. Confirm only the intended phone, after ambiguity checks.
+            chosen = replace(chosen, needs_confirmation=True)
         if not chosen.ready and any(p.ready for group in reports.values() for p in group):
             chosen = replace(chosen, disputed=True)
         phones.append(chosen)
@@ -146,6 +152,22 @@ def choose(phones, target):
     return ready[0] if ready else None
 
 
+def confirm_connection(phone, deadline):
+    """A live, read-only device request when xcdevice has no matching record."""
+    timeout = min(5, deadline - time.monotonic()) if deadline is not None else 5
+    if timeout <= 0:
+        return False
+    try:
+        # Getting an answer establishes reachability. A locked phone is
+        # still a phone, and no lock state or other device data is logged.
+        subprocess.run(["xcrun", "devicectl", "device", "info", "lockState",
+                        "--device", phone.identifier, "--timeout", "4", "--quiet"],
+                       capture_output=True, check=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 def discover(target="", wait=35, check=False, listing=False, probe_devices=None):
     if target and not UDID.fullmatch(target):
         raise ValueError("Expected an iPhone UDID. Use npm run native:ios:device -- --list.")
@@ -154,6 +176,7 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
     blocked = {}
     listed_once = False
     last_unavailable = {}
+    pending_phone = None
     while True:
         phones, errors = probe_devices() if probe_devices else probe(deadline if wait > 0 else None, blocked)
         if listing:
@@ -168,6 +191,18 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
             return
         listed_once |= len(errors) < 2
         selected = choose(phones, target)
+        if selected and pending_phone and selected.identifier.upper() != pending_phone:
+            raise ValueError("A different iPhone appeared while checking the connection. "
+                             "Use npm run native:ios:device -- --list, then specify the intended UDID.")
+        if selected and selected.needs_confirmation:
+            if confirm_connection(selected, deadline if wait > 0 else None):
+                selected = replace(selected, needs_confirmation=False)
+            else:
+                pending_phone = selected.identifier.upper()
+                phones = [replace(p, ready=False, needs_confirmation=False,
+                                  reason="waiting for a live connection") if p == selected else p
+                          for p in phones]
+                selected = None
         if selected:
             print("Found " + selected.describe(), file=sys.stderr)
             if not check:
