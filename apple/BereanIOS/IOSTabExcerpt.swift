@@ -124,28 +124,33 @@ struct IOSTabExcerpt {
             default: return Self("Notes in this folder")
             }
         }
-        guard let saved = try? app.notes?.one(id), saved.deletedAt == nil else { return Self("Note unavailable") }
+        guard let saved = try? app.notes?.tabShelfPreview(id) else { return Self("Note unavailable") }
         return noteExcerpt(saved, draft: activeDraft(tab, app: app))
     }
 
-    static func noteExcerpt(_ saved: Note, draft: NoteDraftRecord?) -> Self {
+    static func noteExcerpt(_ saved: NoteShelfPreview, draft: NoteDraftRecord?) -> Self {
         let draft = draft?.noteID == saved.id ? draft : nil
-        var note = saved
+        let title = draft?.title ?? saved.title
+        let source: String
         if let draft {
-            note.content = draft.content
-            note.title = draft.title
-            if let fields = draft.idiomFields { note.idiomMeaning = fields.meaning }
-        }
-        let source = String(NoteBrowsePreview.source(for: note).prefix(960))
-        var result = Self("", caption: draft == nil ? "" : "Draft")
-        result.text = notePreviewExcerpt(source, limit: 280, singleLine: true, skippingFirstLineMatching: note.title)
-        if result.text.characters.isEmpty {
-            if let ref = note.verseRef, !ref.isEmpty {
-                result.text = AttributedString(NoteAttachmentLabel.display(ref, textId: note.textId))
-            } else if !note.tags.isEmpty {
-                result.text = AttributedString(note.tags.prefix(3).map { "#" + $0 }.joined(separator: " "))
+            if saved.isIdiom, let fields = draft.idiomFields {
+                let meaning = fields.meaning ?? ""
+                source = meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? draft.content : meaning
             } else {
-                let when = Date(timeIntervalSince1970: Double(draft?.updatedAt ?? note.updatedAt) / 1000)
+                source = saved.usesIdiomMeaning ? saved.source : draft.content
+            }
+        } else {
+            source = saved.source
+        }
+        var result = Self("", caption: draft == nil ? "" : "Draft")
+        result.text = notePreviewExcerpt(String(source.prefix(960)), limit: 280, singleLine: true, skippingFirstLineMatching: title)
+        if result.text.characters.isEmpty {
+            if let ref = saved.verseRef, !ref.isEmpty {
+                result.text = AttributedString(NoteAttachmentLabel.display(ref, textId: saved.textId))
+            } else if !saved.tags.isEmpty {
+                result.text = AttributedString(saved.tags.prefix(3).map { "#" + $0 }.joined(separator: " "))
+            } else {
+                let when = Date(timeIntervalSince1970: Double(draft?.updatedAt ?? saved.updatedAt) / 1000)
                 result.text = AttributedString("Edited " + when.formatted(date: .abbreviated, time: .shortened))
             }
         }

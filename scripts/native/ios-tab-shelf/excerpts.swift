@@ -7,16 +7,16 @@ func makeNote(_ title: String, _ text: String, ref: String? = nil, meaning: Stri
 
 @MainActor func check() {
     func snippet(_ saved: Note, _ draft: NoteDraftRecord? = nil) -> String {
-        String(IOSTabExcerpt.noteExcerpt(saved, draft: draft).text.characters)
+        String(IOSTabExcerpt.noteExcerpt(NoteShelfPreview(saved)!, draft: draft).text.characters)
     }
     let plain = makeNote("Study", "# Study\n\nA **new** hope.")
     precondition(snippet(plain) == "A new hope.")
-    let details = IOSTabExcerpt.noteExcerpt(plain, draft: nil)
+    let details = IOSTabExcerpt.noteExcerpt(NoteShelfPreview(plain)!, draft: nil)
     precondition(details.text.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
     let draft = NoteDraftRecord(baseline: NoteDraftBaseline(note: plain), title: plain.title,
                                 content: "# Study\nDraft **words**", updatedAt: 124)
     precondition(snippet(plain, draft) == "Draft words")
-    precondition(IOSTabExcerpt.noteExcerpt(plain, draft: draft).caption == "Draft")
+    precondition(IOSTabExcerpt.noteExcerpt(NoteShelfPreview(plain)!, draft: draft).caption == "Draft")
     precondition(snippet(makeNote("Another", "Other"), draft) == "Other")
     precondition(!snippet(makeNote("Empty", " ")).isEmpty)
     precondition(snippet(makeNote("Verse only", "", ref: "GEN.1.1")).contains("Genesis"))
