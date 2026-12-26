@@ -750,7 +750,8 @@ struct ScriptureSearchView: View {
                 .lineLimit(1)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
-                .background(.quaternary, in: .capsule)
+                .background(hasNarrowedScope ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.07),
+                            in: .capsule)
                 .frame(minWidth: headerControlSize, minHeight: headerControlSize)
                 .frame(maxWidth: 100)
                 .fixedSize(horizontal: true, vertical: false)
@@ -760,20 +761,25 @@ struct ScriptureSearchView: View {
             Label(scopeLabel, systemImage: "books.vertical")
                 .foregroundStyle(hasNarrowedScope ? Color.accentColor : Color.primary)
                 .lineLimit(1)
-                .frame(maxWidth: 150, alignment: .trailing)
-                .padding(.horizontal, 6)
+                .frame(maxWidth: 150)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 8)
                 .frame(height: headerControlSize)
                 .contentShape(.rect)
             #endif
         }
         .buttonStyle(.interactivePlain)
+        #if os(macOS)
         .optionHover(active: showScope || hasNarrowedScope)
+        #else
+        .hoverEffect(.highlight)
+        #endif
         .accessibilityLabel("Search in")
         .accessibilityValue(scopeAccessibilityValue)
         .help("Choose texts, books or a chapter")
         #if os(macOS)
         .popover(isPresented: $showScope, arrowEdge: .bottom) {
-            scopePicker.frame(width: 620, height: 660)
+            scopePicker
         }
         #endif
     }
@@ -1299,9 +1305,15 @@ struct ScriptureSearchView: View {
                 .foregroundStyle(.secondary)
                 .frame(minHeight: headerControlSize)
                 .padding(.trailing, 5)
-            matchMenu
-            if entries.count > 1 || focusText != nil { editionMenu(entries) }
-            if grouping != "none", groups.count > 3 { jumpMenu(groups, proxy: proxy, context: context) }
+            // AppKit sizes a borderless menu independently of its SwiftUI label.
+            // Give the menu itself the same line box as the count in each wrap.
+            matchMenu.frame(minHeight: headerControlSize)
+            if entries.count > 1 || focusText != nil {
+                editionMenu(entries).frame(minHeight: headerControlSize)
+            }
+            if grouping != "none", groups.count > 3 {
+                jumpMenu(groups, proxy: proxy, context: context).frame(minHeight: headerControlSize)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 2)
@@ -1335,11 +1347,11 @@ struct ScriptureSearchView: View {
         let group = testamentFilterName ?? "Book Group"
         let source = focusText.map { textInfo($0).name } ?? scopeLabel
         return ContentUnavailableView {
-            Label("Check Search In", systemImage: "line.3.horizontal.decrease.circle")
+            Label("Filters Don’t Match", systemImage: "line.3.horizontal.decrease.circle")
         } description: {
             switch conflict {
             case .edition: Text("The edition filter excludes the selected books or texts.")
-            case .group: Text("The \(group) filter has no books in \(source).")
+            case .group: Text("There are no \(group) books in \(source).")
             case .books: Text("None of the selected books are in the current texts or book group.")
             }
         } actions: {
@@ -2054,7 +2066,11 @@ private struct ScriptureSearchScopePicker: View {
         case .books:
             return showingSelectedBooks ? "Select a book to remove it." : "Choose a group or individual books. Each replaces the other."
         case .chapter:
-            return chapterBook == nil ? "Choose a text and book, then select one chapter to search." : "Choose a chapter to search only here."
+            guard let book = chapterBook else { return "Choose a book, then a chapter." }
+            if chapter?.textId == book.textId && chapter?.bookId == book.book.id {
+                return "Select the chapter again to search the whole book."
+            }
+            return "Choose a chapter to search in \(textInfo(book.textId).short)."
         }
     }
     private var rowHeight: CGFloat {
@@ -2120,10 +2136,7 @@ private struct ScriptureSearchScopePicker: View {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
             selectedScope
-            Text(pageInstruction)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            scopeGuidance
             #if os(macOS)
             if showsFind { desktopScopeFind }
             #endif
@@ -2159,6 +2172,7 @@ private struct ScriptureSearchScopePicker: View {
         .padding(.top, 16)
         #else
         .padding(16)
+        .frame(width: 620, height: desktopHeight)
         #endif
         .onChange(of: page) { _, _ in find = ""; finding = false }
         .onChange(of: books.isEmpty) { _, isEmpty in
@@ -2181,6 +2195,51 @@ private struct ScriptureSearchScopePicker: View {
             guard !Task.isCancelled, key == chapterKey else { return }
             chapters = found
             loadedChapterKey = key
+        }
+    }
+
+    #if os(macOS)
+    /// Nine columns fit across the 588 pt content area. Keep the header
+    /// steady while the asynchronous chapter list replaces the book count.
+    private var desktopHeight: CGFloat {
+        guard page == .chapter, let book = chapterBook else { return 660 }
+        let count = loadedChapterKey == chapterKey ? chapters.count : book.book.chaptersCount
+        let rows = CGFloat((max(1, count) + 8) / 9)
+        return min(660, max(338, 252 + 44 * rows))
+    }
+    #endif
+
+    @ViewBuilder private var scopeGuidance: some View {
+        if page != .chapter, let issue = filters.conflict(in: availableBooks) {
+            let group = title(testament)
+            HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                switch issue {
+                case .edition:
+                    Text("The results filter excludes these books.")
+                    Spacer(minLength: 0)
+                    Button("All Editions", action: onClearFocus)
+                case .group:
+                    Text("No \(group) books in the selected texts.")
+                    Spacer(minLength: 0)
+                    Button("Remove Filter", action: onRemoveBookGroup)
+                        .accessibilityLabel("Remove \(group) filter")
+                case .books:
+                    Text("The selected books are outside these texts or this book group.")
+                    Spacer(minLength: 0)
+                    Button("Clear Books") { onBooks([]) }
+                }
+            }
+            .font(.callout)
+            .buttonStyle(OptionButtonStyle())
+            .padding(.horizontal, 8)
+            .background(.quaternary, in: .rect(cornerRadius: 10))
+        } else {
+            Text(pageInstruction)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -2577,7 +2636,7 @@ private struct ScriptureSearchScopePicker: View {
 
     @ViewBuilder private var unavailableBooks: some View {
         let unavailable = unavailableBookIDs
-        if !unavailable.isEmpty {
+        if !unavailable.isEmpty, filters.conflict(in: availableBooks) == nil {
             VStack(alignment: .leading, spacing: 4) {
                 Text(testament == "all" ? "Some selected books are outside the selected texts."
                      : "Some selected books are outside the selected texts or book group.")
@@ -2653,19 +2712,55 @@ private struct ScriptureSearchScopePicker: View {
         }
     }
 
+    private var chapterEdition: some View {
+        Picker("Chapter edition", selection: Binding(get: { draftText }, set: { text in
+            guard draftText != text else { return }
+            draftText = text
+            if !chapterBooks.contains(where: { $0.book.id == draftBook }) { draftBook = "" }
+            find = ""
+            finding = false
+        })) {
+            ForEach(filters.textChoices) { Text($0.name).tag($0.id) }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .accessibilityValue(filters.textChoices.first(where: { $0.id == draftText })?.name ?? draftText)
+        .optionHover()
+    }
+
+    @ViewBuilder private func chapterBookLabel(_ entry: CatalogBook) -> some View {
+        let name = PassagePicker.pickerBookName(entry.book, in: entry.textId)
+        if chapterBooks.count > 1 {
+            Button {
+                draftBook = ""
+                find = ""
+                finding = false
+            } label: {
+                Label(name, systemImage: "chevron.backward")
+                    .font(.headline).lineLimit(2)
+            }
+            .buttonStyle(OptionButtonStyle())
+            .background(.quaternary, in: .rect(cornerRadius: 8))
+            .accessibilityLabel("Change book, \(name)")
+            .help("Choose a different book")
+        } else {
+            Text(name).font(.headline)
+        }
+    }
+
     private func chapterChoices(bookColumns: [GridItem]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Text", selection: Binding(get: { draftText }, set: { draftText = $0; draftBook = ""; find = ""; finding = false })) {
-                ForEach(filters.textChoices) { Text($0.name).tag($0.id) }
-            }
-            .pickerStyle(.menu).optionHover()
             if let book = chapterBook {
                 let bookID = book.book.id
-                HStack {
-                    Text(PassagePicker.pickerBookName(book.book, in: book.textId)).font(.headline)
-                    Spacer()
-                    if chapterBooks.count > 1 {
-                        Button("Change book") { draftBook = "" }.buttonStyle(OptionButtonStyle())
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        chapterBookLabel(book).fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
+                        chapterEdition.fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        chapterBookLabel(book)
+                        chapterEdition
                     }
                 }
                 if loadedChapterKey != chapterKey {
@@ -2673,25 +2768,30 @@ private struct ScriptureSearchScopePicker: View {
                 } else if chapters.isEmpty {
                     Text("No chapters available.").foregroundStyle(.secondary)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 56))], spacing: 6) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 6)], spacing: 6) {
                         ForEach(chapters, id: \.self) { number in
                             let label = number == 0 ? "Prologue" : Reference.displayChapterString(bookID, number)
                             let selected = chapter?.contains(textId: book.textId, bookId: bookID, chapter: number) == true
                             Button {
                                 finding = false
-                                onChapter(ScriptureChapterScope(textId: book.textId, bookId: bookID, chapter: number))
+                                onChapter(selected ? nil : ScriptureChapterScope(textId: book.textId, bookId: bookID, chapter: number))
                             } label: {
                                 Text(label)
-                                    .frame(maxWidth: .infinity, minHeight: rowHeight)
-                                    .contentShape(.rect(cornerRadius: 8))
+                                    .font(.body.weight(selected ? .semibold : .regular).monospacedDigit())
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, minHeight: rowHeight - 4)
                             }
-                            .buttonStyle(OptionButtonStyle(active: selected))
+                            .buttonStyle(OptionButtonStyle())
+                            .background(selected ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.07),
+                                        in: .rect(cornerRadius: 8))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                             .accessibilityLabel(number == 0 ? "Prologue" : "Chapter \(label)")
                             .accessibilityValue(selected ? "Selected" : "Not selected")
                         }
                     }
                 }
             } else {
+                chapterEdition
                 let text = query, alias = exactBookAlias
                 let filtered = chapterBooks.filter { matches($0, query: text, alias: alias) }
                 if filtered.isEmpty { Text("No matching books").foregroundStyle(.secondary) }
