@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC73i.** Measure first Compare presentation without a screenshot in the critical path. Add chapter-step tests when the inspector differs from the reader. Consolidate Notes and References entry points on iPhone without converting a selected Compare column into a single reader. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73h.** Restore the exact Notes scope, query and result on Back, including holds and the iPhone sheet handoff. Exercise older edited and trashed targets, earlier and later pages, multiple workspaces, and the app route matrix. Keep the Notes document test extraction boundary separate from the inspector UI. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73g.** Check immediate and interrupted Back previews, shorten duplicate captures, test query results past the most recent 500 notes and align the Notes inspector with its passage heading. Repeat signed readiness after any app change. [Evidence and scope](DESIGN-DELIVERY.md).

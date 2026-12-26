@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC73i.** Resolved the dead iPhone editor edge, hidden sheet after Back, missing More button and premature Presenter empty state. Still investigate the latency of cold Compare, chapter changes clearing the inspector focus before a snapshot and Compare verse actions leaving the comparison. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73h.** Reproduced stale iPhone previews, a dropped preview on rapid transitions, an arbitrary 500-note cutoff and duplicate Mac passage heading. Fixed and tested those. The panel still loses context after opening a note on signed b7cc5eeb. Test and resolve on the next source. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73g.** Resolved calendar returning to the wrong month, timeline opening in the future, narrow header tint, tiny projected captions and an editable trashed duplicate. New findings include a repeated study passage heading and All Notes being scoped to 500 recent rows. [Evidence and scope](DESIGN-DELIVERY.md).
