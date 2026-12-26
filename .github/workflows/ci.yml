@@ -87,6 +87,12 @@ jobs:
           swiftc -parse-as-library apple/BereanMac/NativeDividerCursorRegions.swift scripts/native-checks/DividerGeometry.swift -o "$RUNNER_TEMP/berean-divider-geometry"
           "$RUNNER_TEMP/berean-divider-geometry"
 
+      - name: Check history preview memory limits and offline development installers
+        run: |
+          xcrun swiftc -swift-version 6 apple/BereanIOS/NavigationPageStore.swift Packages/BereanKit/Sources/BereanWorkspace/TabNavigation.swift scripts/native/navigation-pages/main.swift -o "$RUNNER_TEMP/berean-navigation-pages"
+          "$RUNNER_TEMP/berean-navigation-pages"
+          python3 -m unittest discover -s scripts/native -p 'test_*.py'
+
       - name: Download Bible/lexicon databases
         shell: bash
         env:
