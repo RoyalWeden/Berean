@@ -988,9 +988,10 @@ private struct IOSTabContentHost: View {
     }
 
     private var panelPresented: Binding<Bool> {
+        // Passing the method directly crashes Swift 6.3.3 during arm64 IR generation.
         Binding(get: {
             app.activeTab?.id == tabID && app.activeReaderState?.rightPanelOpen == true
-        }, set: updatePanel)
+        }, set: { updatePanel($0) })
     }
 
     private var studyContent: some View {
