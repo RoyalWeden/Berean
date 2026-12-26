@@ -123,12 +123,11 @@ final class AppModel {
         set { workspaceStore.sessions = newValue }
         _modify { yield &workspaceStore.sessions }
     }
-    #if os(macOS)
+    /// Share the canonical document index between Mac splits and phone pairs.
     func windowPanes(previous: WindowPanes?) -> WindowPanes? {
         guard let active = activeTab?.id else { return nil }
         return try? workspaceStore.windowPanes(workspace: currentSessionId, active: active, previous: previous)
     }
-    #endif
 
     /// Process-only visit generation for input leases. Passive viewport saves
     /// never advance it; no schema, sync payload or history format is changed.
@@ -1546,7 +1545,15 @@ final class AppModel {
         return moving.count
     }
 
-    func findTab(_ id: String) -> BereanWorkspace.Tab? { session.allTabs.first { $0.id == id } }
+    func findTab(_ id: String) -> BereanWorkspace.Tab? {
+        // Preserve allTabs order without allocating a workspace-sized array
+        // on every lookup, including a tap on one side of a paired study.
+        let current = session
+        for space in SpaceId.allCases {
+            if let match = current.tabs(in: space).first(where: { $0.id == id }) { return match }
+        }
+        return nil
+    }
 
     func update(_ tabId: String, recordHistory: Bool = true, capturePreview: Bool = true,
                 retainingStudyColumn: Bool = false, _ change: (inout BereanWorkspace.Tab) -> Void) {

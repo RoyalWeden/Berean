@@ -211,8 +211,7 @@ struct IOSRootView: View {
         return state.compareMode ? nil : ChapterEdition(state)
     }
 
-    var body: some View {
-        @Bindable var app = app
+    private var documentStack: some View {
         NavigationStack {
             content
                 .transaction(value: app.activeTab?.id) { transaction in
@@ -261,8 +260,19 @@ struct IOSRootView: View {
                     withAnimation(.snappy(duration: 0.2)) { keyboardUp = false }
                 }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { pairedTabs }
-        .onChange(of: livePair?.layout) { paired = livePair }
+    }
+
+    var body: some View {
+        @Bindable var app = app
+        let studyPair = livePair
+        // A safe-area inset can overlap the system toolbar or draw over a
+        // selected verse in an edge-to-edge reader. Reserve the actual height
+        // of the tab controls above the document, including at larger type.
+        VStack(spacing: 0) {
+            if let studyPair { pairedTabs(studyPair) }
+            documentStack
+        }
+        .onChange(of: studyPair?.layout) { paired = studyPair }
         .background { IOSHistorySnapshotSource(controller: historySnapshotSource) }
         .onAppear {
             let source = historySnapshotSource
@@ -692,9 +702,7 @@ struct IOSRootView: View {
     // A phone keeps one live document. Switching sides doesn't create a new
     // tab, load an invisible editor or leave a second web player running.
     private var livePair: WindowPanes? {
-        guard let paired, let active = app.activeTab?.id,
-              let state = try? WindowPanes(workspace: app.currentSessionId, tabs: app.session.allTabs,
-                                           active: active, previous: paired),
+        guard let paired, let state = app.windowPanes(previous: paired),
               state.layout.panes.count == 2 else { return nil }
         return state
     }
@@ -712,9 +720,8 @@ struct IOSRootView: View {
     }
 
     private func pair(_ tab: BereanWorkspace.Tab) {
-        guard app.mayChangePane(), let active = app.activeTab?.id,
-              var state = try? WindowPanes(workspace: app.currentSessionId, tabs: app.session.allTabs,
-                                           active: active, previous: nil),
+        guard app.activeTab?.id != tab.id, app.mayChangePane(),
+              let tab = app.findTab(tab.id), var state = app.windowPanes(previous: nil),
               let target = state.layout.focusedPaneID else { return }
         let sizes = state.minimums
         do {
@@ -728,29 +735,65 @@ struct IOSRootView: View {
         showTabs = false
     }
 
-    @ViewBuilder private var pairedTabs: some View {
-        if let state = livePair {
-            HStack(spacing: 4) {
-                ForEach(state.layout.panes, id: \.id) { item in
-                    if let tab = app.findTab(item.tabID) {
-                        let selected = app.activeTab?.id == tab.id
-                        Button {
-                            if !selected && app.mayChangePane() { app.select(tab.id, in: tab.spaceId) }
-                        } label: {
-                            Label(tab.title, systemImage: tab.symbol)
-                                .font(.subheadline.weight(.medium)).lineLimit(1)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(.tint.opacity(selected ? 0.15 : 0), in: Capsule())
-                                .contentShape(.rect)
+    private func focusPair(_ id: String) {
+        guard app.activeTab?.id != id, livePair?.layout.panes.contains(where: { $0.tabID == id }) == true,
+              app.requestTab(id) else { return }
+        readerNavigationFeedback()
+    }
+
+    private func unpairTabs() {
+        paired = nil
+    }
+
+    private func pairedTabs(_ state: WindowPanes) -> some View {
+        let tabs = state.layout.panes.compactMap { app.findTab($0.tabID) }
+        return HStack(spacing: 8) {
+            HStack(spacing: 2) {
+                ForEach(tabs) { tab in
+                    let selected = tab.id == app.activeTab?.id
+                    let position = tab.id == tabs.first?.id ? 1 : 2
+                    let same = tabs.first?.navigationLabel == tabs.last?.navigationLabel
+                    let title = tab.tabType == .search ? (tab.studyLocation ?? tab.navigationLabel) : tab.navigationLabel
+                    let lxx = tab.tabType == .bible && ChapterMap.isLxx(BibleState(tab.state).translation)
+                    Button { focusPair(tab.id) } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: tab.symbol)
+                                .font(.footnote.weight(.medium))
+                                .accessibilityHidden(true)
+                            Text(title)
+                                .lineLimit(2).truncationMode(.middle)
+                                .multilineTextAlignment(.center)
+                            if lxx { Text("LXX").font(.caption2.weight(.medium)).fixedSize() }
+                            if same {
+                                Text("\(position)").font(.caption2.monospacedDigit().weight(.semibold))
+                                    .padding(4).background(.quaternary, in: .circle)
+                            }
                         }
-                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .font(.subheadline.weight(selected ? .semibold : .regular))
+                        .padding(.horizontal, 7)
+                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
+                        .background(Color.accentColor.opacity(selected ? 0.16 : 0), in: .capsule)
+                        .contentShape(.rect)
                     }
+                    .accessibilityLabel("\(tab.navigationLabel), \(tab.navigationDetail)")
+                    .accessibilityValue("\(position) of 2")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                Button { paired = nil } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Unpair tabs")
             }
-            .buttonStyle(.plain).background(.regularMaterial, in: Capsule()).padding(.horizontal, 10)
+            .padding(3)
+            .glassEffectCompat()
+            Button(action: unpairTabs) {
+                Image(systemName: "xmark").font(.body.weight(.medium))
+                    .frame(width: 44, height: 44).contentShape(.circle)
+                    .glassEffectCompat(interactive: true)
+            }
+            .accessibilityLabel("Unpair Tabs")
+            .accessibilityHint("Keeps both tabs open.")
         }
+        .buttonStyle(.interactivePlain)
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder private func wordOptions(tab: BereanWorkspace.Tab, state: BibleState) -> some View {
