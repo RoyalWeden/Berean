@@ -22,10 +22,10 @@ def verify(app):
     if info.get("CFBundleIdentifier") != IDENTITY or info.get("CFBundleExecutable") != "BereanMac":
         raise ValueError(f"Refusing to replace or install an unrelated app at {app}")
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app], check=True)
-    ent = plistlib.loads(subprocess.check_output(["/usr/bin/codesign", "-d", "--entitlements", ":-", app],
+    ent = plistlib.loads(subprocess.check_output(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", app],
                                                 stderr=subprocess.PIPE))
-    if ent.get("com.apple.security.app-sandbox") is not True or any(
-            "icloud" in k.lower() or "application-groups" in k.lower() for k in ent):
+    if not isinstance(ent, dict) or ent.get("com.apple.security.app-sandbox") is not True or any(
+            part in k.lower() for k in ent for part in ("icloud", "ubiquity", "application-groups")):
         raise ValueError(f"Unexpected development entitlements in {app}")
     output = subprocess.check_output(["/usr/bin/codesign", "-dv", "--verbose=3", app],
                                      stderr=subprocess.STDOUT, text=True)

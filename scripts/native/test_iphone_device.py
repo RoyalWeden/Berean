@@ -70,6 +70,41 @@ class PhoneDiscoveryTests(unittest.TestCase):
         self.assertEqual(choose(phones, DEVICE.lower()).identifier, DEVICE)
         self.assertIsNone(choose(phones[1:], DEVICE))
 
+    def test_partial_records_do_not_hide_another_available_phone(self):
+        items = [IOS, None, dict(IOS, identifier=None), dict(IOS, modelCode=5),
+                 dict(IOS, identifier=OTHER)]
+        with patch("iphone_device.subprocess.run", side_effect=[
+                subprocess.TimeoutExpired("devicectl", 8),
+                subprocess.CompletedProcess([], 0, stdout=json.dumps(items))]):
+            phones, errors = probe()
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(len(phones), 2)
+        with self.assertRaisesRegex(ValueError, "More than one"):
+            choose(phones, "")
+
+    def test_partial_core_records_do_not_drop_the_next_valid_phone(self):
+        hw = dict(deviceType="iPhone", udid=DEVICE, reality="physical")
+        link = dict(pairingState="paired", tunnelState="connected")
+        records = [None, dict(properties=None, hardwareProperties=None),
+                   dict(hardwareProperties=dict(hw, udid=None)),
+                   dict(hardwareProperties=hw, connectionProperties=link)]
+        phone, = corephones(dict(result=dict(devices=records)))
+        self.assertTrue(phone.ready)
+
+    def test_xcode_errors_override_connected_tunnel_even_without_recovery_text(self):
+        for issue in ("Device locked", {"code": -1}, {"recoverySuggestion": "Unlock"}):
+            def run(args, **kwargs):
+                if args[1] == "devicectl":
+                    item = dict(hardwareProperties=dict(deviceType="iPhone", udid=DEVICE, reality="physical"),
+                                connectionProperties=dict(pairingState="paired", tunnelState="connected"))
+                    args[-1].write_text(json.dumps(dict(result=dict(devices=[item]))))
+                    return
+                return subprocess.CompletedProcess(args, 0, stdout=json.dumps([dict(IOS, error=issue)]))
+            with self.subTest(issue=issue), patch("iphone_device.subprocess.run", side_effect=run):
+                phones, errors = probe()
+                self.assertIsNone(choose(phones, DEVICE))
+                self.assertEqual(errors, [])
+
     def test_locked_error(self):
         phone, = xcphones([dict(IOS, error=dict(recoverySuggestion="Unlock the phone"))])
         self.assertFalse(phone.ready)

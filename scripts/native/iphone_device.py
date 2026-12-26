@@ -21,6 +21,7 @@ class Phone:
     transport: str
     ready: bool
     reason: str = ""
+    reported_error: bool = False
 
     def describe(self, full=False):
         suffix = self.identifier if full else "…" + self.identifier[-6:]
@@ -28,29 +29,45 @@ class Phone:
         return f"{self.name} ({suffix}) — {self.transport}, {state}"
 
 
+def _records(items):
+    # Do not abandon a whole scan at a partial record. In particular a second
+    # eligible phone later in the response must still trigger the ambiguity guard.
+    if not isinstance(items, list):
+        raise ValueError("Expected an Xcode device list")
+    return (item for item in items if isinstance(item, dict))
+
+
+def _object(value):
+    return value if isinstance(value, dict) else {}
+
+
 def xcphones(devices):
     """xcdevice observes available paired phones before a CoreDevice tunnel opens."""
-    for item in devices:
+    for item in _records(devices):
         uid = item.get("identifier", "")
+        model = item.get("modelCode") or item.get("modelName") or ""
         if (item.get("simulator") is not False or item.get("platform") != "com.apple.platform.iphoneos"
-                or not (item.get("modelCode") or item.get("modelName") or "").startswith("iPhone")
-                or not UDID.fullmatch(uid)):
+                or not isinstance(model, str) or not model.startswith("iPhone")
+                or not isinstance(uid, str) or not UDID.fullmatch(uid)):
             continue
-        error = item.get("error") or {}
+        error = item.get("error")
+        details = _object(error)
+        reason = details.get("recoverySuggestion") or details.get("description")
+        if not reason and error:
+            reason = error if isinstance(error, str) else "Xcode reported a device error"
         yield Phone(uid, item.get("name") or "iPhone", item.get("interface") or "device",
-                    item.get("available") is True and not error,
-                    error.get("recoverySuggestion") or error.get("description") or "not reachable")
+                    item.get("available") is True and not error, reason or "not reachable", bool(error))
 
 
 def corephones(response):
-    for item in response["result"]["devices"]:
-        props = item.get("properties") or {}
-        hw = props.get("hardware") or item.get("hardwareProperties", {})
-        link = props.get("connection") or item.get("connectionProperties", {})
-        state = props.get("state") or item.get("deviceProperties", {})
+    for item in _records(response["result"]["devices"]):
+        props = _object(item.get("properties"))
+        hw = _object(props.get("hardware") or item.get("hardwareProperties"))
+        link = _object(props.get("connection") or item.get("connectionProperties"))
+        state = _object(props.get("state") or item.get("deviceProperties"))
         uid = hw.get("udid", "")
         if (hw.get("deviceType") != "iPhone" or (hw.get("reality") or hw.get("fidelity")) != "physical"
-                or not UDID.fullmatch(uid)):
+                or not isinstance(uid, str) or not UDID.fullmatch(uid)):
             continue
         paired = link.get("pairingState") == "paired"
         connected = (link.get("state") or link.get("tunnelState")) in ("connected", "available")
@@ -80,7 +97,9 @@ def probe():
                     key = phone.identifier.upper()
                     # Never let an inactive tunnel hide an available Wi-Fi device.
                     # Keep a connected fallback when xcdevice has no better signal.
-                    if key in phones and phones[key].ready and not phone.ready and phone.reason == "not reachable":
+                    previous = phones.get(key)
+                    if previous and (previous.reported_error or
+                                     (previous.ready and not phone.ready and not phone.reported_error)):
                         continue
                     phones[key] = phone
             except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -138,12 +157,17 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=probe
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("udid", nargs="?", default=os.environ.get("BEREAN_IOS_DEVICE", ""))
+    parser.add_argument("udid", nargs="?")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="List iPhones and their UDIDs without installing")
     mode.add_argument("--check", action="store_true", help="Check availability without installing")
     args = parser.parse_args()
     try:
-        discover(args.udid, wait=0 if args.list else 35, check=args.check, listing=args.list)
+        # A quoted empty shell variable is an explicit but invalid destination.
+        # Do not let it override an intended phone and enable auto-selection.
+        if args.udid == "":
+            raise ValueError("Expected an iPhone UDID. Use npm run native:ios:device -- --list.")
+        target = args.udid or ("" if args.list else os.environ.get("BEREAN_IOS_DEVICE", ""))
+        discover(target, wait=0 if args.list else 35, check=args.check, listing=args.list)
     except ValueError as exc:
         raise SystemExit(str(exc))
