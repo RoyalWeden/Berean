@@ -484,7 +484,7 @@ final class AppModel {
         let adjacent = activeTab.map { tab in
             [false, true].compactMap { navigationHistory.peek(in: tab.id, forward: $0) }
         } ?? []
-        navigationPageImages.removeAll { !adjacent.contains($0.location) || $0.data.count > 1_000_000 }
+        navigationPageImages.trim(keeping: adjacent.map(\.page))
         #endif
     }
 
@@ -921,7 +921,7 @@ final class AppModel {
         advanceNavigationGestureGeneration()
         navigationHistory.removeAll()
         #if os(iOS)
-        navigationPageImages.removeAll()
+        navigationPageImages.trim()
         #endif
     }
     var tabNavEntryCount: Int { navigationHistory.count }
@@ -1332,9 +1332,6 @@ final class AppModel {
         let returnID = TabCloseDestination.resolve(closing: tabId, ordered: ordered.map(\.id), recent: recent)
         if wasActive { advanceNavigationGestureGeneration() }
         navigationHistory.remove(tabId)
-        #if os(iOS)
-        navigationPageImages.removeAll { $0.location.tab.id == tabId }
-        #endif
         defer {
             if wasActive, let id = returnID, let previous = findTab(id) { select(id, in: previous.spaceId, rememberPrevious: false) }
         }
@@ -1431,7 +1428,7 @@ final class AppModel {
 
     func findTab(_ id: String) -> BereanWorkspace.Tab? { session.allTabs.first { $0.id == id } }
 
-    func update(_ tabId: String, recordHistory: Bool = true, _ change: (inout BereanWorkspace.Tab) -> Void) {
+    func update(_ tabId: String, recordHistory: Bool = true, capturePreview: Bool = true, _ change: (inout BereanWorkspace.Tab) -> Void) {
         for sp in SpaceId.allCases {
             guard let idx = sessions[sessionIndex].tabs[sp]?.firstIndex(where: { $0.id == tabId }) else { continue }
             let before = sessions[sessionIndex].tabs[sp]![idx]
@@ -1487,7 +1484,7 @@ final class AppModel {
                    Self.selectionLocation(before) != Self.selectionLocation(after) {
                     sessions[sessionIndex].tabs[sp]![idx].state.remove("nativeSelectedVerses")
                 }
-                recordHistoryLocation(historyLocation(before), in: tabId, limit: tabNavMaxStack)
+                recordHistoryLocation(historyLocation(before), in: tabId, limit: tabNavMaxStack, capturePreview: capturePreview)
             }
             if Self.pdfDocumentID(in: before) != Self.pdfDocumentID(in: after) {
                 invalidatePdfDocument(for: tabId)
@@ -1525,34 +1522,46 @@ final class AppModel {
     /// Read-only page images belong to this process, never the library or sync payload.
     @ObservationIgnored weak var chapterSwipePreview: ChapterSwipeDeck?
     @ObservationIgnored var navigationPageCapture: (owner: UUID, capture: () -> UIImage?, beginChapter: () -> Bool)?
-    @ObservationIgnored private var navigationPageImages: [(location: TabHistoryLocation, data: Data)] = []
+    @ObservationIgnored private let navigationPageImages = NavigationPageStore()
 
     func historyPagePreview(forward: Bool) -> (title: String, image: UIImage?)? {
         guard let tab = activeTab, let target = navigationHistory.peek(in: tab.id, forward: forward) else { return nil }
-        let image = navigationPageImages.last { $0.location == target }.flatMap { UIImage(data: $0.data) }
+        let image = target.page.data.flatMap { UIImage(data: $0) }
         return (target.tab.navigationLabel, image)
     }
 
     private func captureHistoryPage(_ location: TabHistoryLocation) {
         guard activeTab?.id == location.tab.id, let image = chapterSwipePreview?.outgoing ?? navigationPageCapture?.capture(),
               let data = image.jpegData(compressionQuality: 0.85), data.count <= 4_000_000 else { return }
-        navigationPageImages.removeAll { $0.location == location }
-        navigationPageImages.append((location, data))
-        // Compressed, bounded snapshots avoid retaining dozens of full decoded screen buffers.
-        while navigationPageImages.count > 48 || navigationPageImages.reduce(0, { $0 + $1.data.count }) > 10_000_000 {
-            navigationPageImages.removeFirst()
-        }
+        navigationPageImages.store(data, in: location.page)
     }
     #endif
 
-    private func recordHistoryLocation(_ location: TabHistoryLocation, in tabID: String, limit: Int) {
-        #if os(iOS)
-        captureHistoryPage(location)
-        #endif
+    private func recordHistoryLocation(_ location: TabHistoryLocation, in tabID: String, limit: Int, capturePreview: Bool = true) {
         navigationHistory.record(location, in: tabID, limit: limit)
+        #if os(iOS)
+        // Recording first releases abandoned Forward pages. A duplicate
+        // location keeps the original stack entry, so refresh its image.
+        guard capturePreview, let saved = navigationHistory.peek(in: tabID, forward: false) else { return }
+        if let captured = location.page.data {
+            if saved.page !== location.page { navigationPageImages.store(captured, in: saved.page) }
+        } else {
+            captureHistoryPage(saved)
+        }
+        #endif
     }
 
     private struct TabHistoryLocation: Equatable {
+        #if os(iOS)
+        let page = NavigationPageStore.Page()
+
+        // A cache miss must never turn the same destination into another visit.
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.tab == rhs.tab && lhs.notesOptions == rhs.notesOptions && lhs.notesReturnTab == rhs.notesReturnTab
+                && lhs.compareSelection == rhs.compareSelection && lhs.compareViewport == rhs.compareViewport
+                && lhs.searchViewport == rhs.searchViewport
+        }
+        #endif
         var tab: BereanWorkspace.Tab
         var notesOptions: NotesHomeView.BrowseOptions?
         var notesReturnTab: String?
@@ -2366,10 +2375,11 @@ final class AppModel {
     private func traverseHistory(forward: Bool) {
         guard let current = activeTab else { return }
         let outgoing = historyLocation(current)
+        guard let location = navigationHistory.traverse(in: current.id, current: outgoing, forward: forward) else { return }
         #if os(iOS)
+        navigationPageImages.discard(location.page)
         captureHistoryPage(outgoing)
         #endif
-        guard let location = navigationHistory.traverse(in: current.id, current: outgoing, forward: forward) else { return }
         advanceNavigationGestureGeneration()
         restoreLocation(location, for: current.id)
     }

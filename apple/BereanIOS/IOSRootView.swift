@@ -14,7 +14,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
     let identity: NavigationGestureVisit
     let isCurrent: (NavigationGestureVisit) -> Bool
     let action: (Bool) -> Void
-    let onBegin: () -> Void
+    let onBegin: () -> Bool
     let onProgress: (Bool, CGFloat?) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -98,7 +98,11 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         switch recognizer.state {
         case .began, .changed:
             guard enabled, owner.lease.validate(identity) else { onProgress(forward, nil); return }
-            if recognizer.state == .began { onBegin() }
+            if recognizer.state == .began, !onBegin() {
+                owner.lease.cancel()
+                owner.forward = nil
+                return
+            }
             if HorizontalNavigationIntent.shouldCommit(inward: inward, vertical: translation.y, width: width), !owner.didArm {
                 owner.didArm = true
                 if UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
@@ -396,7 +400,9 @@ struct IOSRootView: View {
             && !app.gettingStartedShown && app.idiomDraft == nil && !app.showStudyTrail
     }
 
-    private func beginHistorySwipe() {
+    private func beginHistorySwipe() -> Bool {
+        guard !completingHistorySwipe, app.chapterSwipePreview?.completing != true else { return false }
+        app.chapterSwipePreview?.arrival = nil
         // A second pan may arrive while either overlay is still retracting.
         // Keep the unoccluded source and invalidate the old completion first.
         historySwipe = nil
@@ -404,6 +410,7 @@ struct IOSRootView: View {
             if let image = deck.outgoing { historySnapshotSource.frozenOutgoing = image }
             deck.reset()
         }
+        return true
     }
 
     private func clearHistorySwipe() {
@@ -416,7 +423,7 @@ struct IOSRootView: View {
         guard let id = historySwipe?.id, !completingHistorySwipe else { return }
         guard historySwipe?.needsSettlement == true else { clearHistorySwipe(); return }
         let duration = HorizontalNavigationIntent.settleDuration(reveal: historySwipe?.progress ?? 0, commit: false)
-        withAnimation(reduceMotion ? nil : .smooth(duration: duration), completionCriteria: .logicallyComplete) {
+        settleNavigationCard(duration: duration, reduceMotion: reduceMotion) {
             historySwipe?.progress = 0
         } completion: {
             if historySwipe?.id == id { clearHistorySwipe() }
@@ -433,12 +440,13 @@ struct IOSRootView: View {
         }
         completingHistorySwipe = true
         let duration = HorizontalNavigationIntent.settleDuration(reveal: historySwipe?.progress ?? 0, commit: true)
-        withAnimation(reduceMotion ? nil : .smooth(duration: duration), completionCriteria: .logicallyComplete) {
+        settleNavigationCard(duration: duration, reduceMotion: reduceMotion) {
             historySwipe?.progress = 1
         } completion: {
             guard historySwipe?.id == id else { return }
             guard expectedVisit == app.navigationGestureVisit else { clearHistorySwipe(); return }
             goFromHistoryEdge(forward: forward, expectedVisit: expectedVisit)
+            historySnapshotSource.frozenOutgoing = nil
             // Retain the destination image while SwiftUI installs/restores the actual page.
             DispatchQueue.main.async {
                 DispatchQueue.main.async {

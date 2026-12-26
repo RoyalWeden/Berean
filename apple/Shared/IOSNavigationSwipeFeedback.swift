@@ -2,6 +2,30 @@
 import SwiftUI
 import UIKit
 
+/// SwiftUI can keep a completion pending after the card has reached its
+/// destination. Bound that wait without committing a visit twice. Callers
+/// still check the visit token, so replacement drags invalidate old work.
+@MainActor
+func settleNavigationCard(duration: Double, reduceMotion: Bool, changes: () -> Void,
+                          completion: @escaping () -> Void) {
+    if reduceMotion {
+        changes()
+        completion()
+        return
+    }
+
+    var pending: (() -> Void)? = completion
+    func finish() {
+        let action = pending
+        pending = nil
+        action?()
+    }
+    withAnimation(.smooth(duration: duration), completionCriteria: .logicallyComplete, changes) {
+        finish()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.05) { finish() }
+}
+
 /// Preserve total finger travel across UIKit's recognition transition. Fast
 /// coalesced input can reset UIPan's translation at .began/.ended; raw touch
 /// locations still include the distance that made the recognizer begin.
@@ -170,7 +194,7 @@ enum IOSNavigationGestureDiagnostics {
         let token = visit
         retracting = !commit
         let duration = HorizontalNavigationIntent.settleDuration(reveal: cue.reveal, commit: commit)
-        withAnimation(.smooth(duration: duration), completionCriteria: .logicallyComplete) {
+        settleNavigationCard(duration: duration, reduceMotion: reduceMotion) {
             self.completing = commit
             self.cue = NavigationSwipeProgress(direction: cue.direction, progress: commit ? 1 : 0)
         } completion: {

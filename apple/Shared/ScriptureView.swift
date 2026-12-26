@@ -2058,7 +2058,8 @@ struct ScriptureView: View {
             },
             continueChapterSwipe: { direction, visit in
                 guard !chapterFindFocused, !state.compareMode, app.activeTab?.id == tabId,
-                      chapterSwipe.arrival?.visit == visit, app.navigationGestureVisit == visit else { return }
+                      chapterSwipe.arrival?.visit == visit, app.navigationGestureVisit == visit,
+                      app.navigationPageCapture?.beginChapter() != false else { return }
                 step(direction, feedbackOnCommit: false, capturePosition: navigationVisit == visit)
             },
             positionReader: positionReader,
@@ -2500,9 +2501,9 @@ struct ScriptureView: View {
         } : nil)
     }
 
-    func mutate(recordHistory: Bool = true, passage: ResolvedPassage? = nil, _ f: (inout BibleState) -> Void) {
+    func mutate(recordHistory: Bool = true, capturePreview: Bool = true, passage: ResolvedPassage? = nil, _ f: (inout BibleState) -> Void) {
         var visited: BibleState?
-        app.update(tabId, recordHistory: recordHistory) { t in
+        app.update(tabId, recordHistory: recordHistory, capturePreview: capturePreview) { t in
             let before = BibleState(t.state)
             var s = before; f(&s)
             t.state = s.merged(into: t.state)
@@ -2556,7 +2557,8 @@ struct ScriptureView: View {
             }
             let atEnd = fromPull && delta < 0
             chapterStepArrival = reader.compareMode ? ChapterStepArrival(chapter: target, atEnd: atEnd) : nil
-            mutate { $0.bookId = target.book; $0.chapter = target.chapter; $0.verse = nil; $0.endVerse = nil }
+            // A rapid follow-up may still display the preceding chapter. Never photograph it for the next visit.
+            mutate(capturePreview: capturePosition) { $0.bookId = target.book; $0.chapter = target.chapter; $0.verse = nil; $0.endVerse = nil }
             if !reader.compareMode {
                 app.requestScriptureOpening(in: tabId, to: target, atEnd: atEnd)
                 applyPassageSelection(state, restoringReader: true)

@@ -852,6 +852,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         var key: Key?
 
         private struct ChapterSwipe {
+            let id = UUID()
             let direction: Int
             let passageID: String
             let positionEpoch: UInt64
@@ -1716,17 +1717,32 @@ struct IOSChapterTextView: UIViewRepresentable {
                     selectionFeedback.selectionChanged()
                 }
             }
+            let cue = HorizontalNavigationIntent.chapterPreview(
+                direction: swipe.direction, inward: inward, vertical: travel.y, width: width)
             if continuation != nil {
-                // If the view has caught up while the finger is still down,
-                // use the normal interactive card and its release animation.
-                guard gesture.state == .changed, continuation == parent.navigationVisit,
-                      parent.canSwipeChapter(swipe.direction) else { return }
-                continuation = nil
-                chapterSwipe = ChapterSwipe(direction: swipe.direction, passageID: parent.passageId,
-                                            positionEpoch: parent.positionEpoch, didArm: swipe.didArm)
+                // A quick flick can end before the incoming reader is mounted.
+                // A held finger, however, may never emit another .changed.
+                if gesture.state == .began {
+                    let heldSwipe = swipe
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(32)) { [weak self, weak view] in
+                        guard let self, let view, self.chapterSwipe?.id == heldSwipe.id, self.continuation != nil,
+                              self.permitsChapterNavigation(in: view), self.ownsChapterSwipe() else { return }
+                        self.showContinuation(heldSwipe, cue: cue)
+                    }
+                } else {
+                    showContinuation(swipe, cue: cue)
+                }
+                return
             }
-            parent.onChapterSwipe?(HorizontalNavigationIntent.chapterPreview(
-                direction: swipe.direction, inward: inward, vertical: travel.y, width: width))
+            parent.onChapterSwipe?(cue)
+        }
+
+        private func showContinuation(_ swipe: ChapterSwipe, cue: NavigationSwipeProgress) {
+            guard continuation == parent.navigationVisit, parent.canSwipeChapter(swipe.direction) else { return }
+            continuation = nil
+            chapterSwipe = ChapterSwipe(direction: swipe.direction, passageID: parent.passageId,
+                                        positionEpoch: parent.positionEpoch, didArm: swipe.didArm)
+            parent.onChapterSwipe?(cue)
         }
     }
 }
