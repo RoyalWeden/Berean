@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC73c.** Reproduce the first inline-code reflow after cold launch. Profile G3588 and iOS snapshot time. Retest pinned workspace review, nonreflowing lookup and the checklist using disposable data. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73b.** Verify compact and regular writing, held word/passage, current-tab gestures, bottom clearance, and signed builds. Verify Xcode 26 by hosted CI. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73a.** Test 132 ordered destination pairs, Notes links and Forward, iPhone dock at reading edges and live Presenter privacy. Leave an open Applications copy alone. [Evidence and scope](DESIGN-DELIVERY.md).

@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC73c.** Study references preview two destinations, occurrences identify translated wording, unnamed workspaces display their contents and the device installer recovers a lost Xcode destination. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73b.** Added named Back and Forward jumps, in-place study links, Write with Sources, Follow and Hold, one contextual phone dock and safer Compare defaults. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73a.** Added Presenter controls, explicit sharing of saved notes, search match feedback, a Notes continuation section and multi-step per-tab history. [Evidence and scope](DESIGN-DELIVERY.md).

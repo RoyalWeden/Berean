@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC73c.** CC73c regression. A cold inline-code toggle left both selected verses partly behind the phone dock, though repeats passed. Large G3588 entries also took 8.7–16.6 s on these debug builds. Track [run evidence](READER-STRESS-2026-12-26.md). [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73b.** The selected LXX Psalm 3 pair opened two collapsed groups with 32 and 29 items, wasting half of the sheet. Show a bounded preview, explain missing indexes and preserve controls. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73a.** Recheck Presenter scrolling, missing note return and tab churn in live windows, including short chapters and other tabs with exact matches. [Evidence and scope](DESIGN-DELIVERY.md).

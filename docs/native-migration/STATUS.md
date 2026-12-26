@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC73c.** Both GitHub checks passed for e37bdbac. Measured long history and large entries through 39484033. Keep the cold Strong’s display and large-entry latency issues open. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73b.** Reading return, Mac study modes, sources beside writing, availability-aware comparisons and contextual phone selection integrated through e37bdbac. Hosted CI pending after a compiler timeout. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73a.** Signed builds at 32b50f11. Installer correctly refused to replace an open development app. Integrated Presenter, Notes and search checks recorded. Navigation and mobile shelf work continues. [Evidence and scope](DESIGN-DELIVERY.md).

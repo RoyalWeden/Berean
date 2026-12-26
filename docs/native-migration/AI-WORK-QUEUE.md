@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC73c.** Codex owns active guided setup, on-demand word lookup, Study Tools, selection recovery, long-entry latency and preview memory. Claude next owns a separate real iPhone copy → Back and rotate with keyboard check, an external display Presenter run and compact Mac open-beside QA. Coordinate files first. Never replace the running Applications copy. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73b.** Codex continues integrated QA, study sheet previews, word study, workspace discovery and offline device checks. Next Claude tasks are real iPhone Copy → Back, split-window writing with a hardware keyboard, Presenter on two displays and a clean Xcode 26 build. Check current work first. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73a.** Codex owns same-tab navigation, dock, editor position, settings, Notes, Presenter and integration. Claude Code should independently exercise external display zoom, hardware keyboard and physical iPhone copy/Back, then follow the signed-build checklist. No dispatch or simultaneous edits. [Evidence and scope](DESIGN-DELIVERY.md).
