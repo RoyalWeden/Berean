@@ -2326,6 +2326,46 @@ struct RichNotePreview: View {
     }
 }
 
+/// Browsing several dates or messages should not contact every host linked
+/// from those documents. Keep links active, and load just the chosen image.
+private struct RemoteNoteImagePreview: View {
+    let url: URL
+    let caption: String
+    let width: Int?
+    @State private var requested: URL?
+    @State private var attempt = 0
+
+    var body: some View {
+        if requested == url {
+            AsyncImage(url: url) { phase in
+                if let picture = phase.image {
+                    picture.resizable().scaledToFit()
+                        .frame(maxWidth: width.map { CGFloat($0) } ?? .infinity, alignment: .leading)
+                        .clipShape(.rect(cornerRadius: 6))
+                        .accessibilityLabel(caption.isEmpty ? "Image" : caption)
+                } else if phase.error != nil {
+                    Button("Image unavailable. Try Again", systemImage: "arrow.clockwise") {
+                        attempt += 1
+                    }
+                    .buttonStyle(.interactivePlain)
+                } else {
+                    ProgressView().accessibilityLabel("Loading image")
+                }
+            }
+            .id(attempt)
+        } else if let host = url.host, !host.isEmpty, url.user == nil, url.password == nil {
+            Button { requested = url } label: {
+                Label("Load image from \(host)", systemImage: "photo")
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                    .frame(minHeight: 36, alignment: .leading).contentShape(.rect)
+            }
+            .buttonStyle(.interactivePlain)
+        } else {
+            Label("Image unavailable", systemImage: "photo").foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct MarkdownText: View {
     let source: String
     let expands: Bool
@@ -2548,17 +2588,8 @@ struct MarkdownText: View {
         if interactive, let image = leading?.image,
            image.source.lowercased().hasPrefix("https://") || image.source.lowercased().hasPrefix("http://"),
            let url = URL(string: image.source) {
-            // Remote image line in a read-only preview (Presenter etc.).
             VStack(alignment: .leading, spacing: 4) {
-                AsyncImage(url: url) { phase in
-                    if let picture = phase.image {
-                        picture.resizable().scaledToFit().accessibilityLabel(image.alt.isEmpty ? "Image" : image.alt)
-                    } else if phase.error != nil {
-                        Label("Image unavailable", systemImage: "photo").foregroundStyle(.secondary)
-                    } else { ProgressView().accessibilityLabel("Loading image") }
-                }
-                .frame(maxWidth: image.width.map { CGFloat($0) } ?? .infinity, alignment: .leading)
-                .clipShape(.rect(cornerRadius: 6))
+                RemoteNoteImagePreview(url: url, caption: image.alt, width: image.width)
                 if !image.alt.isEmpty { Text(image.alt).font(.caption).foregroundStyle(.secondary) }
                 if let remainder = leading?.remainder, !remainder.trimmingCharacters(in: .whitespaces).isEmpty {
                     if NoteImages.leadingImage(in: remainder.trimmingCharacters(in: .whitespaces)) != nil {
