@@ -1073,20 +1073,9 @@ struct MacArchivedTabsSheet: View {
 
 /// A window-level tool, kept beside the other study tools rather than tab actions.
 struct PresenterLaunchButton: View {
-    @Environment(\.openWindow) private var openWindow
     var expands = false
 
     var body: some View {
-        Button { openWindow(id: "presenter") } label: {
-            Label("Presenter", systemImage: "play.rectangle.on.rectangle")
-                // The hover surface belongs inside the button label, matching
-                // the two neighboring utility buttons rather than only its glyph.
-                .frame(maxWidth: expands ? .infinity : nil, minHeight: expands ? 32 : nil)
-                .contentShape(.rect)
-        }
-        .labelStyle(.iconOnly)
-        .clickableCursor()
-        .accessibilityLabel("Presenter")
-        .help("Open Presenter (⇧⌘B)")
+        PresenterOperatorButton(expands: expands)
     }
 }

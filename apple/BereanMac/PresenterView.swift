@@ -13,6 +13,11 @@ private enum PresenterCoverageContext: Hashable {
     case comparison(AppModel.ComparePresentationVisit, AppModel.ComparePresentationColumn, UUID)
 }
 
+private struct PresenterViewportReport {
+    let range: PresenterVisibleRange
+    let pages: PresenterPageControl?
+}
+
 private struct PresenterScriptureFollow: Equatable {
     let position: AppModel.PresenterAnchor.Position
     var tracksMotion = false
@@ -27,14 +32,22 @@ struct PresenterView: View {
     @AppStorage("showVerseNumbers") private var showVerseNumbers = true
     @AppStorage("presenter.scale") private var scale = 1.6
     private static let controlSize: CGFloat = 36
-    @State private var paused = false
-    @State private var outputHidden = false
-    @State private var mirrorsSelection = true
-    @State private var pinned = false
+    private let session = PresenterSession.shared
+    private var paused: Bool { session.held }
+    private var outputHidden: Bool { session.blank }
+    private var mirrorsSelection: Bool { session.mirrors }
+    private var pinned: Bool { session.onTop }
+    private var noteTarget: PresenterNoteTarget? { PresenterSession.noteTarget(app) }
+    private var privateNote: Bool { !paused && source == .privateNote }
+    private var canHold: Bool {
+        !loading && !outputHidden && loadedSource == source
+            && source != .privateNote && source != .idle && source != .comparisonUnavailable
+    }
     @State private var windowHost = PresenterWindowHost()
     @State private var frozenText: [Int: PresenterTextRange] = [:]
     @State private var snapshot: Snapshot = .idle
     @State private var loadedSource: Source = .idle
+    @State private var loadedRequest: Request?
     @State private var loading = false
     @State private var renderedComparisonConfiguration: ComparisonIdentity?
     @State private var retainedCompareSelection: [UUID: Set<Int>] = [:]
@@ -54,7 +67,8 @@ struct PresenterView: View {
         case scripture(tabID: String, edition: ChapterEdition)
         case comparison(AppModel.ComparePresentationVisit, [AppModel.ComparePresentationColumn])
         case comparisonUnavailable
-        case note(String)
+        case note(UUID)
+        case privateNote
         case lexicon(String)
         case idle
 
@@ -139,8 +153,6 @@ struct PresenterView: View {
     private struct Request: Equatable {
         let source: Source
         let comparisonConfiguration: ComparisonIdentity?
-        let notesRevision: Int
-        let noteConfiguration: RichNotePreviewConfiguration?
         let replacer: Bool
         let rules: [WordReplacerRule]
         let hiddenAnnotations: Set<String>
@@ -179,7 +191,10 @@ struct PresenterView: View {
                 return .comparison(comparison.visit, comparison.panes.map(\.column))
             }
             return .scripture(tabID: tab.id, edition: ChapterEdition(reader))
-        case .note: return tab.state["noteId"]?.stringValue.map { .note($0.string) } ?? .idle
+        case .note:
+            guard let target = noteTarget else { return .idle }
+            guard let approved = session.approved, approved.matches(target) else { return .privateNote }
+            return .note(approved.id)
         case .lexicon: return tab.state["strongsNum"]?.stringValue.map { .lexicon($0.string) } ?? .idle
         default: return .idle
         }
@@ -206,7 +221,7 @@ struct PresenterView: View {
            let verse = BibleState(tab.state).verse {
             return PresenterScriptureFollow(position: .verse(verse, fraction: 0))
         }
-        if let selectionFocus, matchesReader(selectionFocus) {
+        if mirrorsSelection, let selectionFocus, matchesReader(selectionFocus) {
             return PresenterScriptureFollow(position: selectionFocus.position)
         }
         if let liveReaderAnchor {
@@ -220,7 +235,7 @@ struct PresenterView: View {
             if saved.offset <= 1 { return PresenterScriptureFollow(position: .opening) }
             if let verse = saved.verse { return PresenterScriptureFollow(position: .verse(verse, fraction: 0)) }
         }
-        let verse = selected.min() ?? BibleState(tab.state).verse
+        let verse = (mirrorsSelection ? selected.min() : nil) ?? BibleState(tab.state).verse
         return PresenterScriptureFollow(position: verse.map { .verse($0, fraction: 0) } ?? .opening)
     }
 
@@ -243,8 +258,7 @@ struct PresenterView: View {
     }
 
     private var request: Request {
-        Request(source: source, comparisonConfiguration: requestedComparisonConfiguration, notesRevision: { if case .note = source { return app.notesRevision }; return 0 }(),
-                noteConfiguration: { if case .note = source { return RichNotePreviewConfiguration(app: app) }; return nil }(),
+        Request(source: source, comparisonConfiguration: requestedComparisonConfiguration,
                 replacer: source.rendersScripture && app.wordReplacerEnabled,
                 rules: source.rendersScripture ? app.wordReplacerRules : [],
                 hiddenAnnotations: Set((app.activeTab?.state["hiddenAnnotations"]?.arrayValue ?? []).compactMap { $0.stringValue?.string }),
@@ -258,8 +272,10 @@ struct PresenterView: View {
 
     var body: some View {
         ZStack {
-            pageBackground.ignoresSafeArea()
-            if !paused && !outputHidden && loadedSource != source && !retainsComparisonAudience {
+            (outputHidden || privateNote ? Color.black : pageBackground).ignoresSafeArea()
+            if privateNote {
+                Color.black.ignoresSafeArea()
+            } else if !paused && !outputHidden && loadedSource != source && !retainsComparisonAudience {
                 ProgressView().controlSize(.small)
                     .opacity(outputHidden ? 0 : 1)
                     .accessibilityHidden(outputHidden)
@@ -284,7 +300,7 @@ struct PresenterView: View {
         }
         .background(PresenterWindowProbe(host: windowHost, pinned: pinned).frame(width: 0, height: 0))
         .overlay(alignment: .bottomTrailing) {
-            presenterControls.padding(16)
+            PresenterControlTray(quiet: outputHidden || privateNote) { presenterControls }
         }
         .environment(\.colorScheme, renderedAppearance.scheme ?? colorScheme)
         .onAppear {
@@ -292,7 +308,16 @@ struct PresenterView: View {
             selectionFocus = nil
             app.presenterOpen = true
         }
+        .onChange(of: canHold, initial: true) { _, allowed in session.canHold = allowed }
+        .onChange(of: paused || outputHidden) { _, suspended in
+            if suspended { freezeSelection() }
+        }
+        .onChange(of: noteTarget, initial: true) { _, target in
+            session.retainNote(onlyFor: target)
+        }
         .onDisappear {
+            session.end()
+            loadedRequest = nil
             app.presenterOpen = false
             app.presenterCoverage = nil
             app.comparePresenterCoverage = [:]
@@ -311,8 +336,9 @@ struct PresenterView: View {
             }
         }
         .onChange(of: liveReaderAnchor) { _, _ in selectionFocus = nil }
+        .onChange(of: mirrorsSelection) { _, enabled in if !enabled { selectionFocus = nil } }
         .onChange(of: app.presenterSelection) { _, selection in
-            guard let selection, selection.requestsFocus,
+            guard mirrorsSelection, !paused, !outputHidden, let selection, selection.requestsFocus,
                   case .scripture(let tabID, let edition) = source,
                   selection.tabId == tabID, selection.edition == edition else { return }
             selectionFocus = selection.verses.min().map {
@@ -364,7 +390,7 @@ struct PresenterView: View {
 
             Button {
                 if !outputHidden && !paused { freezeSelection() }
-                outputHidden.toggle()
+                session.blank.toggle()
             } label: {
                 Image(systemName: outputHidden ? "eye.slash" : "eye")
                     .font(.system(size: 14, weight: .medium))
@@ -378,7 +404,7 @@ struct PresenterView: View {
 
             Button {
                 if !paused && !outputHidden { freezeSelection() }
-                paused.toggle()
+                session.held.toggle()
             } label: {
                 Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
                     .labelStyle(.iconOnly)
@@ -389,10 +415,10 @@ struct PresenterView: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(paused ? "Paused" : "Following main window")
-            .disabled(!paused && (loading || loadedSource != source))
+            .disabled(!paused && !canHold)
             .help(paused ? "Follow the main window again" : "Keep this document and reading position on screen")
 
-            Button { pinned.toggle() } label: {
+            Button { session.onTop.toggle() } label: {
                 Image(systemName: pinned ? "pin.fill" : "pin")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(pinned ? Color.accentColor : Color.primary)
@@ -406,7 +432,7 @@ struct PresenterView: View {
             .help(pinned ? "Stop keeping Presenter on top" : "Keep Presenter on top")
 
             Menu {
-                Toggle("Mirror selected verses and text", isOn: $mirrorsSelection)
+                Toggle("Mirror selected verses and text", isOn: Bindable(session).mirrors)
                 Divider()
                 Button("Enter or Exit Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
                     windowHost.window?.toggleFullScreen(nil)
@@ -496,7 +522,7 @@ struct PresenterView: View {
                     let highlights = mirrorsSelection
                         ? (paused || outputHidden ? frozenCompareSelection[pane.id] : active?.verses ?? retainedCompareSelection[pane.id]) ?? [] : []
                     CompareAudienceFollow(visit: visit, column: pane.column, active: follows,
-                                          explicitFocus: active?.explicitFocus) { follow, reporter in
+                                          explicitFocus: mirrorsSelection ? active?.explicitFocus : nil) { follow, reporter in
                         scripture(pane.column.edition, verses: pane.verses, highlights: highlights, follow: follow,
                                   readerTabID: nil, label: pane.column.label,
                                   coverageContext: .comparison(visit, pane.column, reporter)) { range in
@@ -531,7 +557,7 @@ struct PresenterView: View {
                            follow: PresenterScriptureFollow?, readerTabID: String?, label: String?,
                            textSelection: [Int: PresenterTextRange] = [:],
                            coverageContext: PresenterCoverageContext? = nil,
-                           onCoverage: @escaping (PresenterVisibleRange?) -> Void) -> some View {
+                           onCoverage: @escaping (PresenterViewportReport?) -> Void) -> some View {
         let typography = PresenterScriptureTypography(scale: scale, family: renderedAppearance.family,
             spacing: renderedAppearance.spacing, numbers: renderedAppearance.numbers)
         return PresenterScriptureViewport(edition: edition, readerTabID: readerTabID, follow: follow, typography: typography,
@@ -572,9 +598,35 @@ struct PresenterView: View {
         }
     }
 
-    private func publishCoverage(_ range: PresenterVisibleRange?, source: Source) {
+    /// Only the passage in view reaches the operator preview. Never include a
+    /// draft, a private note, or content from an earlier source or column.
+    private func previewRange(_ report: PresenterViewportReport, column: UUID? = nil) {
+        let range = report.range
+        guard let index = session.preview.firstIndex(where: { $0.column == column }) else { return }
+        let rows: [PresentedVerse]
+        switch snapshot {
+        case .scripture(_, let verses) where column == nil: rows = verses
+        case .comparison(_, let panes):
+            guard let pane = panes.first(where: { $0.id == column }) else { return }
+            rows = pane.verses
+        default: return
+        }
+        let label = range.first.verse == range.last.verse
+            ? "v. \(range.first.verse)" : "vv. \(range.first.verse)–\(range.last.verse)"
+        guard session.preview[index].range != label || session.preview[index].pages != report.pages else { return }
+        let text = rows.first { $0.id == range.first.verse }?.text ?? ""
+        var next = session.preview[index]
+        next.range = label
+        next.pages = report.pages
+        next.excerpt = String(text.prefix(160))
+        session.preview[index] = next
+    }
+
+    private func publishCoverage(_ report: PresenterViewportReport?, source: Source) {
         guard app.presenterOpen, case .scripture(let tabID, let edition) = source else { return }
-        if let range, !outputHidden, !loading, source == loadedSource {
+        if let report, !outputHidden, !loading, source == loadedSource {
+            previewRange(report)
+            let range = report.range
             let coverage = AppModel.PresenterCoverage(tabId: tabID, edition: edition,
                 columnID: nil, columnIdentity: nil, range: range, paused: paused)
             if app.presenterCoverage != coverage { app.presenterCoverage = coverage }
@@ -583,10 +635,14 @@ struct PresenterView: View {
         }
     }
 
-    private func publishCompareCoverage(_ range: PresenterVisibleRange?, visit: AppModel.ComparePresentationVisit,
+    private func publishCompareCoverage(_ report: PresenterViewportReport?, visit: AppModel.ComparePresentationVisit,
                                         column: AppModel.ComparePresentationColumn, reporter: UUID) {
         guard app.presenterOpen else { return }
-        if let range, !outputHidden, let comparison, comparison.visit == visit,
+        if let report, !outputHidden, case .comparison(let renderedVisit, let panes) = snapshot,
+           renderedVisit == visit, panes.contains(where: { $0.column == column }) {
+            previewRange(report, column: column.id)
+        }
+        if let range = report?.range, !outputHidden, let comparison, comparison.visit == visit,
            comparison.panes.contains(where: { $0.column == column }) {
             let coverage = AppModel.ComparePresenterCoverage(visit: visit, column: column, range: range,
                 paused: paused, reporter: reporter)
@@ -610,6 +666,13 @@ struct PresenterView: View {
     @MainActor private func load(_ request: Request) async {
         guard !request.paused, !Task.isCancelled else { return }
         if case .comparisonUnavailable = request.source, retainsComparisonAudience { return }
+        // Resuming an unchanged document needs only a new follow position.
+        // Re-fetching it can erase the audience page controls after the last
+        // viewport measurement, particularly on short, stationary chapters.
+        if loadedRequest == request {
+            loading = false
+            return
+        }
         loading = true
         app.presenterCoverage = nil
         let result: Snapshot
@@ -628,13 +691,12 @@ struct PresenterView: View {
             }
             result = .comparison(visit, panes)
         case .note(let id):
-            if let configuration = request.noteConfiguration, let note = try? app.notes?.one(id), note.deletedAt == nil {
-                guard let segments = await RichNotePreview.prepareSegments(source: note.content, textId: note.textId,
-                    identity: note.id, configuration: configuration, app: app) else { return }
-                result = .note(note, configuration, segments)
-            } else {
-                result = .missing("This note is no longer available.")
-            }
+            guard let copy = session.approved, copy.id == id, copy.matches(noteTarget) else { return }
+            let note = copy.snapshot.note, configuration = copy.snapshot.configuration
+            guard let segments = await RichNotePreview.prepareSegments(source: note.content, textId: note.textId,
+                identity: note.id, configuration: configuration, app: app) else { return }
+            result = .note(note, configuration, segments)
+        case .privateNote: result = .idle
         case .lexicon(let id):
             result = await app.lexicon.entry(id).map(Snapshot.lexicon) ?? .missing("This lexicon entry is not available.")
         case .comparisonUnavailable: result = .missing("Choose an available passage in Compare.")
@@ -642,9 +704,20 @@ struct PresenterView: View {
         }
         guard !Task.isCancelled, self.request == request else { return }
         snapshot = result
+        switch result {
+        case .scripture(let edition, _):
+            let ref = Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text)
+            session.preview = [.init(column: nil, title: ref + (edition.text == "lxx" ? " · LXX" : ""))]
+        case .comparison(_, let panes):
+            session.preview = panes.map { .init(column: $0.column.id, title: $0.column.label) }
+        case .lexicon(let entry):
+            session.preview = [.init(column: nil, title: entry.strongsNum + " · " + entry.lemma)]
+        case .note, .idle, .missing: session.preview = []
+        }
         renderedComparisonConfiguration = request.comparisonConfiguration
         renderedAppearance = request.appearance
         loadedSource = request.source
+        loadedRequest = request
         loading = false
     }
 }
@@ -743,9 +816,10 @@ private struct PresenterScriptureViewport<Content: View>: View {
     let isVisible: Bool
     let chapterLabel: String?
     let coverageContext: PresenterCoverageContext
-    let onCoverage: (PresenterVisibleRange?) -> Void
+    let onCoverage: (PresenterViewportReport?) -> Void
     @ViewBuilder let content: Content
     @State private var position = ScrollPosition(edge: .top)
+    @State private var viewportID = UUID()
     @State private var measuredRows = PresenterVerseFrames.Measurement()
     @State private var verseSpans: [Int: CGFloat] = [:]
     @State private var viewport: ViewportSample?
@@ -892,6 +966,17 @@ private struct PresenterScriptureViewport<Content: View>: View {
             let atOpening = next.offset <= 1
             if isAtChapterOpening != atOpening { isAtChapterOpening = atOpening }
             scheduleCoverage()
+        }
+        .onChange(of: PresenterSession.shared.pageRequest) { _, step in
+            guard isVisible, !isUserScrolling, let viewport, viewport.layout == layout,
+                  let y = step?.destination(in: viewportID, offset: viewport.offset,
+                      extent: viewport.end, height: viewport.visible.height) else { return }
+            // A manual step is local to this audience pane. It must not change
+            // the saved study position or move the other comparison columns.
+            claimLocalViewport()
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                position.scrollTo(y: y)
+            }
         }
         .onChange(of: reduceMotion) { _, enabled in
             guard enabled, motion.isMoving else { return }
@@ -1082,7 +1167,9 @@ private struct PresenterScriptureViewport<Content: View>: View {
             try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled else { return }
             if let viewport, measuredRows.layout == viewport.layout {
-                onCoverage(PresenterVisibleRange.measure(frames: measuredRows.frames, viewport: viewport.visible))
+                let range = PresenterVisibleRange.measure(frames: measuredRows.frames, viewport: viewport.visible)
+                let pages = PresenterPageControl(viewport: viewportID, offset: viewport.offset, extent: viewport.end)
+                onCoverage(range.map { PresenterViewportReport(range: $0, pages: pages) })
             }
             reportingTask = nil
         }
@@ -1114,7 +1201,13 @@ private struct PresenterScriptureViewport<Content: View>: View {
         // Geometry observations must not restart motion at the same target.
         guard let command = scrollCommand(for: follow.position), command != lastCommand else { return }
         lastCommand = command
-        if interpolate && !reduceMotion, motion.follow(command) { return }
+        let approachingEnd: Bool
+        switch follow.position {
+        case .end: approachingEnd = true
+        case .verse(_, _, let blend): approachingEnd = blend > 0
+        case .opening: approachingEnd = false
+        }
+        if interpolate && !reduceMotion, motion.follow(command, approachingEnd: approachingEnd) { return }
         motion.cancel()
         move(command)
     }
@@ -1166,7 +1259,7 @@ private final class PresenterScrollMotion: NSObject, PresenterScrollReceiving {
     private var from: CGFloat = 0
     private var target: CGFloat = 0
     private var start: CFTimeInterval = 0
-    private let duration = 1.0 / 24
+    private var duration = 1.0 / 24
     private(set) var isUserScrolling = false
     var isMoving: Bool { displayLink != nil }
 
@@ -1230,7 +1323,7 @@ private final class PresenterScrollMotion: NSObject, PresenterScrollReceiving {
         return true
     }
 
-    func follow(_ command: PresenterScrollCommand) -> Bool {
+    func follow(_ command: PresenterScrollCommand, approachingEnd: Bool) -> Bool {
         guard let scroll = probe?.enclosingScrollView, scroll.window != nil else {
             #if DEBUG
             recordHostMiss()
@@ -1264,9 +1357,8 @@ private final class PresenterScrollMotion: NSObject, PresenterScrollReceiving {
         destination.origin.y = y
         let next = clip.constrainBoundsRect(destination).minY
         let current = clip.bounds.minY
-        // Large steps include navigation and native viewport restorations. Keep
-        // their immediate placement instead of panning through unrelated verses.
-        guard abs(next - current) <= clip.bounds.height * 0.5 else { return false }
+        guard let interval = PresenterFollowTiming.duration(distance: next - current,
+            viewport: clip.bounds.height, approachingEnd: approachingEnd) else { return false }
         if next == current {
             cancel()
             return true
@@ -1276,6 +1368,7 @@ private final class PresenterScrollMotion: NSObject, PresenterScrollReceiving {
         if Self.diagnosticsEnabled { diagnostics.targets += 1 }
         #endif
         from = current
+        duration = interval
         target = next
         start = CACurrentMediaTime()
         if displayLink == nil {
@@ -1388,9 +1481,30 @@ private extension View {
 /// Window menu item that opens the presenter.
 struct PresenterCommand: View {
     @Environment(\.openWindow) private var openWindow
+    @Environment(AppModel.self) private var app
+    private let session = PresenterSession.shared
     var body: some View {
-        Button("Show Presenter") { openWindow(id: "presenter") }
-            .keyboardShortcut("b", modifiers: [.command, .shift])
+        Button(!app.presenterOpen && PresenterSession.noteTarget(app) != nil ? "Present Saved Note" : "Show Presenter") {
+            if !app.presenterOpen { session.shareCurrentNote(app) }
+            openWindow(id: "presenter")
+        }
+        .keyboardShortcut("b", modifiers: [.command, .shift])
+        if app.presenterOpen {
+            Menu("Presenter Controls") {
+                Button(session.blank ? "Show Screen" : "Blank Screen") { session.blank.toggle() }
+                    .keyboardShortcut("b", modifiers: [.command, .option])
+                Button(session.held ? "Follow Main Window" : "Hold Current View") { session.held.toggle() }
+                    .disabled(!session.held && !session.canHold)
+                if let target = PresenterSession.noteTarget(app) {
+                    Button(session.approved?.matches(target) == true ? "Refresh Saved Note" : "Show Saved Note") {
+                        session.shareCurrentNote(app)
+                    }
+                    .disabled(session.held || session.blank)
+                }
+                Toggle("Keep Presenter on Top", isOn: Bindable(session).onTop)
+                Toggle("Mirror selected verses and text", isOn: Bindable(session).mirrors)
+            }
+        }
         Button("Messages") { openWindow(id: "chat") }
             .keyboardShortcut("c", modifiers: [.command, .control])
         PiPCommand()
