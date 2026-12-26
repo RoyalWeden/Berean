@@ -278,7 +278,7 @@ struct BereanSidebar: View {
                         ForEach(TabType.allCases.filter { type in
                             tabs.contains { $0.tabType == type } || tabTypeFilter == type
                         }, id: \.self) { type in
-                            Text(tabTypeTitle(type)).tag(Optional(type))
+                            Text(type.navigationTitle).tag(Optional(type))
                         }
                     }
                     .pickerStyle(.inline)
@@ -311,7 +311,7 @@ struct BereanSidebar: View {
                     tabTypeFilter = nil
                 } label: {
                     HStack(spacing: 5) {
-                        Text(tabTypeTitle(type))
+                        Text(type.navigationTitle)
                         Image(systemName: "xmark").font(.caption2.weight(.semibold))
                     }
                     .font(.caption)
@@ -321,14 +321,10 @@ struct BereanSidebar: View {
                     .contentShape(.capsule)
                 }
                 .buttonStyle(.interactivePlain)
-                .accessibilityLabel("Remove \(tabTypeTitle(type)) filter")
+                .accessibilityLabel("Remove \(type.navigationTitle) filter")
             }
         }
         .onExitCommand { closeTabFilter() }
-    }
-
-    private func tabTypeTitle(_ type: TabType) -> String {
-        type == .bible ? "Scripture" : type.rawValue.capitalized
     }
 
     private func closeTabFilter() {

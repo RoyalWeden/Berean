@@ -8,7 +8,28 @@ extension SpaceId {
     var symbol: String { ["scripture": "book", "notes": "note.text", "lexicon": "character.book.closed", "youtube": "play.rectangle", "search": "magnifyingglass"][rawValue]! }
 }
 
+// A tab can change document type without moving out of its original Space.
+// Keep the legacy container for persistence and Space filters, never as its type.
+extension TabType {
+    var navigationTitle: String {
+        switch self {
+        case .bible: "Scripture"
+        case .note: "Notes"
+        case .lexicon: "Lexicon"
+        case .youtube: "YouTube"
+        case .search: "Search"
+        case .pdf: "PDF"
+        case .tags: "Tags"
+        case .history: "History"
+        case .settings: "Settings"
+        case .calendar: "Calendar"
+        }
+    }
+}
+
 extension BereanWorkspace.Tab {
+    var documentKind: String { tabType?.navigationTitle ?? (type.isEmpty ? "Unknown" : type) }
+
     var symbol: String {
         switch tabType {
         case .bible: return "book"
@@ -67,8 +88,8 @@ extension BereanWorkspace.Tab {
     }
 
     var navigationDetail: String {
-        guard let edition = scriptureEditionLabel else { return spaceId.title }
-        let detail = "\(spaceId.title) · \(edition)"
+        guard let edition = scriptureEditionLabel else { return documentKind }
+        let detail = "\(documentKind) · \(edition)"
         return BibleState(state).compareMode ? detail + " · Compare" : detail
     }
 

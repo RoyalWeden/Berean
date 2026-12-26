@@ -67,7 +67,7 @@ struct TabCleanupView: View {
                                 Text("All Types").tag(nil as TabType?)
                                 ForEach(kinds, id: \.self) { kind in
                                     let count = tabs.count { $0.tabType == kind }
-                                    Text("\(kind == .bible ? "Scripture" : kind.rawValue.capitalized) (\(count))")
+                                    Text("\(kind.navigationTitle) (\(count))")
                                         .tag(Optional(kind))
                                 }
                             }

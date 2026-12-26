@@ -201,7 +201,7 @@ extension AppModel {
     /// "Scripture › Matthew 15" — where the user is (the existing sidebar's location field).
     var locationTitle: (space: String, title: String) {
         guard let t = activeTab else { return (activeSpace.title, "New Tab") }
-        return (t.spaceId.title, t.title.isEmpty ? "Untitled" : t.title)
+        return (t.documentKind, t.title.isEmpty ? "Untitled" : t.title)
     }
 
     // MARK: archive (archiveTab / archiveTabs / restoreArchivedGroup / dismissArchivedGroup)

@@ -467,6 +467,14 @@ struct IOSRootView: View {
         }
     }
 
+    private func openTabs() {
+        // An editor can still own its input accessory with the software keyboard
+        // hidden. Release focus before the workspace sheet takes over.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        tabSheetDetent = .large
+        showTabs = true
+    }
+
     private func openGo(newTab: Bool = false) {
         historySnapshotSource.presentedSource = historySnapshotSource.capture()
         GoTip().invalidate(reason: .actionPerformed)   // the hint has done its job once Go is used
@@ -498,8 +506,7 @@ struct IOSRootView: View {
         return IOSBrowserSearchDockContext(tabID: tabID, destination: destination, tabCount: app.tabCount(workspaceID),
             onTabs: {
                 guard ownsDock() else { return }
-                self.tabSheetDetent = .large
-                self.showTabs = true
+                self.openTabs()
             }, onGo: go, moreMenu: AnyView(tabMenu(browserGo: go)))
     }
 
@@ -551,7 +558,7 @@ struct IOSRootView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 8) {
-            Button { tabSheetDetent = .large; showTabs = true } label: { bottomItem(symbol: "square.on.square", badge: app.tabCount(app.currentSessionId)) }
+            Button { openTabs() } label: { bottomItem(symbol: "square.on.square", badge: app.tabCount(app.currentSessionId)) }
                 .accessibilityLabel("Tabs and workspaces, \(app.tabCount(app.currentSessionId)) open")
             Button { openGo() } label: { bottomItem(symbol: "magnifyingglass", prominent: true) }
                 .popoverTip(canPresentAppNotice && app.activeTab?.tabType != .bible ? GoTip() : nil, arrowEdge: .bottom)
@@ -990,10 +997,6 @@ struct TabCardsSheet: View {
         showsTabSearch ? dockMetrics.clearance : max(dockMetrics.clearance, actionDockHeight + 12)
     }
 
-    private func typeTitle(_ type: TabType) -> String {
-        type == .bible ? "Scripture" : type.rawValue.capitalized
-    }
-
     private func matchesFilters(_ tab: BereanWorkspace.Tab) -> Bool {
         (spaceFilter == nil || tab.spaceId == spaceFilter)
             && (typeFilter == nil || tab.tabType == typeFilter)
@@ -1212,11 +1215,11 @@ struct TabCardsSheet: View {
                 }
                 .pickerStyle(.inline)
             }
-            Menu(typeFilter.map { "Type: \(typeTitle($0))" } ?? "Tab Type", systemImage: "square.grid.2x2") {
+            Menu(typeFilter.map { "Type: \($0.navigationTitle)" } ?? "Tab Type", systemImage: "square.grid.2x2") {
                 Picker("Tab Type", selection: $typeFilter) {
                     Text("All Types").tag(nil as TabType?)
                     ForEach(TabType.allCases, id: \.self) { type in
-                        Text(typeTitle(type)).tag(Optional(type))
+                        Text(type.navigationTitle).tag(Optional(type))
                     }
                 }
                 .pickerStyle(.inline)
@@ -1241,7 +1244,7 @@ struct TabCardsSheet: View {
         }
         .buttonStyle(.interactivePlain)
         .menuIndicator(.hidden)
-        .accessibilityValue([spaceFilter?.title, typeFilter.map(typeTitle), repeatedTitlesOnly ? "Repeated Titles" : nil]
+        .accessibilityValue([spaceFilter?.title, typeFilter?.navigationTitle, repeatedTitlesOnly ? "Repeated Titles" : nil]
             .compactMap { $0 }.joined(separator: ", "))
     }
 
@@ -1415,7 +1418,7 @@ struct TabCardsSheet: View {
             filterChip(spaceFilter.title, category: "Space") { self.spaceFilter = nil }
         }
         if let typeFilter {
-            filterChip(typeTitle(typeFilter), category: "Type") { self.typeFilter = nil }
+            filterChip(typeFilter.navigationTitle, category: "Type") { self.typeFilter = nil }
         }
         if repeatedTitlesOnly {
             filterChip("Repeated Titles", category: "Tabs") { repeatedTitlesOnly = false }
@@ -1495,7 +1498,7 @@ struct TabCardsSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: tab.symbol).font(.caption.weight(.semibold))
-                    Text(tab.tabType == .bible ? "Scripture" : (tab.tabType?.rawValue ?? tab.type).capitalized)
+                    Text(tab.documentKind)
                         .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -1507,13 +1510,13 @@ struct TabCardsSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(tab.navigationLabel).font(.headline).foregroundStyle(.primary)
                         .lineLimit(2).multilineTextAlignment(.leading)
-                    let kind = tab.tabType == .bible ? "Scripture" : (tab.tabType?.rawValue ?? tab.type).capitalized
-                    let reader = BibleState(tab.state)
-                    let detail = tab.tabType == .bible
-                        ? [reader.translation == "lxx" ? "LXX" : nil, reader.compareMode ? "Compare" : nil].compactMap { $0 }.joined(separator: " · ")
-                        : tab.navigationDetail
-                    if !detail.isEmpty, detail != kind, detail != tab.spaceId.title, detail != tab.navigationLabel {
-                        Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    if tab.tabType == .bible {
+                        let reader = BibleState(tab.state)
+                        let detail = [reader.translation == "lxx" ? "LXX" : nil, reader.compareMode ? "Compare" : nil]
+                            .compactMap { $0 }.joined(separator: " · ")
+                        if !detail.isEmpty, detail != tab.navigationLabel {
+                            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
                     }
                     if let sameTitleIndex {
                         Text("Tab \(sameTitleIndex)").font(.caption).foregroundStyle(.secondary)
