@@ -20,14 +20,27 @@ public struct TabNavigationHistory<Location: Equatable> {
         forward[tabID] = []
     }
 
-    public mutating func traverse(in tabID: String, current: Location, forward movingForward: Bool) -> Location? {
-        let destination: Location?
-        if movingForward {
-            destination = forward[tabID]?.popLast()
-            if destination != nil { back[tabID, default: []].append(current) }
-        } else {
-            destination = back[tabID]?.popLast()
-            if destination != nil { forward[tabID, default: []].append(current) }
+    /// Nearest first, so the same order works for the Back and Forward menus.
+    public func destinations(in tabID: String, forward movingForward: Bool, limit: Int) -> [Location] {
+        guard limit > 0, let stack = movingForward ? forward[tabID] : back[tabID] else { return [] }
+        return Array(stack.suffix(limit).reversed())
+    }
+
+    /// Jump to a menu item without displaying or loading the skipped documents.
+    /// The reverse stack is identical to the result of taking one step at a time.
+    /// A menu which became stale must never cause a partial traversal.
+    public mutating func traverse(in tabID: String, current: Location, forward movingForward: Bool, steps: Int = 1) -> Location? {
+        let count = movingForward ? forward[tabID]?.count : back[tabID]?.count
+        guard steps > 0, steps <= (count ?? 0) else { return nil }
+        var destination = current
+        for _ in 0..<steps {
+            if movingForward {
+                back[tabID, default: []].append(destination)
+                destination = forward[tabID, default: []].removeLast()
+            } else {
+                forward[tabID, default: []].append(destination)
+                destination = back[tabID, default: []].removeLast()
+            }
         }
         return destination
     }

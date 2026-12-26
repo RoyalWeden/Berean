@@ -2,6 +2,42 @@ import Testing
 import BereanWorkspace
 
 @Suite("Independent tab navigation") struct TabNavigationTests {
+    @Test func jumpMenusKeepSkippedDocumentsAndNeverPartiallyTraverse() {
+        var history = TabNavigationHistory<String>()
+        let pages = ["Notes · Inbox", "Draft", "KJVA John 1:1", "G3056", "Search · Word #11", "LXX Gen 1:1"]
+        for page in pages.dropLast() { history.record(page, in: "A", limit: 20) }
+        history.record("Other draft", in: "B", limit: 20)
+        #expect(history.destinations(in: "A", forward: false, limit: 2) == ["Search · Word #11", "G3056"])
+        #expect(history.destinations(in: "A", forward: false, limit: -1).isEmpty)
+        #expect(history.destinations(in: "absent", forward: true, limit: 8).isEmpty)
+        for steps in [-1, 0, pages.count, Int.max] {
+            #expect(history.traverse(in: "A", current: pages[5], forward: false, steps: steps) == nil)
+            #expect(!history.canGoForward(in: "A"))
+            #expect(history.peek(in: "A", forward: false) == pages[4])
+        }
+        #expect(history.traverse(in: "A", current: pages[5], forward: false, steps: 4) == "Draft")
+        #expect(history.destinations(in: "A", forward: true, limit: 20) == Array(pages[2...]))
+        #expect(history.peek(in: "A", forward: false) == pages[0])
+        #expect(history.traverse(in: "A", current: "Draft", forward: true, steps: 3) == pages[4])
+        #expect(history.destinations(in: "A", forward: false, limit: 20) == Array(pages[0...3].reversed()))
+        #expect(history.peek(in: "A", forward: true) == pages[5])
+        #expect(history.peek(in: "B", forward: false) == "Other draft")
+        #expect(history.count == pages.count)
+    }
+
+    @Test func jumpIsEquivalentToIndividualStepsAtEveryDepth() {
+        var original = TabNavigationHistory<Int>()
+        for index in 0..<64 { original.record(index, in: "reader", limit: 64) }
+        for depth in 1...64 {
+            var history = original
+            #expect(history.traverse(in: "reader", current: 64, forward: false, steps: depth) == 64 - depth)
+            #expect(history.destinations(in: "reader", forward: true, limit: 64) == Array((65 - depth)...64))
+            #expect(history.traverse(in: "reader", current: 64 - depth, forward: true, steps: depth) == 64)
+            #expect(history.destinations(in: "reader", forward: false, limit: 64) == Array((0..<64).reversed()))
+            #expect(history.count == 64)
+        }
+    }
+
     @Test func previewsAreReadOnlyAndKeepTabStacksIndependent() {
         var history = TabNavigationHistory<String>()
         history.record("A1", in: "A", limit: 100)
