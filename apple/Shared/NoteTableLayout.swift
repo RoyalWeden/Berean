@@ -73,11 +73,19 @@ final class NoteTableLayout: NSLayoutManager {
 
     static func releaseCachedImages() { imageCache.removeAllObjects() }
 
-    private static func retainImage(_ image: PlatformImage, key: NSString) {
+    private static func retainImage(_ image: PlatformImage, key: NSString, inlineBytes: Int? = nil) {
         let size = pixelSize(image)
         let bytes = size.width * size.height * 4
         guard bytes.isFinite, bytes > 0, bytes < CGFloat(Int.max) else { return }
-        imageCache.setObject(image, forKey: key, cost: Int(bytes))
+        var cost = Int(bytes)
+        if let inlineBytes {
+            // Budget the exact URI key at UTF-16 size as well as the original
+            // bytes the image may retain. One large entry must not evict the rest.
+            let remaining = imageCache.totalCostLimit - cost
+            guard inlineBytes <= remaining, key.length <= (remaining - inlineBytes) / 2 else { return }
+            cost += inlineBytes + key.length * 2
+        }
+        imageCache.setObject(image, forKey: key, cost: cost)
     }
 
     /// The original shows an image at its CSS pixel width (one pixel per point), regardless of
@@ -130,15 +138,12 @@ final class NoteTableLayout: NSLayoutManager {
 
     static func decodedImage(_ source: String) -> PlatformImage? {
         if !source.hasPrefix("data:") { return remoteImage(source) }
-        // Hashing a multi-hundred-KB base64 string per keystroke is the slow path; length plus
-        // three short slices identifies an image well enough for a decode cache.
-        let ns = source as NSString
-        let n = ns.length
-        func slice(_ at: Int) -> String { ns.substring(with: NSRange(location: max(0, min(at, n - 48)), length: min(48, n))) }
-        let key = "\(n):\(slice(0)):\(slice(n / 2)):\(slice(n - 48))" as NSString
+        // A full NSString key lets NSCache check equality on hash collisions.
+        // Equal-length images can have identical headers, middles and tails.
+        let key = source as NSString
         if let cached = imageCache.object(forKey: key) { return cached }
         guard let data = NoteImages.dataURIBytes(source), let image = PlatformImage(data: data) else { return nil }
-        retainImage(image, key: key)
+        retainImage(image, key: key, inlineBytes: data.count)
         return image
     }
 
