@@ -909,7 +909,12 @@ struct CompareView: View {
     @State private var chapterPersonalLinks = ChapterAnnotationSnapshot<EditionChapter, Set<Int>>()
     @State private var chapterHighlights = ChapterAnnotationSnapshot<EditionChapter, [Int: [Highlight]]>()
     @State private var loadedPassage: String?
-    @State private var eligibleComparisonEditions = Set<String>()
+    @State private var translationOptions: (source: ChapterEdition, ids: Set<String>)?
+
+    private var eligibleComparisonEditions: Set<String> {
+        guard let options = translationOptions, options.source == ChapterEdition(state) else { return [] }
+        return options.ids
+    }
     @State private var canLinkScrolling = false
     @State private var compareWidth: CGFloat = 0
     @State private var compareHeight: CGFloat = 0
@@ -1218,6 +1223,15 @@ struct CompareView: View {
         let isNew = app.activeTab?.id == tabId && !CompareColumn.hasSavedColumns(in: app.activeTab?.state ?? JSObject())
         let request = LoadRequest(passage: passage, initialVisit: isNew ? app.navigationGestureGeneration : nil)
         comparisonPresentation(st, cols, passage: passage)
+            // The Add Translation menu can discover other installed
+            // editions independently. It must never delay the visible panes.
+            .task(id: ChapterEdition(st)) {
+                let source = ChapterEdition(st)
+                let ids = await app.bible.comparisonEditions(forBook: source.book, chapter: source.chapter,
+                                                            from: source.text, candidates: availableTexts.map(\.id))
+                guard !Task.isCancelled, ChapterEdition(state) == source else { return }
+                translationOptions = (source, Set(ids))
+            }
             .task(id: request) {
                 if let visit = request.initialVisit {
                     await installInitialColumns(st, passage: passage, visit: visit)
@@ -1965,8 +1979,17 @@ struct CompareView: View {
     }
 
     private func installInitialColumns(_ source: BibleState, passage: String, visit: UInt64) async {
-        let companion = await CompareEditionPolicy.companion(book: source.bookId, chapter: source.chapter,
+        let edition = ChapterEdition(source)
+        let companion: String?
+        // The reader has normally verified the counterpart for its own
+        // switcher already. A cold entry still checks installed chapters.
+        if let books = ChapterEditionAvailability.Books(edition),
+           let availability = app.readerEditionAvailability[books] {
+            companion = availability.counterpart(of: edition)?.text
+        } else {
+            companion = await CompareEditionPolicy.companion(book: source.bookId, chapter: source.chapter,
                                                              source: source.translation, bible: app.bible)
+        }
         guard !Task.isCancelled, app.navigationGestureGeneration == visit, ownsCurrentCompareToolbar(passage),
               let tab = app.activeTab, !CompareColumn.hasSavedColumns(in: tab.state) else { return }
         var defaults = CompareColumn.resolved(in: tab.state)
@@ -3904,20 +3927,17 @@ struct CompareView: View {
         return true
     }
 
-    private func comparisonChapter(book: String, chapter: Int, edition: String) async -> [ChapterVerseRow] {
-        let rows = await app.bible.queryReaderChapter(book, chapter, textId: edition)
-        return PsalmSuperscription.apply(rows, textId: edition, bookId: book, chapter: chapter)
-    }
-
     func load(_ st: BibleState, _ cols: [CompareColumn], passage: String) async {
         var out: [Int: [Int: ChapterVerseRow]] = [:]
         var independent: [Int: [ChapterVerseRow]] = [:]
+        var aligned: [Int: [ChapterVerseRow]] = [:]
         for column in cols {
             guard !Task.isCancelled else { return }
-            independent[column.id] = await comparisonChapter(book: column.book, chapter: column.chapter, edition: column.text)
+            let edition = ChapterEdition(book: column.book, chapter: column.chapter, text: column.text)
+            let prepared = await app.readerChapter(edition)
+            independent[column.id] = prepared.rows
+            aligned[column.id] = prepared.alignedRows
         }
-        let eligible = await app.bible.comparisonEditions(forBook: st.bookId, chapter: st.chapter, from: st.translation,
-                                                        candidates: availableTexts.map(\.id))
         guard !Task.isCancelled else { return }
         // Available following columns can still form a grid if an unavailable
         // pinned column remains in the saved configuration.
@@ -3929,9 +3949,15 @@ struct CompareView: View {
             for address in chapters {
                 let chapter = address.chapter
                 guard !Task.isCancelled else { return }
-                let chapterRows = address == column.address
-                    ? independent[column.id] ?? []
-                    : await comparisonChapter(book: address.bookId, chapter: chapter, edition: edition)
+                let chapterRows: [ChapterVerseRow]
+                if address == column.address {
+                    chapterRows = aligned[column.id] ?? []
+                } else {
+                    // Only the mapped verses in the adjoining chapter appear
+                    // here. Do not evict a visible chapter to warm this excerpt.
+                    let raw = await app.bible.queryReaderChapter(address.bookId, chapter, textId: edition)
+                    chapterRows = PsalmSuperscription.apply(raw, textId: edition, bookId: address.bookId, chapter: chapter)
+                }
                 for row in chapterRows {
                     if let mapped = PsalmSuperscription.verseCounterpart(address.bookId, chapter: chapter, verse: row.verseNum,
                                                                 from: edition, to: st.translation) {
@@ -3948,20 +3974,6 @@ struct CompareView: View {
                 }
             }
         }
-        // The aligned grid already shows the gap as an empty LXX cell. Independent panes
-        // carry the notice on the next available verse, as in the standalone reader.
-        for column in cols where column.text == "lxx" && MissingLxxVerses.eligible(bookId: column.book, chapter: column.chapter) {
-            guard !Task.isCancelled else { return }
-            guard let lxx = independent[column.id], !lxx.isEmpty else { continue }
-            let kjv: [ChapterVerseRow]
-            if let counterpart = cols.first(where: { $0.text == "kjva" && $0.book == column.book && $0.chapter == column.chapter }),
-               let existing = independent[counterpart.id] {
-                kjv = existing
-            } else {
-                kjv = await app.bible.queryReaderChapter(column.book, column.chapter, textId: "kjva")
-            }
-            independent[column.id] = MissingLxxVerses.annotate(lxx, comparingTo: kjv)
-        }
         // Read the current selection intent instead of the task's old capture.
         let arrival = state
         guard !Task.isCancelled, arrival.compareMode, passageKey(arrival, columns) == passage else { return }
@@ -3973,7 +3985,6 @@ struct CompareView: View {
         }
         rows = out
         independentRows = independent
-        eligibleComparisonEditions = Set(eligible)
         canLinkScrolling = canAlignGrid ? out.values.contains { $0.count > 1 } : hasLinkedVerses(cols, rows: independent)
         applyColumnViewportArrival(for: passage, source: arrival, columns: cols)
         loadedPassage = passage

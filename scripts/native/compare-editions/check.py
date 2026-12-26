@@ -21,10 +21,18 @@ with tempfile.TemporaryDirectory(prefix='berean-compare-editions-') as scratch:
     helper = Path(scratch) / 'Columns.swift'
     compare = (root / 'apple/Shared/CompareView.swift').read_text()
     model = (root / 'apple/Shared/AppModel.swift').read_text()
+    reader = (root / 'apple/Shared/ScriptureView.swift').read_text()
+
+    def reader_type(name):
+        index = reader.index('\nstruct ' + name) + 1
+        return reader[index:reader.index('\n}', index) + 2] + '\n'
+
     start = model.index('struct BibleState: Equatable')
     columns = compare.index('struct CompareColumn: Identifiable')
-    helper.write_text('import Foundation\nimport BereanCore\nimport BereanBible\nimport BereanReference\n' +
+    helper.write_text('import Foundation\nimport BereanCore\nimport BereanBible\nimport BereanReference\nimport BereanText\n' +
                       model[start:model.index('\n}', start) + 2] + '\n' +
+                      reader_type('ChapterEdition') + reader_type('ChapterEditionAvailability') +
+                      reader_type('PreparedReaderChapter') +
                       compare[columns:compare.index('    var bookmarkColumn:', columns)] + '}\n')
     subprocess.run(['xcrun', 'swiftc', '-swift-version', '6', '-parse-as-library', '-module-cache-path',
                     str(Path(scratch) / 'modules'), '-I', str(modules), 'apple/Shared/CompareEditionPolicy.swift',

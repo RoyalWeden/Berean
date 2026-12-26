@@ -159,8 +159,34 @@ private struct AdjacentChapters {
 /// Most text/string storage remains shared through Swift copy-on-write values.
 struct PreparedReaderChapter: Sendable {
     let rawRows: [ChapterVerseRow]
+    /// The aligned grid supplies its own gap cells. Keep the rows from
+    /// before LXX gap notices were added. These arrays share storage with
+    /// either the raw or standalone rows until a transformation is needed.
+    let alignedRows: [ChapterVerseRow]
     let rows: [ChapterVerseRow]
     let hasStrongs: Bool
+
+    static func load(_ edition: ChapterEdition, bible: BibleService) async -> Self {
+        let raw = await bible.queryReaderChapter(edition.book, edition.chapter, textId: edition.text)
+        let aligned = PsalmSuperscription.apply(raw, textId: edition.text, bookId: edition.book, chapter: edition.chapter)
+        var rows = aligned
+        if !aligned.isEmpty, edition.text == "lxx", MissingLxxVerses.eligible(bookId: edition.book, chapter: edition.chapter) {
+            let kjv = await bible.queryReaderChapter(edition.book, edition.chapter, textId: "kjva")
+            rows = MissingLxxVerses.annotate(aligned, comparingTo: kjv)
+        }
+        let hasStrongs = rows.contains { row in
+            guard let tagged = row.textTagged, !tagged.isEmpty else { return false }
+            return VerseDisplay.renderTokens(row.text, tagged: tagged, textId: edition.text,
+                replacerEnabled: false, rules: []).contains { token in
+                    switch token.strongs {
+                    case .none: return false
+                    case .one(let number): return !number.isEmpty
+                    case .many(let numbers): return numbers.contains { !$0.isEmpty }
+                    }
+                }
+        }
+        return Self(rawRows: raw, alignedRows: aligned, rows: rows, hasStrongs: hasStrongs)
+    }
 }
 
 struct ReaderAnnotationWarning: View {
@@ -212,26 +238,10 @@ extension AppModel {
         if let existing = readerChapterLoads[edition] { pending = existing }
         else {
             let bible = bible
-            pending = Task {
-                let rawRows = await bible.queryReaderChapter(edition.book, edition.chapter, textId: edition.text)
-                var rows = PsalmSuperscription.apply(rawRows,
-                    textId: edition.text, bookId: edition.book, chapter: edition.chapter)
-                if edition.text == "lxx", MissingLxxVerses.eligible(bookId: edition.book, chapter: edition.chapter) {
-                    let kjv = await bible.queryReaderChapter(edition.book, edition.chapter, textId: "kjva")
-                    rows = MissingLxxVerses.annotate(rows, comparingTo: kjv)
-                }
-                let hasStrongs = rows.contains { row in
-                    guard let tagged = row.textTagged, !tagged.isEmpty else { return false }
-                    return VerseDisplay.renderTokens(row.text, tagged: tagged, textId: edition.text,
-                        replacerEnabled: false, rules: []).contains { token in
-                            switch token.strongs {
-                            case .none: return false
-                            case .one(let number): return !number.isEmpty
-                            case .many(let numbers): return numbers.contains { !$0.isEmpty }
-                            }
-                        }
-                }
-                return PreparedReaderChapter(rawRows: rawRows, rows: rows, hasStrongs: hasStrongs)
+            // Coalesce the reader, Compare and Presenter on the same
+            // immutable input. Preparing text does not require a UI turn.
+            pending = Task.detached(priority: Task.currentPriority) {
+                await PreparedReaderChapter.load(edition, bible: bible)
             }
             readerChapterLoads[edition] = pending
         }

@@ -38,6 +38,41 @@ import BereanReference
         precondition(absent == nil)
         print("Comparison defaults passed with actual installed chapters, aliases, Hermas section boundaries and missing corpora.")
 
+        // Opening Compare from a warm reader must agree with a fresh lookup,
+        // including absent companions and the two names for Baruch 6.
+        var defaults = 0
+        for edition in ["kjva", "lxx"] {
+            var cached: [ChapterEditionAvailability.Books: ChapterEditionAvailability] = [:]
+            for book in await bible.getBooks(edition) {
+                for chapter in await bible.chapterNumbers(book.id, textId: edition) {
+                    let source = ChapterEdition(book: book.id, chapter: chapter, text: edition)
+                    guard let books = ChapterEditionAvailability.Books(source) else { preconditionFailure() }
+                    if cached[books] == nil {
+                        let kjva = await bible.chapterNumbers(books.kjva, textId: "kjva")
+                        let lxx = await bible.chapterNumbers(books.lxx, textId: "lxx")
+                        cached[books] = ChapterEditionAvailability(books: books, kjva: Set(kjva), lxx: Set(lxx))
+                    }
+                    let warm = cached[books]?.counterpart(of: source)
+                    let fresh = await CompareEditionPolicy.companion(book: book.id, chapter: chapter, source: edition, bible: bible)
+                    precondition(warm?.text == fresh, "Companion disagreement at \(source.key)")
+                    defaults += 1
+                }
+            }
+        }
+        precondition(defaults > 2_000)
+        print("Verified \(defaults) warm and cold Compare defaults.")
+
+        let gap = await PreparedReaderChapter.load(.init(book: "EXO", chapter: 25, text: "lxx"), bible: bible)
+        precondition(gap.rows.first { $0.verseNum == 7 }?.title?.contains("v.6 not in LXX") == true)
+        precondition(gap.alignedRows == gap.rawRows && gap.alignedRows != gap.rows)
+        let psalm = await PreparedReaderChapter.load(.init(book: "PSA", chapter: 3, text: "lxx"), bible: bible)
+        precondition(psalm.alignedRows == psalm.rows && psalm.rawRows != psalm.rows)
+        precondition(psalm.rows.first?.readerVerseNum == 1 && psalm.rows.first?.verseNum == 2)
+        let tagged = await PreparedReaderChapter.load(.init(book: "JHN", chapter: 1, text: "kjva"), bible: bible)
+        let absentChapter = await PreparedReaderChapter.load(.init(book: "JHN", chapter: 1, text: "lxx"), bible: bible)
+        precondition(tagged.hasStrongs && !absentChapter.hasStrongs && absentChapter.rows.isEmpty)
+        print("Verified prepared Strong’s, Psalm title and separate LXX gap rendering.")
+
         func linked(_ book: String, _ chapter: Int, _ verse: Int, _ other: String, _ destination: Int) -> Int? {
             CompareEditionPolicy.linkedVerse(verse, source: .init(bookId: book, chapter: chapter), from: "kjva",
                                              destination: .init(bookId: other, chapter: destination), to: "lxx")
