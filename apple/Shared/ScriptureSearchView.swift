@@ -252,7 +252,7 @@ struct ScriptureSearchScrollContext: Hashable {
 }
 
 /// The Search tab: one field, an obvious scope (All Texts by default — every installed text), readable results.
-/// Everything else (match mode, testament and book filters, ordering, grouping) is one click away in Options.
+/// The result toolbar explains the match mode. Options adds tags, ordering and display preferences.
 /// Search state lives in the tab (query, scope, options) so it survives navigation and relaunch.
 struct ScriptureSearchView: View {
     @Environment(AppModel.self) private var app
@@ -293,7 +293,7 @@ struct ScriptureSearchView: View {
     private var crossRefTarget: ResolvedPassage? {
         let passageQuery = scope?.count == 1 && app.editionQualifiedQuery(query) == nil
             ? scope.map { "\($0[0]): \(query)" } ?? query : query
-        guard wordsInsteadOf != query, let p = app.resolvePassage(passageQuery), p.verse != nil, p.verseGroups.count <= 1 else { return nil }
+        guard wordsInsteadOf != query, !displayQuery.quoted, let p = app.resolvePassage(passageQuery), p.verse != nil, p.verseGroups.count <= 1 else { return nil }
         return p
     }
     @State private var highlightCache = SearchHighlightCache()
@@ -379,6 +379,7 @@ struct ScriptureSearchView: View {
     /// nil = All Texts; otherwise the chosen text ids.
     var scope: [String]? { state["scopeTexts"]?.arrayValue?.compactMap { $0.stringValue?.string } }
     var mode: WordMode { WordMode(rawValue: state["wordMode"]?.stringValue?.string ?? "all") ?? .all }
+    private var displayQuery: ScriptureDisplayQuery { ScriptureDisplayQuery(query, mode: mode) }
     var testament: String { state["testament"]?.stringValue?.string ?? "all" }
     /// bookOrder | bookOrderReverse | relevance | relevanceLast. The direction lives in the same
     /// native-only field (the original's Sort By + direction pair) so the existing viewport
@@ -569,7 +570,7 @@ struct ScriptureSearchView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
             }
-            else { VStack(spacing: 0) { resultsView } }
+            else { resultsView }
         }
     }
 
@@ -607,10 +608,21 @@ struct ScriptureSearchView: View {
                     #endif
                     .onSubmit(submit)
                     .autocorrectionDisabled()
-                    .frame(minWidth: 80)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                    #endif
+                    .frame(minWidth: 64)
                 if !field.isEmpty || !query.isEmpty {
-                    Button(action: clearQuery) { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
-                        .buttonStyle(.interactivePlain).accessibilityLabel("Clear search")
+                    Button(action: clearQuery) {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: headerControlSize, minHeight: headerControlSize)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.interactivePlain)
+                    .optionHover()
+                    .accessibilityLabel("Clear search")
                 }
                 Divider().frame(height: 20).padding(.horizontal, 2)
                 scopeMenu
@@ -623,8 +635,9 @@ struct ScriptureSearchView: View {
             #else
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
             #endif
-            FlowLayout(spacing: 6) { activeSearchFilters }
-            if chapterStatus == .ready, query.utf16.count >= 2, crossRefTarget == nil { summaryRow }
+            if chapterScope != nil || testamentFilterName != nil || !bookFilter.isEmpty || !tagSelection.ids.isEmpty {
+                FlowLayout(spacing: 6) { activeSearchFilters }
+            }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -655,11 +668,6 @@ struct ScriptureSearchView: View {
     }
 
     @ViewBuilder private var activeSearchFilters: some View {
-        if mode != .all {
-            searchFilterChip(mode == .phrase ? "Exact phrase" : "Any word", kind: "match mode", symbol: "text.magnifyingglass") {
-                set("wordMode", nil)
-            }
-        }
         if chapterScope == nil, let name = testamentFilterName {
             searchFilterChip(name, kind: "testament", symbol: "book.closed") { set("testament", nil) }
         }
@@ -685,7 +693,8 @@ struct ScriptureSearchView: View {
         case "NT": "New Testament"
         case "Apocrypha": "Apocrypha"
         case "Pseudepigrapha": "Other writings"
-        default: nil
+        case "all": nil
+        default: testament
         }
     }
 
@@ -779,9 +788,24 @@ struct ScriptureSearchView: View {
         return "\(name) \(Reference.displayChapterString(chapter.bookId, chapter.chapter))"
     }
 
+    private var scopeResultSummary: String? {
+        guard chapterStatus == .ready, crossRefTarget == nil, query.utf16.count >= 2 else { return nil }
+        guard !searchPending else { return "Searching…" }
+        let count = focusText.map { id in testamentFiltered.lazy.filter { $0.textId == id }.count } ?? testamentFiltered.count
+        return limitedEditions.isEmpty ? "\(count.formatted()) result\(count == 1 ? "" : "s")" : "\(count.formatted()) loaded"
+    }
+
+    private func clearSearchScope() {
+        app.update(tabId, recordHistory: false) { tab in
+            for key in ["scopeTexts", "bookIds", "testament", ScriptureChapterScope.stateKey, "nativeSearchFocusText"] {
+                tab.state.remove(JSString(key))
+            }
+        }
+    }
+
     private var scopePicker: some View {
         ScriptureSearchScopePicker(texts: targets, books: bookFilter, testament: testament, chapter: chapterScope,
-            chapterTitle: chapterScope.map(chapterLabel), focusedText: focusText,
+            chapterTitle: chapterScope.map(chapterLabel), focusedText: focusText, resultSummary: scopeResultSummary,
             onTexts: setScope,
             onBooks: { setSearchBooks($0, clearGroup: false) },
             onBookChoice: toggleSearchBook,
@@ -799,11 +823,7 @@ struct ScriptureSearchView: View {
                     }
                 }
             },
-            onReset: {
-                app.update(tabId, recordHistory: false) { tab in
-                    for key in ["scopeTexts", "bookIds", "testament", "nativeSearchChapter", "nativeSearchFocusText"] { tab.state.remove(JSString(key)) }
-                }
-            })
+            onReset: clearSearchScope)
     }
 
     private func toggleSearchBook(_ id: String) {
@@ -847,9 +867,17 @@ struct ScriptureSearchView: View {
     var options: some View {
         VStack(alignment: .leading, spacing: 16) {
             optionsGroup("Matching", symbol: "text.magnifyingglass") {
-            Picker("Match", selection: Binding(get: { mode }, set: { set("wordMode", .string(JSString($0.rawValue))) })) {
-                Text("All words").tag(WordMode.all); Text("Any word").tag(WordMode.any); Text("Exact phrase").tag(WordMode.phrase)
-            }.modifier(SearchOptionsPickerStyle(title: "Match"))
+                if displayQuery.strongsResidualWords != nil {
+                    Text("Strong’s numbers must all occur in the verse. Additional words match anywhere in it.")
+                } else if displayQuery.quoted {
+                    Text("Quotation marks search for an exact phrase. Remove them to choose a different match mode.")
+                } else {
+                    Picker("Match", selection: matchBinding) { matchChoices(includeAnyWord: true) }
+                        .modifier(SearchOptionsPickerStyle(title: "Match"))
+                    Text(mode == .phrase ? "Find these words together and in order."
+                         : "Matches word beginnings. Searching for “faith” also finds “faithful”.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             optionsGroup("Verse Tags", symbol: "tag") {
             if failedTags == tagRead {
@@ -1017,7 +1045,7 @@ struct ScriptureSearchView: View {
         // A chapter reference in the search field goes to the passage, as everywhere else. A single-verse reference
         // stays here and shows that verse's cross references (the original Search tab's auto cross-reference mode),
         // with an Open button for the passage itself.
-        if !q.hasPrefix("\""), StrongsId.normalize(q) == nil, let passage = app.resolvePassage(q, preferring: currentText),
+        if !q.hasPrefix("\""), !q.hasPrefix("“"), StrongsId.normalize(q) == nil, let passage = app.resolvePassage(q, preferring: currentText),
            passage.verse == nil || passage.verseGroups.count > 1 {
             app.visitScripture(passage, returningTo: tabId, intent: .currentTab)
             return
@@ -1095,10 +1123,9 @@ struct ScriptureSearchView: View {
             finishSearch(ScriptureSearchResult(hits: hits, truncatedTexts: []), for: request)
             return
         }
-        var text = q, m = request.mode
-        if text.hasPrefix("\""), text.hasSuffix("\""), text.count > 2 { text = String(text.dropFirst().dropLast()); m = .phrase }
+        let parsed = ScriptureDisplayQuery(q, mode: request.mode)
         guard isCurrentSearch(request) else { return }
-        let found = await ScriptureSearch.run(text, in: request.texts, mode: m, bookIds: request.books.isEmpty ? nil : request.books,
+        let found = await ScriptureSearch.run(parsed.text, in: request.texts, mode: parsed.mode, bookIds: request.books.isEmpty ? nil : request.books,
                                               testament: request.testament == "all" ? nil : request.testament,
                                               replacer: request.replacer, rules: request.rules, bible: app.bible, lexicon: app.lexicon, chapterScope: request.chapter, matching: passageFilter)
         guard isCurrentSearch(request) else { return }
@@ -1128,8 +1155,9 @@ struct ScriptureSearchView: View {
 
     var testamentFiltered: [ScriptureHit] {
         guard completedRequest == request else { return [] }
-        guard testament != "all" else { return result.hits }
-        let ids = Set(app.bookCatalog.filter { $0.book.testament == testament }.map { "\($0.textId)|\($0.book.id)" })
+        let section = testament
+        guard section != "all" else { return result.hits }
+        let ids = Set(app.bookCatalog.filter { $0.book.testament == section }.map { "\($0.textId)|\($0.book.id)" })
         return result.hits.filter { ids.contains("\($0.textId)|\($0.bookId)") }
     }
 
@@ -1155,44 +1183,130 @@ struct ScriptureSearchView: View {
         return result.truncatedTexts.intersection([focusText])
     }
 
-    var summaryRow: some View {
-        let editionCounts = counts
-        let resultCount = focusText.map { edition in
-            editionCounts.first { $0.0 == edition }?.1 ?? 0
-        } ?? testamentFiltered.count
-        return ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                Text(searchPending ? "Searching…" : limitedEditions.isEmpty
-                     ? "\(resultCount.formatted()) result\(resultCount == 1 ? "" : "s")"
-                     : "\(resultCount.formatted()) loaded")
-                    .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                if let focusText {
-                    Button { set("nativeSearchFocusText", nil) } label: {
-                        Label(textInfo(focusText).short, systemImage: "xmark")
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.25), in: .capsule)
-                    }
-                    .buttonStyle(.interactivePlain)
-                    .optionHover(active: true)
-                    .accessibilityLabel("Clear \(textInfo(focusText).name) result filter")
-                    .help("Show results from all editions in scope")
+    private var matchBinding: Binding<WordMode> {
+        Binding(get: { mode }, set: { set("wordMode", .string(JSString($0.rawValue))) })
+    }
+
+    // A one-token FTS phrase is an exact word. This sends the constraint
+    // to the engine before its row limit instead of filtering a partial page.
+    @ViewBuilder private func matchChoices(includeAnyWord: Bool) -> some View {
+        let single = displayQuery.isSingleWord
+        Text(single ? "Prefix" : "All words").tag(WordMode.all)
+        if includeAnyWord || !single || mode == .any { Text("Any word").tag(WordMode.any) }
+        Text(single ? "Whole word" : "Exact phrase").tag(WordMode.phrase)
+    }
+
+    private var matchTitle: String {
+        let parsed = displayQuery
+        if parsed.strongsResidualWords != nil { return "Strong’s" }
+        switch parsed.mode {
+        case .all: return parsed.isSingleWord ? "Prefix" : "All words"
+        case .any: return "Any word"
+        case .phrase: return parsed.isSingleWord ? "Whole word" : "Exact phrase"
+        }
+    }
+
+    @ViewBuilder private var matchMenu: some View {
+        if displayQuery.quoted || displayQuery.strongsResidualWords != nil {
+            Text(matchTitle)
+                .frame(minHeight: headerControlSize)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Matching \(matchTitle)")
+        } else {
+            Menu {
+                Picker("Match", selection: matchBinding) { matchChoices(includeAnyWord: false) }
+                    .pickerStyle(.inline)
+                if mode != .phrase {
+                    Text("Includes word beginnings, like “faith” in “faithful”.")
                 }
-                if editionCounts.count > 1 || focusText != nil {
-                    ForEach(editionCounts.filter { $0.0 != focusText }, id: \.0) { id, n in
-                        Button { set("nativeSearchFocusText", .string(JSString(id))) } label: {
-                            Text("\(textInfo(id).short) \(n.formatted())\(result.truncatedTexts.contains(id) ? "+" : "")").font(.caption.weight(.medium))
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Color.secondary.opacity(0.12), in: .capsule)
-                        }
-                        .buttonStyle(.interactivePlain)
-                        .optionHover()
-                        .help("Show only \(textInfo(id).name)")
-                    }
+            } label: {
+                resultMenuLabel(matchTitle)
+            }
+            .accessibilityLabel("Match mode")
+            .accessibilityValue(matchTitle)
+            .optionHover().clickableCursor()
+            .help("Match all prefixes, any prefix, or an exact phrase")
+        }
+    }
+
+    private func resultMenuLabel(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title).lineLimit(1)
+            Image(systemName: "chevron.down").imageScale(.small).accessibilityHidden(true)
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 5)
+        .frame(minHeight: headerControlSize)
+        .contentShape(.rect)
+    }
+
+    private func editionMenu(_ entries: [(String, Int)]) -> some View {
+        let title = focusText.map { textInfo($0).short } ?? "\(entries.count) texts"
+        return Menu {
+            Button { set("nativeSearchFocusText", nil) } label: { check(focusText == nil, "All matching texts") }
+            Divider()
+            ForEach(entries, id: \.0) { id, n in
+                let partial = result.truncatedTexts.contains(id)
+                Button { set("nativeSearchFocusText", .string(JSString(id))) } label: {
+                    check(focusText == id, "\(textInfo(id).name) · \(n.formatted())\(partial ? "+" : "")")
                 }
             }
+        } label: {
+            resultMenuLabel(title)
+                .foregroundStyle(focusText != nil ? Color.accentColor : Color.primary)
         }
-        .scrollIndicators(.never)
+        .accessibilityLabel("Filter results by text")
+        .accessibilityValue(focusText.map { textInfo($0).name } ?? title)
+        .optionHover(active: focusText != nil).clickableCursor()
+        .help("Show results from one or all matching texts")
+    }
+
+    private func jumpMenu(_ groups: [Group], proxy: ScrollViewProxy, context: ScriptureSearchScrollContext) -> some View {
+        Menu {
+            ForEach(groups, id: \.title) { group in
+                Button("\(group.title) · \(group.hits.count.formatted())") {
+                    guard app.isCurrentSearchViewport(tabId: tabId, context: context) else { return }
+                    let id = "group:" + group.title
+                    app.searchResultAnchors[tabId]?.removeValue(forKey: context)
+                    app.rememberSearchViewport(tabId: tabId, context: context, row: id, persist: true)
+                    withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(id, anchor: .top) }
+                }
+            }
+        } label: {
+            Label("Jump to", systemImage: "list.bullet.indent")
+                #if os(iOS)
+                .labelStyle(.iconOnly)
+                #endif
+                .frame(minWidth: headerControlSize, minHeight: headerControlSize)
+                .contentShape(.rect)
+        }
+        .accessibilityLabel(grouping == "book" ? "Jump to book" : "Jump to text")
+        .optionHover().clickableCursor()
+        .help("Jump to a \(grouping == "book" ? "book" : "text") in these results")
+    }
+
+    @ViewBuilder private func summaryRow(_ groups: [Group], proxy: ScrollViewProxy, context: ScriptureSearchScrollContext) -> some View {
+        let entries = counts
+        let total = groups.reduce(0) { $0 + $1.hits.count }
+        let count = searchPending ? "Searching…" : limitedEditions.isEmpty
+            ? "\(total.formatted()) result\(total == 1 ? "" : "s")" : "\(total.formatted()) loaded"
+        // Allow controls to wrap in narrow panes and at large text sizes. A
+        // long ribbon of edition chips used to scroll past the trailing edge.
+        FlowLayout(spacing: 5) {
+            Text(count)
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(minHeight: headerControlSize)
+                .padding(.trailing, 5)
+            matchMenu
+            if entries.count > 1 || focusText != nil { editionMenu(entries) }
+            if grouping != "none", groups.count > 3 { jumpMenu(groups, proxy: proxy, context: context) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 2)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
     }
 
     // Pending belongs to this exact request. A previous task's loading flag
@@ -1227,8 +1341,21 @@ struct ScriptureSearchView: View {
         }
     }
 
-    @ViewBuilder var resultsView: some View {
-        if !searchPending && shown.isEmpty {
+    private var resultsView: some View {
+        let groups = self.groups
+        let context = scrollContext
+        return ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                summaryRow(groups, proxy: proxy, context: context)
+                Divider()
+                resultsList(groups, proxy: proxy, scrollContext: context)
+            }
+        }
+        .id(searchPending ? nil : context)
+    }
+
+    @ViewBuilder private func resultsList(_ groups: [Group], proxy: ScrollViewProxy, scrollContext: ScriptureSearchScrollContext) -> some View {
+        if !searchPending && groups.allSatisfy({ $0.hits.isEmpty }) {
             let incompatibleBooks = hasIncompatibleBookFilters
             ContentUnavailableView {
                 Label("No results", systemImage: "magnifyingglass")
@@ -1247,15 +1374,14 @@ struct ScriptureSearchView: View {
             } actions: {
                 if incompatibleBooks { Button("Clear Book Filter") { set("bookIds", nil) } }
                 if focusText != nil { Button("Clear Edition Filter") { set("nativeSearchFocusText", nil) } }
-                if scope != nil { Button("Search All Texts") { set("scopeTexts", nil) } }
+                if hasNarrowedScope { Button("Reset Search Scope", action: clearSearchScope) }
                 if hasActiveOptions { Button("Reset Options", action: resetOptions) }
             }
         } else {
-            let groups = self.groups
-            let scrollContext = self.scrollContext
             let context = app.activeTab?.id == tabId && !searchPending ? scrollContext : nil
             let collapsed = shownCollapsed(groups, scrollContext)
-            let matchingWords = self.matchingWords
+            let matches = ScriptureMatchDisplay(query: displayQuery, replacerEnabled: app.wordReplacerEnabled,
+                                                rules: app.wordReplacerRules)
             // One stable child per row lets the lazy stack estimate and reuse rows without
             // recursively expanding every group's variable-sized subtree during scrolling.
             let rows: [ResultListRow] = groups.flatMap { group in
@@ -1268,66 +1394,36 @@ struct ScriptureSearchView: View {
             if highlightCache.failedVisit == visit {
                 ReaderAnnotationWarning(unavailable: ["Highlights"]) { highlightRetry += 1 }
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if !limitedEditions.isEmpty {
-                            Label("Result limit reached in \(limitedEditions.map { textInfo($0).short }.sorted().joined(separator: ", ")). Narrow the search with more words, a phrase, or a book filter.",
-                                  systemImage: "info.circle")
-                                .font(.caption).foregroundStyle(.secondary)
-                                .padding(.horizontal, 16).padding(.vertical, 8)
-                        }
-                        ForEach(rows) { item in
-                            switch item {
-                            case .header(let group, let collapsed):
-                                groupHeader(group, collapsed: collapsed, context: scrollContext)
-                                    .id(item.id)
-                            case .hit(let hit):
-                                row(hit, matchingWords: matchingWords, visit: visit)
-                                    .padding(.horizontal, 16).padding(.vertical, 6)
-                                    .overlay(alignment: .bottom) { Divider().padding(.leading, 16) }
-                                    .id(item.id)
-                            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if !limitedEditions.isEmpty {
+                        Label("Result limit reached in \(limitedEditions.map { textInfo($0).short }.sorted().joined(separator: ", ")). Narrow the search with more words, a phrase, or a book filter.",
+                              systemImage: "info.circle")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                    }
+                    ForEach(rows) { item in
+                        switch item {
+                        case .header(let group, let collapsed):
+                            groupHeader(group, collapsed: collapsed, context: scrollContext)
+                                .id(item.id)
+                        case .hit(let hit):
+                            row(hit, matches: matches, visit: visit)
+                                .padding(.horizontal, 16).padding(.vertical, 6)
+                                .overlay(alignment: .bottom) { Divider().padding(.leading, 16) }
+                                .id(item.id)
                         }
                     }
-                    .scrollTargetLayout()
                 }
-                // Jump to a book (or text) in long grouped results — original jump-to-book popover.
-                .overlay(alignment: .bottomTrailing) {
-                    let list = groups
-                    if grouping != "none", list.count > 3 {
-                        Menu {
-                            ForEach(list, id: \.title) { group in
-                                Button("\(group.title) — \(group.hits.count)") {
-                                    let id = "group:" + group.title
-                                    app.searchResultAnchors[tabId]?.removeValue(forKey: scrollContext)
-                                    app.rememberSearchViewport(tabId: tabId, context: scrollContext, row: id, persist: true)
-                                    withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(id, anchor: .top) }
-                                }
-                            }
-                        } label: {
-                            Label("Jump to", systemImage: "list.bullet.indent")
-                                .font(.callout.weight(.medium))
-                                .padding(.horizontal, 14).padding(.vertical, 9)
-                        }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).clickableCursor()
-                        .glassEffectCompat(interactive: true)
-                        .fixedSize()
-                        .padding(16)
-                        #if os(iOS)
-                        .padding(.bottom, 56)
-                        #endif
-                        .help("Jump to a \(grouping == "book" ? "book" : "text") in the results")
-                    }
-                }
-                #if os(macOS)
-                .onChange(of: keyboardResult) { _, id in
-                    if let id, rowIDs.contains(id) { proxy.scrollTo(id) }
-                }
-                #endif
-                .modifier(SearchResultScrollRestoration(model: app, tabId: tabId, context: context, containsRow: rowIDs.contains))
+                .scrollTargetLayout()
             }
-            .id(searchPending ? nil : scrollContext)
+            .scrollDismissesKeyboard(.interactively)
+            #if os(macOS)
+            .onChange(of: keyboardResult) { _, id in
+                if let id, rowIDs.contains(id) { proxy.scrollTo(id) }
+            }
+            #endif
+            .modifier(SearchResultScrollRestoration(model: app, tabId: tabId, context: context, containsRow: rowIDs.contains))
         }
     }
 
@@ -1464,9 +1560,12 @@ struct ScriptureSearchView: View {
         app.visitScripture(passage, reuseTab: reuseTab, returningTo: tabId, intent: intent)
     }
 
-    private func row(_ h: ScriptureHit, matchingWords: Set<String>, visit: SearchHighlightVisit) -> some View {
+    private func row(_ h: ScriptureHit, matches: ScriptureMatchDisplay, visit: SearchHighlightVisit) -> some View {
         let passage = ResolvedPassage(textId: h.textId, bookId: h.bookId, chapter: h.chapter, verse: h.verseNum)
         let edition = textInfo(h.textId)
+        #if os(macOS)
+        let keyboardFocus = keyboardResult == resultID(h)
+        #endif
         return SearchResultHighlights(hit: h, cache: highlightCache, visit: visit) { marks in
             HStack(alignment: .top, spacing: 8) {
                 Button {
@@ -1494,7 +1593,7 @@ struct ScriptureSearchView: View {
                             SearchResultContext(hit: h, span: resultContext, edge: .before, cache: contextChapterCache)
                         }
                         SearchResultVerse(hit: h, fullVerse: resultContext != 0, cache: contextChapterCache) { segment in
-                            highlighted(segment, matchingWords: matchingWords)
+                            highlighted(segment, matches: matches)
                         }
                         if resultContext > 0 {
                             SearchResultContext(hit: h, span: resultContext, edge: .after, cache: contextChapterCache)
@@ -1506,9 +1605,16 @@ struct ScriptureSearchView: View {
                 }
                 .buttonStyle(SearchResultButtonStyle())
                 #if os(macOS)
-                .background(keyboardResult == resultID(h) ? Color.accentColor.opacity(0.15) : .clear,
+                .background(keyboardFocus ? Color.accentColor.opacity(0.10) : .clear,
                             in: .rect(cornerRadius: 7))
-                .accessibilityAddTraits(keyboardResult == resultID(h) ? .isSelected : [])
+                .overlay {
+                    if keyboardFocus {
+                        RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityAddTraits(keyboardFocus ? .isSelected : [])
                 #endif
                 .contextMenu {
                     resultActions(h, passage: passage, marks: marks)
@@ -1560,35 +1666,27 @@ struct ScriptureSearchView: View {
         }
     }
 
-    private var matchingWords: Set<String> {
-        var q = query
-        if q.hasPrefix("\""), q.hasSuffix("\"") { q = String(q.dropFirst().dropLast()) }
-        guard StrongsId.normalize(q) == nil else { return [] }
-        let variants = app.wordReplacerEnabled ? WordReplacer.searchVariants(q, rules: app.wordReplacerRules) : [q]
-        return Set(variants.flatMap { $0.split(separator: " ").map(String.init) })
-            .filter { $0.count >= 2 && StrongsId.normalize($0) == nil }
-    }
-
-    /// Mark Strong's matches and any plain query words in the same snippet.
-    private func highlighted(_ hit: ScriptureHit, matchingWords: Set<String>) -> AttributedString {
+    /// Strong's matches use rendered token offsets. Plain words and phrases
+    /// use ranges from the same displayed string, never the raw verse.
+    private func highlighted(_ hit: ScriptureHit, matches: ScriptureMatchDisplay) -> AttributedString {
         let snippet = snippetCache.snippet(for: hit, replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules,
-                                           windowed: resultContext == 0)
+                                           windowed: resultContext == 0 && !matches.isPhrase)
         let s = snippet.text
-        let indices = Set(snippet.matchWordIndices)
+        // A restored name can also match via the Strong’s bridge. When
+        // searching for a phrase, mark only occurrences in that phrase.
+        let indices = matches.isPhrase ? Set<Int>() : Set(snippet.matchWordIndices)
         var a = AttributedString(s)
         if !indices.isEmpty {
             for (index, word) in s.split(separator: " ").enumerated() where indices.contains(index) {
                 mark(word.startIndex..<word.endIndex, in: &a)
             }
         }
-        for w in matchingWords {
-            var from = s.startIndex
-            while from < s.endIndex,
-                  let r = s.range(of: w, options: [.caseInsensitive, .diacriticInsensitive], range: from..<s.endIndex) {
-                // Search can match part of a word; paint that exact displayed span too.
-                mark(r, in: &a)
-                from = r.upperBound
-            }
+        let ranges = matches.ranges(in: s)
+        for range in ranges { mark(range, in: &a) }
+        if resultContext == 0, indices.isEmpty,
+           let start = ScriptureMatchDisplay.compactStart(in: s, matches: ranges),
+           let index = AttributedString.Index(start, within: a) {
+            return AttributedString("… ") + AttributedString(a[index...])
         }
         return a
     }
@@ -1870,6 +1968,7 @@ private struct ScriptureSearchScopePicker: View {
     let chapter: ScriptureChapterScope?
     let chapterTitle: String?
     let focusedText: String?
+    let resultSummary: String?
     let onTexts: ([String]) -> Void
     let onBooks: ([String]) -> Void
     let onBookChoice: (String) -> Void
@@ -1889,13 +1988,13 @@ private struct ScriptureSearchScopePicker: View {
     @State private var showingSelectedBooks = false
     @FocusState private var finding: Bool
     @ScaledMetric(relativeTo: .caption) private var selectionStripHeight: CGFloat = 36
-    @ScaledMetric(relativeTo: .subheadline) private var bookGroupMinimumWidth: CGFloat = 108
+    @ScaledMetric(relativeTo: .subheadline) private var bookGroupMinimumWidth: CGFloat = 92
     #if os(iOS)
     @ScaledMetric(relativeTo: .body) private var scopeFindTextHeight: CGFloat = 24
     private let scopeFindBottomGap: CGFloat = 8
     #endif
 
-    init(texts: [String], books: [String], testament: String, chapter: ScriptureChapterScope?, chapterTitle: String?, focusedText: String?,
+    init(texts: [String], books: [String], testament: String, chapter: ScriptureChapterScope?, chapterTitle: String?, focusedText: String?, resultSummary: String?,
          onTexts: @escaping ([String]) -> Void, onBooks: @escaping ([String]) -> Void,
          onBookChoice: @escaping (String) -> Void, onBookGroup: @escaping (String?) -> Void,
          onRemoveBookGroup: @escaping () -> Void, onClearFocus: @escaping () -> Void,
@@ -1907,6 +2006,7 @@ private struct ScriptureSearchScopePicker: View {
         self.chapter = chapter
         self.chapterTitle = chapterTitle
         self.focusedText = focusedText
+        self.resultSummary = resultSummary
         self.onTexts = onTexts
         self.onBooks = onBooks
         self.onBookChoice = onBookChoice
@@ -1920,7 +2020,10 @@ private struct ScriptureSearchScopePicker: View {
         _draftBook = State(initialValue: chapter?.bookId ?? (books.count == 1 ? books[0] : ""))
     }
 
-    private var catalog: [CatalogBook] { app.bookCatalog.filter { texts.contains($0.textId) } }
+    private var catalog: [CatalogBook] {
+        let selected = Set(texts)
+        return app.bookCatalog.filter { selected.contains($0.textId) }
+    }
     private var query: String { find.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var chapterBooks: [CatalogBook] { app.bookCatalog.filter { $0.textId == draftText } }
     private var chapterBook: CatalogBook? {
@@ -1933,11 +2036,12 @@ private struct ScriptureSearchScopePicker: View {
     private var pageInstruction: String {
         switch page {
         case .texts:
-            if isAllTexts { return "Choose a text to narrow your search." }
-            if texts.count == 1 { return "Choose more texts, or tap the selected text to return to All Texts." }
-            return "Tap texts to add or remove them."
+            if chapter != nil || !books.isEmpty { return "Choosing a group replaces your book or chapter filter." }
+            if isAllTexts { return "Choose a text or book group to narrow the results." }
+            if texts.count == 1 { return "Choose more texts or clear the selected text to include all." }
+            return "Select texts to add or remove them."
         case .books:
-            return showingSelectedBooks ? "Tap a selected book to remove it." : "Search a whole book group or choose individual books."
+            return showingSelectedBooks ? "Select a book to remove it." : "Choose a group or individual books. Each replaces the other."
         case .chapter:
             return chapterBook == nil ? "Choose a text and book, then select one chapter to search." : "Choose a chapter to search only here."
         }
@@ -1984,7 +2088,12 @@ private struct ScriptureSearchScopePicker: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Text("Search in").font(.headline).accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Search in").font(.headline).accessibilityAddTraits(.isHeader)
+                    if let resultSummary {
+                        Text(resultSummary).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
                 Spacer()
                 Button("Reset", action: resetScope)
                     .buttonStyle(OptionButtonStyle())
@@ -2318,7 +2427,7 @@ private struct ScriptureSearchScopePicker: View {
             onTexts(ids)
         } label: {
             Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
-                .lineLimit(2).frame(minHeight: rowHeight)
+                .lineLimit(2).frame(maxWidth: .infinity, minHeight: rowHeight - 8)
         }
         .buttonStyle(OptionButtonStyle(active: selected))
         .accessibilityLabel("Select \(title)")
@@ -2328,10 +2437,23 @@ private struct ScriptureSearchScopePicker: View {
     private func textChoices(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if query.isEmpty {
-                FlowLayout(spacing: 6) {
+                LazyVGrid(columns: groupColumns(width: width, count: 3), spacing: 6) {
                     preset("All Texts", ids: availableTexts.map(\.id), all: true)
                     preset("Bible Texts", ids: availableTexts.filter { $0.section == "Bible" }.map(\.id))
                     preset("Other Writings", ids: availableTexts.filter { $0.section != "Bible" }.map(\.id))
+                }
+                // Reach the three common sections without discovering a second
+                // picker first. Keep the user's edition selection, like Books.
+                let available = Set(catalog.map(\.book.testament))
+                let groups = Self.standardBookGroups.filter(available.contains)
+                if !groups.isEmpty {
+                    LazyVGrid(columns: groupColumns(width: width, count: groups.count), spacing: 6) {
+                        ForEach(groups, id: \.self) { group in
+                            bookGroupButton(title(group), group: group)
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Book groups in selected texts")
                 }
             }
             let matching = availableTexts.filter {
@@ -2376,29 +2498,33 @@ private struct ScriptureSearchScopePicker: View {
             + present.filter { !order.contains($0.uppercased()) }
     }
 
+    // Avoid a half-empty row on a wide Mac, and let larger type reduce
+    // the column count instead of clipping long labels on a narrow phone.
+    private func groupColumns(width: CGFloat, count: Int) -> [GridItem] {
+        let fit = (width + 6) / (bookGroupMinimumWidth + 6)
+        let number = fit.isFinite ? Int(min(CGFloat(count), max(1, fit))) : count
+        return Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6), count: number)
+    }
+
     private func bookGroupControls(width: CGFloat) -> some View {
-        let present = orderedBookGroups(in: catalog)
-        let standard = Self.standardBookGroups.map { code in
-            present.first { $0.uppercased() == code.uppercased() } ?? code
-        }
-        let groups = standard + present.filter { !standard.contains($0) }
-        let minimum = min(bookGroupMinimumWidth, max(1, width))
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 6)], spacing: 6) {
+        let groups = orderedBookGroups(in: catalog)
+        return LazyVGrid(columns: groupColumns(width: width, count: groups.count + 1), spacing: 6) {
             bookGroupButton("All Books", group: nil)
             ForEach(groups, id: \.self) { group in
                 bookGroupButton(title(group), group: group)
-                    .disabled(!present.contains(group))
             }
         }
     }
 
     private func bookGroupButton(_ label: String, group: String?) -> some View {
-        let active = testament == (group ?? "all") && books.isEmpty && chapter == nil && focusedText == nil
+        let active = testament == (group ?? "all") && books.isEmpty && chapter == nil
         return bookControl(label, active: active) {
             showingSelectedBooks = false
             find = ""
-            onBookGroup(group)
+            if active, group != nil { onRemoveBookGroup() }
+            else if !active { onBookGroup(group) }
         }
+        .accessibilityHint(active && group != nil ? "Remove this group limit" : "Replaces selected books and chapter, keeping the chosen texts")
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
