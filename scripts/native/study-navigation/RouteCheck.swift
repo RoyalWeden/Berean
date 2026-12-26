@@ -111,6 +111,74 @@ enum StudyRouteCheck {
                 && app.studySelectedVerses(in: target.id, state: state) == [5], "Forward lost independent study focus")
         } else { expect(false, "Forward lost chapter two") }
         expect(app.activeTab?.id == target.id && app.session.allTabs.count == count, "extra tab during chapter visits")
+        // A non-primary Compare column owns its notes, Strong's words and references.
+        // The test deliberately leaves the anchor reader on a different edition.
+        app.openScripture(bookId: "PSA", chapter: 3, verse: 1, textId: "lxx", intent: .currentTab)
+        app.setReaderCompareMode(true)
+        app.update(target.id, recordHistory: false) { tab in
+            let base = BibleState(tab.state)
+            tab.state["compareColumns"] = .array([
+                .object(CompareColumn(id: 0, text: "lxx", anchor: base).record),
+                .object(CompareColumn(id: 1, text: "kjva", anchor: base).record)
+            ])
+        }
+        if let visit = app.activeTab, let state = app.activeReaderState {
+            let columns = CompareColumn.resolved(in: visit.state)
+            let source = ChapterEdition(book: "PSA", chapter: 3, text: "kjva")
+            guard let column = columns.last, column.text == source.text else {
+                log("FAIL missing KJVA column")
+                return nil
+            }
+            let picked = CompareSelectedPassage(column: column.id, destination: column.historyKey, edition: source)
+            var selection = ReaderVerseSelection()
+            selection.replace(scope: picked.scope, verses: [3, 5], focus: 5, ordered: Array(1...8))
+            let location = CompareColumn.passageKey(state, columns)
+            let snapshot = CompareSelectionSnapshot(passage: location, readerVerse: state.verse,
+                readerSelection: [1], readerSavedSelection: visit.state["nativeSelectedVerses"],
+                manualSavedSelection: nil, target: picked, selection: selection)
+            app.rememberCompareSelection(snapshot, in: target.id, userInitiated: true)
+            let expected = StudyPassage(app, tab: target.id, reader: state)
+            expect(expected.text == "kjva" && expected.chapter == 3 && expected.book == "PSA"
+                && expected.verse == 5 && expected.words == [3, 5], "Compare followed the wrong edition")
+            let study = app.studyPaneState(for: target.id)
+            study.visit.query = "stale note search"
+            study.visit.allNotes = true
+            study.visit.openedNote = note
+            for tool in [InspectorTool.notes, .lexicon, .crossrefs] {
+                app.showPassageStudy(tool, in: target.id, source: source, verse: 5, selected: [3, 5])
+                if let now = app.activeReaderState, let current = app.activeTab {
+                    expect(now.compareMode && now.rightPanelOpen && now.translation == "lxx"
+                        && current.state["compareColumns"] == visit.state["compareColumns"], "\(tool) rewrote Compare")
+                    expect(current.state["rightPanelTab"]?.stringValue?.string == tool.rawValue
+                        && StudyPassage(app, tab: target.id, reader: now) == expected, "\(tool) lost column focus")
+                } else { expect(false, "\(tool) replaced the reader") }
+            }
+            expect(!study.visit.allNotes && study.visit.query.isEmpty && study.visit.openedNote == nil,
+                   "explicit Verse Notes reopened an unrelated search")
+            app.openNote(note, fromList: target.id, intent: .currentTab)
+            app.goBack()
+            if let restored = app.activeReaderState {
+                expect(restored.compareMode && restored.translation == "lxx"
+                    && StudyPassage(app, tab: target.id, reader: restored) == expected
+                    && app.compareSelections[target.id] == snapshot, "Back lost the Compare edition or selection")
+            } else { expect(false, "Back did not return to Compare") }
+            app.focusStudyVerse(3, in: target.id, selectedVerses: [3], source: source)
+            app.rememberCompareSelection(snapshot, in: target.id, userInitiated: false)
+            expect(app.studySelectedVerses(in: target.id, state: state) == [3], "reattachment broadened a deliberate study scope")
+            let empty = CompareSelectionSnapshot(passage: location, readerVerse: state.verse, readerSelection: [1],
+                readerSavedSelection: nil, manualSavedSelection: nil, target: nil, selection: ReaderVerseSelection())
+            app.rememberCompareSelection(empty, in: target.id, userInitiated: true)
+            let cleared = StudyPassage(app, tab: target.id, reader: state)
+            expect(cleared.text == "lxx" && cleared.words.isEmpty, "clearing Compare left a stale passage")
+            app.setReaderCompareMode(false)
+            app.visitScripture(passage)
+            app.rememberCompareSelection(snapshot, in: target.id, userInitiated: true)
+            if let now = app.activeReaderState {
+                let after = StudyPassage(app, tab: target.id, reader: now)
+                expect(after.book == "JHN" && after.words == [1, 2, 3], "late Compare update stole a different reader")
+            } else { expect(false, "missing new reader after Compare") }
+            expect(app.activeTab?.id == target.id && app.session.allTabs.count == count, "extra tab during Compare study")
+        } else { expect(false, "missing Compare reader") }
         // Opening an inspector match must not lose a query, the actual note
         // identity or a held passage when the same tab becomes an editor.
         app.visitScripture(passage)

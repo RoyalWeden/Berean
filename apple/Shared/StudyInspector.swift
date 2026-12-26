@@ -86,9 +86,10 @@ struct StudyPassage: Equatable {
 
     @MainActor init(_ app: AppModel, tab: String, reader: BibleState) {
         owner = Owner(workspace: app.currentSessionId, tab: tab)
-        book = reader.bookId
-        chapter = reader.chapter
-        text = reader.translation
+        let source = app.studyEdition(in: tab, state: reader)
+        book = source.book
+        chapter = source.chapter
+        text = source.text
         verse = app.studyVerse(in: tab, state: reader)
         selected = app.studySelectedVerses(in: tab, state: reader)
     }
@@ -436,6 +437,33 @@ struct StudyInspector: View {
         #endif
         crossRefSource = "notes"
         focusTool(.crossrefs)
+    }
+}
+
+extension AppModel {
+    /// Reader and Compare use the same inspector. An explicit study action
+    /// should show the passage requested, even after searching All Notes.
+    func showPassageStudy(_ tool: InspectorTool, in tabID: String, source: ChapterEdition,
+                          verse: Int?, selected: [Int]) {
+        guard let tab = activeTab, tab.id == tabID, tab.tabType == .bible else { return }
+        let reader = BibleState(tab.state)
+        guard reader.compareMode || ChapterEdition(reader) == source else { return }
+        focusStudyVerse(verse, in: tabID, selectedVerses: selected, source: source)
+        if tool == .notes {
+            let pane = studyPaneState(for: tabID)
+            pane.visit.query = ""
+            pane.visit.openedNote = nil
+            pane.visit.chapterScope = nil
+            pane.visit.allNotes = false
+        }
+        if tool == .lexicon {
+            let key = StudyPanelSlots.lexiconKey(in: tab.state)
+            if tab.state[key] != nil { clearLexiconEntry(in: tabID, key: key) }
+        }
+        update(tabID, recordHistory: false) { tab in
+            tab.state["rightPanelOpen"] = .bool(true)
+            StudyPanelSlots.focus(tool, in: &tab.state)
+        }
     }
 }
 

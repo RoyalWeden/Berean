@@ -83,6 +83,9 @@ print("Open Beside preserves siblings across narrow and wide windows, rejects si
     var activeTab: Tab?
     var selected: [Int] = []
     var clears: [JSString] = []
+    func studyEdition(in tab: String, state: BibleState) -> (book: String, chapter: Int, text: String) {
+        (state.bookId, state.chapter, state.translation)
+    }
     func studyVerse(in tab: String, state: BibleState) -> Int? { state.verse }
     func studySelectedVerses(in tab: String, state: BibleState) -> [Int] { selected }
     func clearLexiconEntry(in tab: String, key: JSString) { clears.append(key) }

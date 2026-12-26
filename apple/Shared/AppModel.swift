@@ -2669,24 +2669,57 @@ final class AppModel {
         return visit
     }
 
+    /// The reader is the navigation owner. Compare can be studying a different
+    /// edition, a pinned book or even an adjacent chapter of an aligned run.
     private struct StudyVerseFocus: Equatable {
-        let state: BibleState
+        let reader: ChapterEdition
+        let comparing: Bool
+        let source: ChapterEdition
         let verse: Int?
         let selectedVerses: [Int]
     }
 
     private var studyVerseFocus: [String: StudyVerseFocus] = [:]
 
-    func focusStudyVerse(_ verse: Int?, in tabId: String, selectedVerses: [Int] = []) {
-        guard let tab = findTab(tabId) else { return }
-        studyVerseFocus[tabId] = StudyVerseFocus(state: BibleState(tab.state), verse: verse, selectedVerses: selectedVerses)
+    func focusStudyVerse(_ verse: Int?, in tabId: String, selectedVerses: [Int] = [], source: ChapterEdition? = nil) {
+        guard let tab = findTab(tabId), tab.tabType == .bible else { return }
+        let state = BibleState(tab.state)
+        let reader = ChapterEdition(state)
+        let edition = state.compareMode ? source ?? studyEdition(in: tabId, state: state) : reader
+        let focus = StudyVerseFocus(reader: reader, comparing: state.compareMode, source: edition,
+                                    verse: verse, selectedVerses: selectedVerses)
+        if studyVerseFocus[tabId] != focus { studyVerseFocus[tabId] = focus }
     }
 
     private func studyFocus(in tabId: String, state: BibleState) -> StudyVerseFocus? {
         guard let focus = studyVerseFocus[tabId],
-              focus.state.bookId == state.bookId, focus.state.chapter == state.chapter,
-              focus.state.translation == state.translation else { return nil }
+              focus.reader == ChapterEdition(state), focus.comparing == state.compareMode else { return nil }
         return focus
+    }
+
+    func studyEdition(in tabId: String, state: BibleState) -> ChapterEdition {
+        studyFocus(in: tabId, state: state)?.source ?? ChapterEdition(state)
+    }
+
+    func rememberCompareSelection(_ snapshot: CompareSelectionSnapshot, in tabID: String, userInitiated: Bool) {
+        guard let tab = findTab(tabID), tab.tabType == .bible else { return }
+        let reader = BibleState(tab.state)
+        let columns = CompareColumn.resolved(in: tab.state)
+        guard reader.compareMode, CompareColumn.passageKey(reader, columns) == snapshot.passage else { return }
+        let previous = compareSelections[tabID]
+        compareSelections[tabID] = snapshot
+        // Reattaching a view must not undo a narrower study scope restored
+        // by Back, or one chosen from the notes and reference menus.
+        if !userInitiated, previous == snapshot, studyFocus(in: tabID, state: reader) != nil { return }
+        guard let target = snapshot.target, target.scope == snapshot.selection.scope,
+              !snapshot.selection.verses.isEmpty,
+              columns.contains(where: { $0.id == target.column && $0.historyKey == target.destination
+                  && $0.text == target.edition.text && $0.book == target.edition.book }) else {
+            focusStudyVerse(nil, in: tabID, source: ChapterEdition(reader))
+            return
+        }
+        focusStudyVerse(snapshot.selection.focus, in: tabID, selectedVerses: snapshot.selection.verses.sorted(),
+                        source: target.edition)
     }
 
     func studyVerse(in tabId: String, state: BibleState) -> Int? {

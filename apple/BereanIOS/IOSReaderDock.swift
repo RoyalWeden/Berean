@@ -1,4 +1,5 @@
 import SwiftUI
+import BereanWorkspace
 
 /// The active reader owns one bottom overlay. Only its actions change, so a
 /// selection never changes the scroll view's safe area or moves the last line.
@@ -44,6 +45,16 @@ struct IOSSelectionStudyLabel: View {
                 }
             }
             .accessibilityLabel("Study \(source)")
-            .accessibilityHint("Notes, tags, references and sharing")
+            .accessibilityHint("Notes, words, references, tags and sharing")
+    }
+}
+
+/// Keep the same actions in the same order, including in a non-primary Compare column.
+struct IOSSelectionStudyActions: View {
+    let open: (InspectorTool) -> Void
+    var body: some View {
+        Button("Verse Notes", systemImage: "note.text") { open(.notes) }
+        Button("Study Words", systemImage: "character.book.closed") { open(.lexicon) }
+        Button("Cross References", systemImage: "arrow.triangle.branch") { open(.crossrefs) }
     }
 }

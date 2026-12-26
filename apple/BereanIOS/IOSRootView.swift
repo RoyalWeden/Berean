@@ -833,16 +833,14 @@ struct IOSRootView: View {
                             }
                         }
                     }
-                    let selected = app.readerSelectedVerses(in: tab.id, state: st)
-                    Button {
-                        app.focusStudyVerse(selected.first ?? st.verse, in: tab.id, selectedVerses: selected)
-                        setStudyPanel(true, in: tab.id, tool: .crossrefs)
-                    } label: {
-                        Label("Cross References", systemImage: "arrow.triangle.branch")
+                    let passage = app.studyEdition(in: tab.id, state: st)
+                    Button("Cross References", systemImage: "arrow.triangle.branch") {
+                        app.showPassageStudy(.crossrefs, in: tab.id, source: passage,
+                                             verse: app.studyVerse(in: tab.id, state: st),
+                                             selected: app.studySelectedVerses(in: tab.id, state: st))
                     }
                     Button("Chapter Notes", systemImage: "note.text") {
-                        app.focusStudyVerse(nil, in: tab.id)
-                        setStudyPanel(true, in: tab.id, tool: .notes)
+                        app.showPassageStudy(.notes, in: tab.id, source: passage, verse: nil, selected: [])
                     }
                 }
                 Section {
@@ -958,15 +956,6 @@ struct IOSRootView: View {
         }
         presenterRequest = .init(origin: origin, content: content)
     }
-
-    private func setStudyPanel(_ isPresented: Bool, in tabID: String, tool: InspectorTool? = nil) {
-        guard app.activeTab?.id == tabID, app.activeTab?.tabType == .bible else { return }
-        app.update(tabID, recordHistory: false) { tab in
-            tab.state["rightPanelOpen"] = .bool(isPresented)
-            if let tool { StudyPanelSlots.focus(tool, in: &tab.state) }
-        }
-    }
-
 }
 
 /// Resolve the document by its own ID. Keep the pending inspector action local

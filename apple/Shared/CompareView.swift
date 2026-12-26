@@ -1118,6 +1118,19 @@ struct CompareView: View {
     @State private var resizeStart: [Int: CGFloat]?
     #endif
 
+    #if os(macOS)
+    private struct ColumnStudy: Identifiable {
+        let id = UUID()
+        let tool: InspectorTool
+        let source: ChapterEdition
+        let verse: Int
+        let selected: [Int]
+    }
+
+    @State private var separateStudy: ColumnStudy?
+    @State private var afterStudy = DeferredTabDestination()
+    #endif
+
     private struct VerseTagTarget: Identifiable {
         let id = UUID()
         let range: TagRange
@@ -1461,6 +1474,12 @@ struct CompareView: View {
         .onCopyCommand {
             comparisonShare.map { [NSItemProvider(object: $0.formattedText as NSString)] } ?? []
         }
+        .sheet(item: $separateStudy, onDismiss: {
+            let action = afterStudy.take(at: app.navigationGestureVisit)
+            action?()
+        }) { detail in
+            columnStudySheet(detail)
+        }
         #endif
         .sheet(item: columnPickerBinding(for: .sheet)) { opening in
             NavigationStack {
@@ -1650,12 +1669,14 @@ struct CompareView: View {
             Button("Exit Compare", systemImage: "rectangle") { exitCompareKeepingColumns(st, columns: cols) }
             Divider()
             #endif
-            Menu("Add Translation", systemImage: "plus") {
-                ForEach(additions) { text in
-                    Button(text.name) { setColumns(cols + [CompareColumn(id: (cols.last?.id ?? -1) + 1, text: text.id, anchor: st)]) }
+            if !additions.isEmpty {
+                Menu("Add Translation", systemImage: "plus") {
+                    ForEach(additions) { text in
+                        Button(text.name) { setColumns(cols + [CompareColumn(id: (cols.last?.id ?? -1) + 1, text: text.id, anchor: st)]) }
+                    }
                 }
+                .disabled(cols.count >= 4)
             }
-            .disabled(cols.count >= 4 || additions.isEmpty)
             Button("Add Another Passage…", systemImage: "book.badge.plus") {
                 chooseAnotherPassage(passage)
             }
@@ -3265,7 +3286,7 @@ struct CompareView: View {
             app.newNote(verseRef: "\(row.bookId).\(row.chapter).\(row.verseNum)", textId: column.text, title: title)
         }
         Button("Verse Notes", systemImage: "note.text") {
-            openReader(row, in: column, inspector: "notes")
+            studyRow(row, in: column, tool: .notes)
         }
         Button("Tag Verse…", systemImage: "tag") {
             let verse = Double(row.verseNum)
@@ -3273,7 +3294,7 @@ struct CompareView: View {
             tagging = VerseTagTarget(range: range, label: comparisonVerseReference(row, column: column))
         }
         Button("Cross References", systemImage: "arrow.triangle.branch") {
-            openReader(row, in: column, inspector: "crossrefs")
+            studyRow(row, in: column, tool: .crossrefs)
         }
         Button("Open in Reader", systemImage: "book.pages") { openReader(row, in: column) }
         Button("Open in New Tab", systemImage: "plus.square") {
@@ -3347,7 +3368,7 @@ struct CompareView: View {
         let hasLinks = chapterPersonalLinks[EditionChapter(row, text: column.text)]?.contains(row.verseNum) == true
         if count > 0 || !tags.isEmpty || hasLinks {
             Button {
-                openReader(row, in: column, inspector: "notes")
+                studyRow(row, in: column, tool: .notes)
             } label: {
                 Label("Study Details", systemImage: "circle.fill")
                     .labelStyle(.iconOnly)
@@ -3367,12 +3388,78 @@ struct CompareView: View {
         #endif
     }
 
-    private func openReader(_ row: ChapterVerseRow, in column: CompareColumn, inspector: String? = nil) {
-        openReader(ResolvedPassage(textId: column.text, bookId: row.bookId,
-                                  chapter: row.chapter, verse: row.verseNum), inspector: inspector)
+    private func studyRow(_ row: ChapterVerseRow, in column: CompareColumn, tool: InspectorTool) {
+        let source = ChapterEdition(book: row.bookId, chapter: row.chapter, text: column.text)
+        presentStudy(tool, column: column, source: source, verse: row.verseNum, selected: [row.verseNum])
     }
 
-    private func openReader(_ passage: ResolvedPassage, inspector: String? = nil, readingVerse: Int? = nil) {
+    private func studySelection(_ tool: InspectorTool) {
+        guard let column = selectionColumn, let target = selectedPassage else { return }
+        let selected = comparisonSelectedRows.map(\.verseNum)
+        guard let first = selected.first else { return }
+        presentStudy(tool, column: column, source: target.edition,
+                     verse: compareSelection.focus.flatMap { selected.contains($0) ? $0 : nil } ?? first, selected: selected)
+    }
+
+    private func presentStudy(_ tool: InspectorTool, column: CompareColumn, source: ChapterEdition,
+                              verse: Int, selected: [Int]) {
+        guard let passage = loadedPassage, isCurrentLoadedPassage(passage),
+              columns.contains(where: { $0.id == column.id && $0.historyKey == column.historyKey }),
+              source.text == column.text, source.book == column.book,
+              selected.contains(verse), Set(selected).isSubset(of: Set(selectionRows(in: column, chapter: source.chapter).map(\.verseNum)))
+        else { return }
+        #if os(macOS)
+        // Hold and dedicated layouts are deliberate choices. Show a separate
+        // peek if following this action would replace either of them.
+        let layout = ScriptureLayout(rawValue: state.scriptureLayout) ?? .standard
+        let supportsTool = tool == .notes ? layout.showsNotes : layout.showsReferences
+        if !supportsTool || app.studyPaneVisit(in: tabId)?.held != nil {
+            separateStudy = ColumnStudy(tool: tool, source: source, verse: verse, selected: selected)
+            return
+        }
+        #endif
+        app.showPassageStudy(tool, in: tabId, source: source, verse: verse, selected: selected)
+    }
+
+    #if os(macOS)
+    private func columnStudySheet(_ detail: ColumnStudy) -> some View {
+        let source = detail.source
+        return VStack(spacing: 0) {
+            HStack {
+                Text(detail.tool == .notes ? "Verse Notes" : "Cross References").font(.headline)
+                Text(textInfo(source.text).short).font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") { separateStudy = nil }.keyboardShortcut(.cancelAction)
+            }
+            .padding()
+            Divider()
+            if detail.tool == .notes {
+                VerseNotesView(bookId: source.book, chapter: source.chapter, verse: detail.verse, textId: source.text,
+                               selectedVerses: Set(detail.selected), allowsChapterScope: true,
+                               editInSheet: { id in
+                                   finishColumnStudy { app.openNote(id, fromList: tabId, intent: .currentTab) }
+                               })
+            } else {
+                CrossRefsView(bookId: source.book, chapter: source.chapter, verse: detail.verse, textId: source.text,
+                              selectedVerses: detail.selected, sourceTabID: tabId, performDestination: finishColumnStudy)
+            }
+        }
+        .frame(minWidth: 380, idealWidth: 460, minHeight: 380, idealHeight: 540)
+    }
+
+    private func finishColumnStudy(_ action: @escaping () -> Void) {
+        guard separateStudy != nil,
+              afterStudy.enqueue(from: tabId, visit: app.navigationGestureVisit, action: action) else { return }
+        separateStudy = nil
+    }
+    #endif
+
+    private func openReader(_ row: ChapterVerseRow, in column: CompareColumn) {
+        openReader(ResolvedPassage(textId: column.text, bookId: row.bookId,
+                                   chapter: row.chapter, verse: row.verseNum))
+    }
+
+    private func openReader(_ passage: ResolvedPassage, readingVerse: Int? = nil) {
         app.update(tabId) { tab in
             var reader = BibleState(tab.state)
             reader.compareMode = false
@@ -3381,11 +3468,7 @@ struct CompareView: View {
             reader.translation = passage.textId
             reader.verse = passage.verse
             reader.endVerse = passage.endVerse
-            if inspector != nil { reader.rightPanelOpen = true }
             tab.state = reader.merged(into: tab.state)
-            if let inspector, let panel = InspectorTool(rawValue: inspector) {
-                StudyPanelSlots.focus(panel, in: &tab.state)
-            }
             tab.state.remove("compareColumns")
             tab.state.remove("endChapter")
             tab.state["nativeSelectedVerses"] = passage.savedSelection
@@ -3595,7 +3678,7 @@ struct CompareView: View {
             target: target, navigationGeneration: app.navigationGestureGeneration)
         #endif
         persistComparisonSelection(in: column, target: target)
-        rememberComparisonSelection()
+        rememberComparisonSelection(userInitiated: true)
     }
 
     private func persistComparisonSelection(in column: CompareColumn, target: CompareSelectedPassage) {
@@ -3661,14 +3744,14 @@ struct CompareView: View {
         AccessibilityNotification.Announcement("Verses copied").post()
     }
 
-    private func openComparisonSelection(inspector: String? = nil) {
+    private func openComparisonSelection() {
         guard let target = selectedPassage, !comparisonSelectedRows.isEmpty else { return }
         let groups = consecutiveVerseRuns(compareSelection.verses)
         let contiguous = groups.count == 1 ? groups.first : nil
         openReader(ResolvedPassage(textId: target.edition.text, bookId: target.edition.book, chapter: target.edition.chapter,
                                    verse: contiguous?.lowerBound ?? compareSelection.focus ?? comparisonSelectedRows.first?.verseNum,
                                    endVerse: contiguous.flatMap { $0.count > 1 ? $0.upperBound : nil },
-                                   verseGroups: groups.count > 1 ? groups : []), inspector: inspector)
+                                   verseGroups: groups.count > 1 ? groups : []))
     }
 
     private func noteForComparisonSelection() {
@@ -3703,7 +3786,7 @@ struct CompareView: View {
             tab.state.remove("endChapter")
         }
         acknowledgeLocalSelectionWrite()
-        rememberComparisonSelection()
+        rememberComparisonSelection(userInitiated: true)
     }
 
     private func isCurrentCompareJump(_ state: BibleState) -> Bool {
@@ -3719,15 +3802,16 @@ struct CompareView: View {
         return restore.revision
     }
 
-    private func rememberComparisonSelection() {
+    private func rememberComparisonSelection(userInitiated: Bool = false) {
         let source = state
         let passage = passageKey(source, columns)
         guard source.compareMode, loadedPassage == passage else { return }
-        app.compareSelections[tabId] = CompareSelectionSnapshot(passage: passage, readerVerse: source.verse,
-                                                               readerSelection: selectedVerses(in: source),
-                                                               readerSavedSelection: app.findTab(tabId)?.state["nativeSelectedVerses"],
-                                                               manualSavedSelection: app.findTab(tabId)?.state[CompareVerseSelectionBookmark.field],
-                                                               target: selectedPassage, selection: compareSelection)
+        let snapshot = CompareSelectionSnapshot(passage: passage, readerVerse: source.verse,
+            readerSelection: selectedVerses(in: source),
+            readerSavedSelection: app.findTab(tabId)?.state["nativeSelectedVerses"],
+            manualSavedSelection: app.findTab(tabId)?.state[CompareVerseSelectionBookmark.field],
+            target: selectedPassage, selection: compareSelection)
+        app.rememberCompareSelection(snapshot, in: tabId, userInitiated: userInitiated)
     }
 
     #if os(iOS)
@@ -3772,33 +3856,37 @@ struct CompareView: View {
             Divider().frame(height: 16)
             Button("Add Note", systemImage: "square.and.pencil", action: noteForComparisonSelection)
                 .buttonStyle(VerseActionButtonStyle()).help("Add a note for selected verses")
-            Button("Cross References", systemImage: "arrow.triangle.branch") { openComparisonSelection(inspector: "crossrefs") }
+            Button("Cross References", systemImage: "arrow.triangle.branch") { studySelection(.crossrefs) }
                 .buttonStyle(VerseActionButtonStyle()).help("Open cross references for this edition’s selection")
             }
             #endif
             Menu {
                 #if os(iOS)
-                Text(comparisonStudyLabel)
+                Section(comparisonStudyLabel) {
+                    IOSSelectionStudyActions(open: studySelection)
+                }
+                #else
+                Button("Verse Notes", systemImage: "note.text") { studySelection(.notes) }
                 #endif
                 let share = comparisonShare
+                #if os(macOS)
+                if compact {
+                    Button("Tag Verses", systemImage: "tag") { tagComparisonSelection() }
+                    Button("Add Note", systemImage: "square.and.pencil", action: noteForComparisonSelection)
+                    Button("Cross References", systemImage: "arrow.triangle.branch") { studySelection(.crossrefs) }
+                }
+                #else
+                Button("Tag Verses", systemImage: "tag") { tagComparisonSelection() }
+                Button("Add Note", systemImage: "square.and.pencil", action: noteForComparisonSelection)
+                #endif
+                Button("Study Tools", systemImage: "books.vertical") { app.showStudyTools = true }
+                Button("Open in Reader", systemImage: "book.pages") { openComparisonSelection() }
+                Divider()
                 if let share {
                     Button("Copy Reference", systemImage: "number") {
                         Clipboard.copy(share.reference)
                     }
                 }
-                #if os(macOS)
-                if compact {
-                    Button("Tag Verses", systemImage: "tag") { tagComparisonSelection() }
-                    Button("Add Note", systemImage: "square.and.pencil", action: noteForComparisonSelection)
-                    Button("Cross References", systemImage: "arrow.triangle.branch") { openComparisonSelection(inspector: "crossrefs") }
-                }
-                #else
-                Button("Tag Verses", systemImage: "tag") { tagComparisonSelection() }
-                Button("Add Note", systemImage: "square.and.pencil", action: noteForComparisonSelection)
-                Button("Cross References", systemImage: "arrow.triangle.branch") { openComparisonSelection(inspector: "crossrefs") }
-                #endif
-                Button("Study Tools", systemImage: "books.vertical") { app.showStudyTools = true }
-                Button("Open in Reader", systemImage: "book.pages") { openComparisonSelection() }
                 if let share {
                     ShareLink(item: share, preview: SharePreview(share.reference)) { Label("Share Selected Verses", systemImage: "square.and.arrow.up") }
                 }

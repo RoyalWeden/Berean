@@ -48,6 +48,13 @@ enum ScriptureLayout: String, CaseIterable, Identifiable {
         }
     }
 
+    var showsReferences: Bool {
+        switch self {
+        case .standard, .panelBottom, .panelLeft, .notesWide, .scriptureWide, .studyGrid, .lexiconCrossref: true
+        default: false
+        }
+    }
+
     var showsLexicon: Bool {
         switch self {
         case .reading, .scriptureFocus, .notesBottom, .notesRight, .notesTop, .compareNotes, .commentary: false
@@ -154,18 +161,21 @@ struct StudyPanel: View {
         Group {
             switch kind {
             case .tabbed: StudyInspector(tabId: tabId)
-            case .notes: VerseNotesView(bookId: st.bookId, chapter: st.chapter, verse: app.studyVerse(in: tabId, state: st),
-                                       textId: st.translation, selectedVerses: Set(app.studySelectedVerses(in: tabId, state: st)),
-                                       allowsChapterScope: true, studyState: app.studyPaneState(for: tabId)).id(tabId)
+            case .notes:
+                let source = StudyPassage(app, tab: tabId, reader: st)
+                VerseNotesView(bookId: source.book, chapter: source.chapter, verse: source.verse,
+                               textId: source.text, selectedVerses: Set(source.selected),
+                               allowsChapterScope: true, studyState: app.studyPaneState(for: tabId)).id(tabId)
             case .lexicon:
                 let selection = StudyWordSelection(source: StudyPassage(app, tab: tabId, reader: st), state: state)
                 StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: selection.slot, passage: selection.source)
                     .onChange(of: selection) { old, current in
                         current.clearPreviousEntry(after: old, in: app)
                     }
-            case .crossrefs: CrossRefsView(bookId: st.bookId, chapter: st.chapter, verse: app.studyVerse(in: tabId, state: st),
-                              textId: st.translation, selectedVerses: app.studySelectedVerses(in: tabId, state: st),
-                          sourceTabID: tabId)
+            case .crossrefs:
+                let source = StudyPassage(app, tab: tabId, reader: st)
+                CrossRefsView(bookId: source.book, chapter: source.chapter, verse: source.verse,
+                              textId: source.text, selectedVerses: source.selected, sourceTabID: tabId)
             }
         }
         .frame(minWidth: MacLayoutLimits.studyPanelMinimum, minHeight: 160)

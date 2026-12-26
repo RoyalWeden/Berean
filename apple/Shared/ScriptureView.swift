@@ -928,7 +928,6 @@ struct ScriptureView: View {
     }
     private struct TappedVerse: Identifiable {
         let row: ChapterVerseRow
-        var notesSelection: Set<Int> = []
         var id: Int { row.verseNum }
     }
     @State private var tappedTag: TappedTag?
@@ -1871,15 +1870,10 @@ struct ScriptureView: View {
             highlightMenu(st)
             readerDock?.goButton
             Menu {
-                Section(source) {
-                    if let notice = editionNotice {
-                        Text("\(notice.matched) of \(notice.total) verses match. Switch back to \(textInfo(notice.source.text).short) to restore the original selection.")
-                    }
-                    Button("Study Passage", systemImage: "books.vertical") {
-                        openInspector("notes", verse: selectedVerse ?? selection.min(), selectedVerses: selection.sorted())
-                    }
-                    additionalVerseActions(st)
+                if let notice = editionNotice {
+                    Text("\(notice.matched) of \(notice.total) verses match. Switch back to \(textInfo(notice.source.text).short) to restore the original selection.")
                 }
+                additionalVerseActions(st)
             } label: {
                 IOSSelectionStudyLabel(source: source, partial: editionNotice != nil)
             }
@@ -1993,19 +1987,18 @@ struct ScriptureView: View {
 
     @ViewBuilder private func additionalVerseActions(_ st: BibleState, includesTag: Bool = true) -> some View {
         let rows = selectedRows
-        selectionCopyButton(.reference, state: st)
         #if os(iOS)
-        if rows.count == 1, let row = rows.first {
-            Button("All Verse Actions", systemImage: "list.bullet") {
-                tappedVerse = TappedVerse(row: row)
+        if !rows.isEmpty {
+            Section("\(selectionLabel(st)) · \(textInfo(st.translation).short)") {
+                IOSSelectionStudyActions { tool in
+                    let verses = rows.map(\.verseNum).sorted()
+                    let focused = selectedVerse.flatMap { verses.contains($0) ? $0 : nil } ?? verses.first
+                    app.showPassageStudy(tool, in: tabId, source: ChapterEdition(st), verse: focused, selected: verses)
+                }
             }
         }
-        if rows.count > 1, let row = rows.first {
-            Button("Notes for Selected Verses", systemImage: "note.text") {
-                verseSheetDetent = .large
-                tappedVerse = TappedVerse(row: row, notesSelection: Set(rows.map(\.verseNum)))
-            }
-        }
+        #else
+        selectionCopyButton(.reference, state: st)
         #endif
         if includesTag {
             Button("Tag Verses", systemImage: "tag") {
@@ -2020,13 +2013,23 @@ struct ScriptureView: View {
                 addNoteForSelection(st)
                 #endif
             }
+            #if os(macOS)
             Button("Cross References", systemImage: "arrow.triangle.branch") {
                 openInspector("crossrefs", verse: selectedVerse ?? selection.min(), selectedVerses: selection.sorted())
             }
+            #endif
             Button("Study Tools", systemImage: "books.vertical") { app.showStudyTools = true }
             compareSelectionButton
         }
         #if os(iOS)
+        if rows.count == 1, let row = rows.first {
+            Button("Open in New Tab", systemImage: "plus.square") {
+                app.openScripture(bookId: row.bookId, chapter: row.chapter, verse: row.verseNum,
+                                  textId: st.translation, intent: .newTab)
+            }
+        }
+        Divider()
+        selectionCopyButton(.reference, state: st)
         Menu("Share and Export", systemImage: "square.and.arrow.up") {
             selectedVerseExportActions(st)
         }
@@ -2329,18 +2332,8 @@ struct ScriptureView: View {
             action?()
         }) { item in
             NavigationStack(path: $verseSheetPath) {
-                Group {
-                    if !item.notesSelection.isEmpty {
-                        VerseNotesView(bookId: item.row.bookId, chapter: item.row.chapter, verse: nil,
-                                       textId: st.translation, selectedVerses: item.notesSelection,
-                                       editInSheet: { verseSheetPath.append(.noteEditor($0)) })
-                    } else {
-                        verseSheetActions(item.row, st)
-                    }
-                }
-                .navigationTitle(item.notesSelection.isEmpty
-                    ? item.row.readerReferenceLabel(textId: st.translation)
-                    : "Verse Notes")
+                verseSheetActions(item.row, st)
+                .navigationTitle(item.row.readerReferenceLabel(textId: st.translation))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if !verseSheetIsEditingNote {
