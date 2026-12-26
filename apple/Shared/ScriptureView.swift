@@ -3834,15 +3834,6 @@ func selectionRevealRanges(_ selection: Set<Int>, previous: Set<Int>, focus: Int
     return run == focused ? [focused] : [run, focused]
 }
 
-func selectionRevealOffset(lines: ClosedRange<CGFloat>, visible: ClosedRange<CGFloat>, gap: CGFloat) -> CGFloat? {
-    guard lines.upperBound - lines.lowerBound + 2 * gap <= visible.upperBound - visible.lowerBound else {
-        return nil
-    }
-    if lines.lowerBound - gap < visible.lowerBound { return lines.lowerBound - gap - visible.lowerBound }
-    if lines.upperBound + gap > visible.upperBound { return lines.upperBound + gap - visible.upperBound }
-    return 0
-}
-
 /// Feedback for controls whose layout already supplies the visible button shape.
 struct InteractivePlainButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled

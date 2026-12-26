@@ -562,6 +562,9 @@ struct ChapterTextView: NSViewRepresentable {
             let readingAnchor = keepScroll ? c.readingAnchor(at: origin.y, in: tv) : nil
             let strongsChanged = keepScroll && c.lastKey?.style.showStrongs != style.showStrongs
             let bodyAnchor = strongsChanged ? c.bodyReflowAnchor(in: tv) : nil
+            let selectionReflow = strongsChanged && !visitChanged && c.renderedSelection == selectedVerses && !selectedVerses.isEmpty
+                ? ReaderSelectionReflow(lines: c.reflowLines(in: clip), top: clip.bounds.minY + tv.visibleTitleBarClearance,
+                                        bottom: clip.bounds.maxY - actionClearance) : nil
             let sel = tv.selectedRanges
             let previousText = tv.string
             c.clearFindHighlight()
@@ -590,6 +593,13 @@ struct ChapterTextView: NSViewRepresentable {
                     if let marker = tv.firstRect(forVerseRange: range) {
                         proposed.origin.y = tv.convert(marker, to: clip).minY - readingAnchor.offsetFromTop
                     }
+                }
+                if let selectionReflow, let container = tv.textContainer {
+                    tv.layoutManager?.ensureLayout(for: container)
+                    proposed = clip.constrainBoundsRect(proposed)
+                    proposed.origin.y += selectionReflow.adjustment(
+                        lines: c.reflowLines(in: clip), top: proposed.minY + tv.visibleTitleBarClearance,
+                        bottom: proposed.maxY - actionClearance, gap: ReaderFloatingControls.readingGap)
                 }
                 clip.scroll(to: clip.constrainBoundsRect(proposed).origin)
                 scroll.reflectScrolledClipView(clip)
@@ -1135,6 +1145,12 @@ struct ChapterTextView: NSViewRepresentable {
                   let index = readerBodyStorageIndex(in: storage, range: range, offset: anchor.bodyOffset),
                   let y = bodyLineTop(index, in: view), let clip = view.enclosingScrollView?.contentView else { return nil }
             return view.convert(NSPoint(x: 0, y: y), to: clip).y - anchor.offsetFromTop
+        }
+
+        func reflowLines(in clip: NSClipView) -> [ClosedRange<CGFloat>?] {
+            selectionRevealRanges(parent.selectedVerses, previous: [], focus: parent.selectionFocus,
+                                  in: verseRanges, orderedVerses: parent.verses.map(\.verse))
+                .map { selectionLines($0, in: clip) }
         }
 
         func visibleSelectedRanges(in scroll: NSScrollView) -> [NSRange] {

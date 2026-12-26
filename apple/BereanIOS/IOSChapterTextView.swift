@@ -244,6 +244,12 @@ struct IOSChapterTextView: UIViewRepresentable {
             let readingAnchor = samePassage && !wasAtEnd ? coordinator.readingAnchor(in: view) : nil
             let strongsChanged = samePassage && coordinator.key?.style.showStrongs != style.showStrongs
             let bodyAnchor = strongsChanged ? coordinator.bodyReflowAnchor(in: view) : nil
+            // A short chapter can grow past the dock when showing codes at
+            // offset zero. The normal near-center anchor intentionally skips
+            // the opening, so save the visible selection separately.
+            let selectionReflow = strongsChanged && !newArrival && previousSelection == selectedVerses && !selectedVerses.isEmpty
+                ? ReaderSelectionReflow(lines: coordinator.reflowLines(in: view),
+                                        top: previousOffset.y + inset.top, bottom: view.bounds.maxY - inset.bottom) : nil
             if view.textContainerInset.left != style.width.phoneInset {
                 view.textContainerInset.left = style.width.phoneInset
                 view.textContainerInset.right = style.width.phoneInset
@@ -273,6 +279,19 @@ struct IOSChapterTextView: UIViewRepresentable {
                     coordinator.restoreReadingAnchor(readingAnchor, in: view, fallback: previousOffset)
                 } else {
                     view.setContentOffset(previousOffset, animated: false)
+                }
+                if let selectionReflow {
+                    coordinator.layoutChapter(in: view)
+                    let delta = selectionReflow.adjustment(
+                        lines: coordinator.reflowLines(in: view),
+                        top: view.bounds.minY + view.adjustedContentInset.top,
+                        bottom: view.bounds.maxY - view.adjustedContentInset.bottom,
+                        gap: ReaderFloatingControls.readingGap)
+                    if delta != 0 {
+                        var offset = view.contentOffset
+                        offset.y += delta
+                        view.restoreActionClearanceOffset(offset)
+                    }
                 }
             } else {
                 coordinator.editionArrival = nil
@@ -769,6 +788,12 @@ struct IOSChapterTextView: UIViewRepresentable {
                                             selectedVerses: parent.selectedVerses,
                                             returnEdition: editionArrival?.returnEdition(at: offset),
                                             viewportWidth: view.bounds.width, verseOffsetFromTop: anchor?.offsetFromTop)
+        }
+
+        func reflowLines(in view: UITextView) -> [ClosedRange<CGFloat>?] {
+            selectionRevealRanges(parent.selectedVerses, previous: [], focus: parent.selectionFocus,
+                                  in: verseRanges, orderedVerses: parent.verses.map(\.verse))
+                .map { renderedLineBounds(of: $0, in: view) }
         }
 
         func selectedGroupLines(in view: UITextView) -> ClosedRange<CGFloat>? {
