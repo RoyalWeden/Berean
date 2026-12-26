@@ -1475,6 +1475,9 @@ final class AppModel {
             guard let idx = sessions[sessionIndex].tabs[sp]?.firstIndex(where: { $0.id == tabId }) else { continue }
             let before = sessions[sessionIndex].tabs[sp]![idx]
             let sourceGeneration = navigationGestureGeneration
+            // A same-tab mutation can invalidate the mounted visit before
+            // history is recorded. Never sample on ordinary scroll saves.
+            let outgoingPosition = recordHistory ? liveHistoryPosition(before) : nil
             change(&sessions[sessionIndex].tabs[sp]![idx])
             // Capture in the same mutation, before navigation/history or persistence can run.
             // A disappearing Search view must not cancel an options-save task.
@@ -1523,7 +1526,7 @@ final class AppModel {
                    Self.selectionLocation(before) != Self.selectionLocation(after) {
                     sessions[sessionIndex].tabs[sp]![idx].state.remove("nativeSelectedVerses")
                 }
-                recordHistoryLocation(historyLocation(before), in: tabId, limit: tabNavMaxStack,
+                recordHistoryLocation(historyLocation(before, captured: outgoingPosition), in: tabId, limit: tabNavMaxStack,
                                       capturePreview: capturePreview, sourceGeneration: sourceGeneration)
             }
             // Chapter steps mutate the reader in place. The outgoing inspector
@@ -1582,6 +1585,7 @@ final class AppModel {
     #if os(iOS)
     /// Read-only page images belong to this process, never the library or sync payload.
     @ObservationIgnored weak var chapterSwipePreview: ChapterSwipeDeck?
+    @ObservationIgnored weak var liveScriptureReader: ScripturePositionReader?
     @ObservationIgnored var navigationPageCapture: (owner: UUID, capture: () -> UIImage?, beginChapter: () -> Bool, rendered: () -> UInt64?)?
     @ObservationIgnored private let navigationPageImages = NavigationPageImages<UIImage> { image in
         autoreleasepool { image.jpegData(compressionQuality: 0.85) }
@@ -1598,7 +1602,7 @@ final class AppModel {
         // was rendered. Do not give the new visit pixels from the prior note.
         guard activeTab?.id == location.tab.id, let source = navigationPageCapture,
               source.rendered() == generation,
-              let image = chapterSwipePreview?.outgoing ?? source.capture() else { return }
+              let image = chapterSwipePreview?.historySource ?? source.capture() else { return }
         navigationPageImages.capture(image, in: location.page)
     }
     #endif
@@ -1656,7 +1660,27 @@ final class AppModel {
     }
     #endif
 
+    /// UIKit can leave a moving page before didEndDecelerating persists its
+    /// final position. Read the mounted visit once, without writing the tab
+    /// or triggering another history transaction. Never borrow a sibling's
+    /// viewport or a partially restored destination.
+    private func liveHistoryPosition(_ tab: BereanWorkspace.Tab) -> ScriptureReadingPosition? {
+        #if os(iOS)
+        guard tab.tabType == .bible, let reader = liveScriptureReader,
+              let visit = reader.mountedVisit, visit.tabID == tab.id,
+              visit == navigationGestureVisit, !BibleState(tab.state).compareMode,
+              scriptureHistoryRestore?.tabID != tab.id else { return nil }
+        return reader.capture(nil)
+        #else
+        return nil
+        #endif
+    }
+
     private func historyLocation(_ tab: BereanWorkspace.Tab) -> TabHistoryLocation {
+        historyLocation(tab, captured: liveHistoryPosition(tab))
+    }
+
+    private func historyLocation(_ tab: BereanWorkspace.Tab, captured: ScriptureReadingPosition?) -> TabHistoryLocation {
         var snapshot = tabIncludingPendingPdfPage(tab)
         if tab.tabType == .bible {
             snapshot.state = applyingCompareBookmarks(in: tab.state, tabID: tab.id)
@@ -1699,9 +1723,9 @@ final class AppModel {
                     context: presentation?.context, shared: presentation?.shared, coordinate: presentation?.coordinate,
                     sourceJump: Self.pendingCompareJump(in: tab, state: snapshot.state),
                     verses: compareColumnScrollVerses[tab.id, default: [:]], independent: independent)
-            } else if let position = scriptureReadingPositions[tab.id]?[chapter]?.persisted,
-                      position != ReaderViewports.position(in: tab.state, chapter: chapter) {
-                snapshot.state = ReaderViewports.updating(tab.state, chapter: chapter, position: position)
+            } else if let position = (captured ?? scriptureReadingPositions[tab.id]?[chapter])?.persisted,
+                      position != ReaderViewports.position(in: snapshot.state, chapter: chapter) {
+                snapshot.state = ReaderViewports.updating(snapshot.state, chapter: chapter, position: position)
             }
         }
         // A search and a definition may share a tab, never an outgoing search
@@ -3016,7 +3040,7 @@ final class AppModel {
         guard mayChangePane() else { return }
         let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
         let sourceGeneration = navigationGestureGeneration
-        let previous = disposition == .newTab ? nil : activeTab.map(historyLocation)
+        let previous = disposition == .newTab ? nil : activeTab.map { historyLocation($0) }
         openNotesHome(newTab: newTab, preferActiveTab: preferActiveTab, preserveSearch: true, intent: intent)
         guard let tab = activeTab else { return }
         var options = notesBrowseOptions[tab.id] ?? NotesHomeView.BrowseOptions()
@@ -3045,7 +3069,7 @@ final class AppModel {
         let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
         if disposition == .currentTab {
             let sourceGeneration = navigationGestureGeneration
-            let previous = activeTab.map(historyLocation)
+            let previous = activeTab.map { historyLocation($0) }
             var state = JSObject(); state["noteId"] = .null; state["listFolderId"] = .null
             if replaceCurrentTab(.note, in: .notes, title: "Notes", state: state) {
                 if !preserveSearch, let tab = activeTab {

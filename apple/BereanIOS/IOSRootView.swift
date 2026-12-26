@@ -456,7 +456,10 @@ struct IOSRootView: View {
         // Keep the unoccluded source and invalidate the old completion first.
         historySwipe = nil
         if let deck = app.chapterSwipePreview, deck.cue != nil {
-            if let image = deck.outgoing { historySnapshotSource.frozenOutgoing = image }
+            if let frame = deck.sourceFrame, frame.visit == app.navigationGestureVisit,
+               frame.position == app.liveScriptureReader?.capture(nil) {
+                historySnapshotSource.frozenOutgoing = frame.image
+            }
             deck.reset()
         }
         return true

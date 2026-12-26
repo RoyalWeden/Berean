@@ -129,9 +129,25 @@ enum IOSNavigationGestureDiagnostics {
         let label: String
         let body: String
     }
-    // One frame for the duration of a gesture. History must store the source,
-    // never the card being drawn over it when the destination commits.
-    private(set) var outgoing: UIImage?
+    /// The preview may retract before a cold chapter finishes loading. Carry
+    /// just this frame through the read, never the view or a second snapshot.
+    struct SourceFrame {
+        let image: UIImage
+        let visit: NavigationGestureVisit
+        let position: ScriptureReadingPosition
+    }
+    @ObservationIgnored private(set) var sourceFrame: SourceFrame?
+    @ObservationIgnored private(set) var historySource: UIImage?
+
+    // Only the step that began this gesture may reuse its pixels. An ordinary
+    // navigation while a card is retracting must not inherit its snapshot.
+    func withHistorySource(_ frame: SourceFrame?, for visit: NavigationGestureVisit,
+                           position: ScriptureReadingPosition?, perform: () -> Void) {
+        guard let frame, frame.visit == visit, frame.position == position else { perform(); return }
+        historySource = frame.image
+        defer { historySource = nil }
+        perform()
+    }
     private(set) var page: Page?
     private(set) var cue: NavigationSwipeProgress?
     private(set) var completing = false
@@ -159,9 +175,9 @@ enum IOSNavigationGestureDiagnostics {
         load = nil
     }
 
-    func update(_ next: NavigationSwipeProgress, capture: () -> UIImage?, page makePage: () -> Page) {
+    func update(_ next: NavigationSwipeProgress, capture: () -> SourceFrame?, page makePage: () -> Page) {
         guard !completing else { return }
-        if cue == nil { outgoing = capture() }
+        if cue == nil { sourceFrame = capture() }
         if cue?.direction != next.direction || retracting {
             invalidate()
             retracting = false
@@ -176,7 +192,7 @@ enum IOSNavigationGestureDiagnostics {
         invalidate()
         retracting = false
         page = nil
-        outgoing = nil
+        sourceFrame = nil
         cue = nil
         completing = false
     }

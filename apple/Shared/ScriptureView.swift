@@ -82,6 +82,9 @@ struct ScriptureEditionArrival {
 }
 
 @MainActor final class ScripturePositionReader {
+    #if os(iOS)
+    var mountedVisit: NavigationGestureVisit?
+    #endif
     var capture: (Int?) -> ScriptureReadingPosition? = { _ in nil }
     var find: (String, Int) -> (current: Int, total: Int) = { _, _ in (0, 0) }
 }
@@ -2269,6 +2272,7 @@ struct ScriptureView: View {
                 step(direction, feedbackOnCommit: false, capturePosition: navigationVisit == visit)
             },
             positionReader: positionReader,
+            onMount: { [weak app] reader in app?.liveScriptureReader = reader },
             restorePosition: { restoreReaderPosition(st) },
             historyRestore: historyRestore(for: st),
             isHistoryRestoreCurrent: {
@@ -2315,7 +2319,11 @@ struct ScriptureView: View {
                 guard let cue else { chapterSwipe.finish(commit: false, reduceMotion: reduceMotion); return }
                 guard ownsSwipe(), let target = chapterNeighbors?.destination(cue.direction) else { return }
                 if chapterSwipe.cue == nil, app.navigationPageCapture?.beginChapter() == false { return }
-                chapterSwipe.update(cue, capture: { app.navigationPageCapture?.capture() }) {
+                chapterSwipe.update(cue, capture: {
+                    guard let position = positionReader.capture(nil),
+                          let image = app.navigationPageCapture?.capture() else { return nil }
+                    return .init(image: image, visit: navigationVisit, position: position)
+                }) {
                     chapterPreview(target, style: style)
                 }
                 chapterSwipe.loadIfEmpty {
@@ -2331,7 +2339,7 @@ struct ScriptureView: View {
                 guard ownsSwipe(), chapterSwipe.cue?.direction == direction else { chapterSwipe.reset(); return }
                 chapterSwipe.finish(commit: true, reduceMotion: reduceMotion) { [selection] in
                     guard ownsSwipe(), selection == self.selection else { return }
-                    step(direction, feedbackOnCommit: false)
+                    step(direction, feedbackOnCommit: false, swiping: true)
                 }
             },
             canPullChapter: { ownsSwipe() && pullDestination($0, from: st) != nil },
@@ -2732,7 +2740,8 @@ struct ScriptureView: View {
 
     /// Previous / next chapter by the chapters the book really has (prologue chapter 0, gaps, Hermas numbering), then the
     /// neighbouring book — like bibleNav.ts getPrev/NextChapterRef, generalised from the actual chapter list.
-    func step(_ delta: Int, fromPull: Bool = false, feedbackOnCommit: Bool = true, capturePosition: Bool = true) {
+    func step(_ delta: Int, fromPull: Bool = false, feedbackOnCommit: Bool = true,
+              capturePosition: Bool = true, swiping: Bool = false) {
         chapterStepTask?.cancel()
         guard let source = app.findTab(tabId), app.activeTab?.id == tabId else { return }
         let reader = BibleState(source.state)
@@ -2741,6 +2750,9 @@ struct ScriptureView: View {
         let workspaceID = app.currentSessionId
         let generation = app.navigationGestureGeneration
         let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: sourceEdition)
+        #if os(iOS)
+        let frame = swiping ? chapterSwipe.sourceFrame : nil
+        #endif
         func arrive(_ target: ChapterEdition) {
             guard !Task.isCancelled, app.currentSessionId == workspaceID,
                   app.navigationGestureGeneration == generation,
@@ -2751,13 +2763,23 @@ struct ScriptureView: View {
                   destination.compareMode == reader.compareMode,
                   destination.verse == reader.verse, destination.endVerse == reader.endVerse,
                   current.state["nativeSelectedVerses"] == source.state["nativeSelectedVerses"] else { return }
-            if capturePosition, !reader.compareMode, let position = positionReader.capture(nil) {
+            let position = capturePosition && !reader.compareMode ? positionReader.capture(nil) : nil
+            if let position {
                 app.saveScripturePosition(tabId: tabId, edition: sourceEdition, position: position, expectedEpoch: positionEpoch)
             }
             let atEnd = fromPull && delta < 0
             chapterStepArrival = reader.compareMode ? ChapterStepArrival(chapter: target, atEnd: atEnd) : nil
             // A rapid follow-up may still display the preceding chapter. Never photograph it for the next visit.
-            mutate(capturePreview: capturePosition) { $0.bookId = target.book; $0.chapter = target.chapter; $0.verse = nil; $0.endVerse = nil }
+            func changeChapter() {
+                mutate(capturePreview: capturePosition) {
+                    $0.bookId = target.book; $0.chapter = target.chapter; $0.verse = nil; $0.endVerse = nil
+                }
+            }
+            #if os(iOS)
+            chapterSwipe.withHistorySource(frame, for: app.navigationGestureVisit, position: position, perform: changeChapter)
+            #else
+            changeChapter()
+            #endif
             if !reader.compareMode {
                 app.requestScriptureOpening(in: tabId, to: target, atEnd: atEnd)
                 applyPassageSelection(state, restoringReader: true)

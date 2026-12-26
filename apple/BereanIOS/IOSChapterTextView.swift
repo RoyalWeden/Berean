@@ -62,6 +62,7 @@ struct IOSChapterTextView: UIViewRepresentable {
     var recentChapterArrival: () -> NavigationGestureVisit? = { nil }
     var continueChapterSwipe: (Int, NavigationGestureVisit) -> Void = { _, _ in }
     let positionReader: ScripturePositionReader
+    var onMount: (ScripturePositionReader) -> Void = { _ in }
     var restorePosition: () -> ScriptureReadingPosition? = { nil }
     var historyRestore: ScriptureHistoryRestore?
     var isHistoryRestoreCurrent: (UUID?) -> Bool = { _ in true }
@@ -228,6 +229,12 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
         let generation = coordinator.viewportGeneration
         coordinator.parent = self
+        // A tab can reuse this UITextView for a new visit. Register only
+        // after updating its coordinator, never while it still shows a peer.
+        positionReader.mountedVisit = navigationVisit
+        if let navigationVisit, isNavigationVisitCurrent(navigationVisit) {
+            onMount(positionReader)
+        }
         let key = Key(header: header, tags: chapterTags.map { TagKey(name: $0.name, color: $0.color, slot: $0.slot) }, chapterStudy: chapterStudy,
                       verses: verses, style: style, dark: colorScheme == .dark)
         let rerender = key != coordinator.key || !samePassage
