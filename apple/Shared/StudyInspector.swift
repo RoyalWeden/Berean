@@ -458,11 +458,11 @@ extension AppModel {
     /// Reader and Compare use the same inspector. An explicit study action
     /// should show the passage requested, even after searching All Notes.
     func showPassageStudy(_ tool: InspectorTool, in tabID: String, source: ChapterEdition,
-                          verse: Int?, selected: [Int]) {
+                          verse: Int?, selected: [Int], column: CompareBookmarkColumn? = nil) {
         guard let tab = activeTab, tab.id == tabID, tab.tabType == .bible else { return }
         let reader = BibleState(tab.state)
         guard reader.compareMode || ChapterEdition(reader) == source else { return }
-        focusStudyVerse(verse, in: tabID, selectedVerses: selected, source: source)
+        focusStudyVerse(verse, in: tabID, selectedVerses: selected, source: source, column: column)
         if tool == .notes { resetPassageNoteScope(in: tabID) }
         if tool == .lexicon {
             let key = StudyPanelSlots.lexiconKey(in: tab.state)

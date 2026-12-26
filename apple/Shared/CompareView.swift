@@ -640,6 +640,11 @@ struct CompareColumn: Identifiable {
         return [CompareColumn(id: 0, text: anchor.translation, anchor: anchor)]
     }
 
+    static func contains(_ origin: CompareBookmarkColumn, in state: JSObject) -> Bool {
+        let matches = resolved(in: state).filter { $0.selectionBookmarkColumn?.id == origin.id }
+        return matches.count == 1 && matches[0].selectionBookmarkColumn == origin
+    }
+
     static func hasSavedColumns(in state: JSObject) -> Bool {
         state["compareColumns"]?.arrayValue?.contains {
             $0.objectValue?["textId"]?.stringValue != nil
@@ -3430,7 +3435,8 @@ struct CompareView: View {
     private func presentStudy(_ tool: InspectorTool, column: CompareColumn, source: ChapterEdition,
                               verse: Int, selected: [Int], word: String? = nil) {
         guard let passage = loadedPassage, isCurrentLoadedPassage(passage),
-              columns.contains(where: { $0.id == column.id && $0.historyKey == column.historyKey }),
+              columns.contains(where: { $0.id == column.id && $0.historyKey == column.historyKey
+                  && $0.selectionBookmarkColumn == column.selectionBookmarkColumn }),
               source.text == column.text, source.book == column.book,
               selected.contains(verse), Set(selected).isSubset(of: Set(selectionRows(in: column, chapter: source.chapter).map(\.verseNum)))
         else { return }
@@ -3452,9 +3458,10 @@ struct CompareView: View {
         #endif
         if let word {
             app.inspectStrongs(word, in: tabId, textId: source.text, bookId: source.book, chapter: source.chapter,
-                               verse: verse, comparisonSelection: selected)
+                               verse: verse, comparisonSelection: selected, column: column.selectionBookmarkColumn)
         } else {
-            app.showPassageStudy(tool, in: tabId, source: source, verse: verse, selected: selected)
+            app.showPassageStudy(tool, in: tabId, source: source, verse: verse, selected: selected,
+                                 column: column.selectionBookmarkColumn)
         }
     }
 
@@ -3873,7 +3880,12 @@ struct CompareView: View {
             readerSavedSelection: app.findTab(tabId)?.state["nativeSelectedVerses"],
             manualSavedSelection: app.findTab(tabId)?.state[CompareVerseSelectionBookmark.field],
             target: selectedPassage, selection: compareSelection)
-        app.rememberCompareSelection(snapshot, in: tabId, userInitiated: userInitiated)
+        app.rememberCompareSelection(snapshot, in: tabId, userInitiated: userInitiated) { column, edition, words in
+            guard column.text == edition.text, column.book == edition.book else { return false }
+            if edition.chapter != column.chapter, loadedComparisonLayout != .aligned { return false }
+            let available = selectionRows(in: column, chapter: edition.chapter)
+            return !available.isEmpty && Set(words).isSubset(of: Set(available.map(\.verseNum)))
+        }
     }
 
     #if os(iOS)
@@ -4581,7 +4593,7 @@ struct CompareView: View {
         let previousColumns = columns
         let previousAvailable = availableColumnIDs
         let remappedSelection = preserveReadingPositions(for: cols)
-        app.update(tabId) { tab in
+        app.update(tabId, retainingStudyColumn: pickedReference == nil) { tab in
             let records = CompareViewports.repairColumnIDs(in: cols.map(\.record))
             tab.state["compareColumns"] = .array(records.map(JSValue.object))
             if let pickedReference,

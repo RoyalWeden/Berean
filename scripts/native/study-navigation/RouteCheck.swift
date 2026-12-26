@@ -6,6 +6,127 @@ import BereanReference
 
 @MainActor
 enum StudyRouteCheck {
+    /// Test the actual history/selection model. The dashed selection and the live
+    /// word lookup deliberately start in different editions.
+    private static func checkCompareFocus(_ app: AppModel, in tab: String, expect: (Bool, String) -> Void) {
+        app.openScripture(bookId: "PSA", chapter: 3, textId: "kjva", intent: .currentTab)
+        app.setReaderCompareMode(true)
+        guard let anchor = app.activeReaderState else { expect(false, "missing Compare test reader"); return }
+        let initial = CompareViewports.repairColumnIDs(in: ["kjva", "lxx", "kjv"].enumerated().map {
+            CompareColumn(id: $0.offset, text: $0.element, anchor: anchor).record
+        })
+        func install(_ records: [JSObject]) {
+            app.update(tab, retainingStudyColumn: true) { $0.state["compareColumns"] = .array(records.map(JSValue.object)) }
+        }
+        install(initial)
+        func remount(first: Bool = false) {
+            guard let reader = app.activeTab, reader.id == tab,
+                  let state = app.activeReaderState else { expect(false, "lost Compare reader"); return }
+            let columns = CompareColumn.resolved(in: reader.state)
+            guard let primary = columns.first(where: { $0.text == "kjva" }) else { expect(false, "missing primary"); return }
+            let target = CompareSelectedPassage(column: primary.id, destination: primary.historyKey, edition: ChapterEdition(state))
+            var selection = ReaderVerseSelection()
+            selection.replace(scope: target.scope, verses: [3, 5], focus: 5, ordered: Array(1...8))
+            let snapshot = CompareSelectionSnapshot(passage: CompareColumn.passageKey(state, columns),
+                readerVerse: state.verse, readerSelection: [], readerSavedSelection: nil,
+                manualSavedSelection: nil, target: target, selection: selection)
+            if !first { app.compareSelections[tab] = snapshot }
+            app.rememberCompareSelection(snapshot, in: tab, userInitiated: first)
+        }
+        remount(first: true)
+        guard let original = app.activeTab else { expect(false, "missing Compare tab"); return }
+        let key = StudyPanelSlots.lexiconKey(in: original.state)
+        func openGreek() {
+            guard let state = app.activeTab?.state,
+                  let column = CompareColumn.resolved(in: state).first(where: { $0.text == "lxx" }),
+                  let identity = column.selectionBookmarkColumn else { expect(false, "missing Greek source"); return }
+            app.inspectStrongs("G2962", in: tab, textId: "lxx", bookId: "PSA", chapter: 3,
+                              verse: 1, comparisonSelection: [1], column: identity)
+        }
+        openGreek()
+        app.navigateLexicon("G5101", in: tab)
+        let lookup = app.studyLookupID(in: tab, state: anchor)
+        func assertSurvives(_ operation: String) {
+            let live = StudyPassage(app, tab: tab, reader: anchor)
+            expect(live.text == "lxx" && live.chapter == 3 && live.verse == 1 && live.words == [1],
+                   "\(operation) lost the focused Greek verse")
+            expect(lookup != nil && app.studyLookupID(in: tab, state: anchor) == lookup,
+                   "\(operation) replaced the current lookup")
+            expect(app.activeTab?.state[key]?.stringValue?.string == "G5101", "\(operation) lost the definition")
+            expect(app.compareSelections[tab]?.selection.verses == [3, 5], "\(operation) disturbed the selection")
+        }
+        var swapped = [initial[1], initial[0], initial[2]]
+        install(swapped)
+        remount()
+        assertSurvives("reorder")
+        swapped[0]["nativePinnedPassage"] = .bool(true)
+        install(swapped)
+        remount()
+        assertSurvives("pin")
+        swapped[2]["chapter"] = .number(4)
+        install(swapped)
+        remount()
+        assertSurvives("step sibling")
+        swapped.removeLast()
+        install(swapped)
+        remount()
+        assertSurvives("remove sibling")
+        swapped[0]["chapter"] = .number(4)
+        install(swapped)
+        remount()
+        let after = StudyPassage(app, tab: tab, reader: anchor)
+        expect(after.text == "kjva" && after.words == [3, 5], "changing source kept its old study verse")
+        expect(app.activeTab?.state[key] == nil && !app.canGoBackInLexicon(tabId: tab, key: key),
+               "changing source left the old definition or panel history")
+        app.goBack()
+        assertSurvives("Back to original source")
+        app.goBackInLexicon(tabId: tab, key: key)
+        expect(app.activeTab?.state[key]?.stringValue?.string == "G2962", "Back failed to restore Greek word trail")
+        app.goForward()
+        expect(app.activeTab?.state[key] == nil, "Forward revived the old definition")
+        // Duplicate destinations have distinct identities. The other copy is
+        // not a substitute for the column that owned the lookup.
+        let duplicate = CompareViewports.repairColumnIDs(in: [initial[0], initial[1], initial[1]])
+        install(duplicate)
+        remount()
+        // Repair replaces *both* duplicate IDs. A callback rendered before
+        // that repair must not claim one of their newly allocated identities.
+        app.inspectStrongs("G5101", in: tab, textId: "lxx", bookId: "PSA", chapter: 3, verse: 1,
+                           comparisonSelection: [1], column: CompareColumn.resolved(in: original.state)[1].selectionBookmarkColumn)
+        expect(app.activeTab?.state[key] == nil, "stale column callback changed the word")
+        openGreek()
+        install([duplicate[2], duplicate[0], duplicate[1]])
+        remount()
+        expect(app.studyEdition(in: tab, state: anchor).text == "lxx", "duplicate reorder lost the original")
+        install([duplicate[2], duplicate[0]])
+        remount()
+        expect(app.activeTab?.state[key] == nil && app.studyEdition(in: tab, state: anchor).text == "kjva",
+               "a different copy of the same passage claimed the old word")
+        install(initial)
+        remount()
+        openGreek()
+        if let snapshot = app.compareSelections[tab] {
+            app.rememberCompareSelection(snapshot, in: tab, userInitiated: false,
+                containsStudyRows: { _, _, _ in false })
+            expect(app.activeTab?.state[key] == nil && app.studyEdition(in: tab, state: anchor).text == "kjva",
+                   "missing aligned rows retained an unavailable definition")
+        }
+        #if os(macOS)
+        openGreek()
+        let held = StudyPassage(app, tab: tab, reader: anchor)
+        app.studyPaneState(for: tab).visit.held = held
+        install([initial[0], initial[2]])
+        remount()
+        app.setReaderCompareMode(false)
+        expect(app.studyPaneVisit(in: tab)?.held == held && app.activeTab?.state[key]?.stringValue?.string == "G2962",
+               "removing a column or leaving Compare changed a held definition")
+        app.studyPaneState(for: tab).visit.held = nil
+        #else
+        app.setReaderCompareMode(false)
+        #endif
+        app.clearLexiconEntry(in: tab, key: key)
+    }
+
     static func run(_ app: AppModel, log: (String) -> Void) -> String? {
         #if os(macOS)
         guard UserLibrary.directory.lastPathComponent == "BereanNativeQA-codex-study-73",
@@ -200,6 +321,35 @@ enum StudyRouteCheck {
             } else { expect(false, "missing new reader after Compare") }
             expect(app.activeTab?.id == target.id && app.session.allTabs.count == count, "extra tab during Compare study")
         } else { expect(false, "missing Compare reader") }
+        checkCompareFocus(app, in: target.id) { expect($0, $1) }
+        // Panel Back belongs to the visit which opened the word. Reusing a
+        // reader tab for Notes or a second word study must not share the trail.
+        app.visitScripture(passage, intent: .currentTab)
+        if let reader = app.activeTab {
+            let key = StudyPanelSlots.lexiconKey(in: reader.state)
+            func entry() -> String? { app.activeTab?.state[key]?.stringValue?.string }
+            app.clearLexiconEntry(in: target.id, key: key)
+            app.inspectStrongs("G3056", in: target.id, textId: "kjva", bookId: "JHN", chapter: 1, verse: 1)
+            app.navigateLexicon("G3004", in: target.id)
+            app.openNote(note, fromList: target.id, intent: .currentTab)
+            expect(!app.canGoBackInLexicon(tabId: target.id, key: key), "editor retained the reader's word trail")
+            app.openScripture(bookId: "GEN", chapter: 1, verse: 1, textId: "kjva", intent: .currentTab)
+            app.inspectStrongs("H430", in: target.id, textId: "kjva", bookId: "GEN", chapter: 1, verse: 1)
+            app.navigateLexicon("H433", in: target.id)
+            app.goBack()
+            app.goBack()
+            expect(entry() == "G3004", "tab Back lost the Greek definition")
+            app.goBackInLexicon(tabId: target.id, key: key)
+            expect(entry() == "G3056", "panel Back crossed into another visit")
+            app.goBackInLexicon(tabId: target.id, key: key)
+            expect(entry() == nil && !app.canGoBackInLexicon(tabId: target.id, key: key), "Words list crossed visits")
+            app.goForward()
+            app.goForward()
+            expect(entry() == "H433", "tab Forward lost the Hebrew definition")
+            app.goBackInLexicon(tabId: target.id, key: key)
+            expect(entry() == "H430", "panel Back lost Hebrew history on Forward")
+            expect(app.session.allTabs.count == count && app.activeTab?.id == target.id, "panel traversal changed tabs")
+        }
         // Opening an inspector match must not lose a query, the actual note
         // identity or a held passage when the same tab becomes an editor.
         app.visitScripture(passage)

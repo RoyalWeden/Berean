@@ -1473,7 +1473,8 @@ final class AppModel {
 
     func findTab(_ id: String) -> BereanWorkspace.Tab? { session.allTabs.first { $0.id == id } }
 
-    func update(_ tabId: String, recordHistory: Bool = true, capturePreview: Bool = true, _ change: (inout BereanWorkspace.Tab) -> Void) {
+    func update(_ tabId: String, recordHistory: Bool = true, capturePreview: Bool = true,
+                retainingStudyColumn: Bool = false, _ change: (inout BereanWorkspace.Tab) -> Void) {
         for sp in SpaceId.allCases {
             guard let idx = sessions[sessionIndex].tabs[sp]?.firstIndex(where: { $0.id == tabId }) else { continue }
             let before = sessions[sessionIndex].tabs[sp]![idx]
@@ -1532,8 +1533,17 @@ final class AppModel {
             }
             // Chapter steps mutate the reader in place. The outgoing inspector
             // can be studying a different range, so snapshot it before clearing.
-            if locationChanged, studyVerseFocus[tabId] != nil {
-                studyVerseFocus.removeValue(forKey: tabId)
+            if let focus = studyVerseFocus[tabId], locationChanged || retainingStudyColumn {
+                // Reordering two identical columns can leave the navigation key
+                // unchanged. Only the original column can keep a live lookup.
+                if !retainingStudyColumn || !focus.survivesColumnEdit(in: after) {
+                    studyVerseFocus.removeValue(forKey: tabId)
+                    if focus.column != nil, studyPaneVisit(in: tabId)?.held == nil {
+                        let key = StudyPanelSlots.lexiconKey(in: before.state)
+                        sessions[sessionIndex].tabs[sp]![idx].state.remove(key)
+                        lexiconPanelHistory[tabId]?[key.string] = nil
+                    }
+                }
             }
             if Self.pdfDocumentID(in: before) != Self.pdfDocumentID(in: after) {
                 invalidatePdfDocument(for: tabId)
@@ -1614,6 +1624,7 @@ final class AppModel {
                 && lhs.compareSelection == rhs.compareSelection && lhs.compareViewport == rhs.compareViewport
                 && lhs.searchViewport == rhs.searchViewport && lhs.calendarPage == rhs.calendarPage
                 && lhs.studyPane == rhs.studyPane && lhs.studyFocus == rhs.studyFocus
+                && lhs.lexiconBackStacks == rhs.lexiconBackStacks
         }
         #endif
         var tab: BereanWorkspace.Tab
@@ -1625,6 +1636,9 @@ final class AppModel {
         var calendarPage: DailyNoteCalendar.Page?
         var studyPane: StudyPaneVisit?
         var studyFocus: StudyVerseFocus?
+        // These bounded arrays hold Strong’s IDs only. Swift shares their
+        // storage until a word is opened or panel Back is used.
+        var lexiconBackStacks: [String: [String]]?
     }
 
     #if os(iOS)
@@ -1706,7 +1720,8 @@ final class AppModel {
                                   compareViewport: compareViewport, searchViewport: searchViewport,
                                   calendarPage: tab.tabType == .calendar ? dailyCalendarPages[tab.id] : nil,
                                   studyPane: tab.tabType == .bible ? studyPaneVisit(in: tab.id) : nil,
-                                  studyFocus: tab.tabType == .bible ? studyFocus(in: tab.id, state: BibleState(tab.state)) : nil)
+                                  studyFocus: tab.tabType == .bible ? studyFocus(in: tab.id, state: BibleState(tab.state)) : nil,
+                                  lexiconBackStacks: tab.tabType == .bible ? lexiconPanelHistory[tab.id] : nil)
     }
 
     /// Explicit location editing keeps this tab's identity, pin and sidebar position,
@@ -1759,6 +1774,7 @@ final class AppModel {
         studyPaneStates.removeValue(forKey: .init(workspace: currentSessionId, tab: current.id))
         lexiconSearches.removeValue(forKey: current.id)
         studyVerseFocus.removeValue(forKey: current.id)
+        lexiconPanelHistory.removeValue(forKey: current.id)
         activeSpace = space
         scheduleSave()
         return true
@@ -1875,6 +1891,7 @@ final class AppModel {
         }
         notesSearchSeed += 1
         studyVerseFocus[id] = location.studyFocus
+        lexiconPanelHistory[id] = location.lexiconBackStacks
         let owner = StudyPassage.Owner(workspace: currentSessionId, tab: id)
         if let pane = location.studyPane {
             studyPaneState(for: id).visit = pane
@@ -2708,18 +2725,29 @@ final class AppModel {
         let verse: Int?
         let selectedVerses: [Int]
         let lookup: UUID?
+        // Slot indices and pin flags are presentation details. Use the
+        // displayed destination with its stable column ID, including aliases.
+        let column: CompareBookmarkColumn?
+
+        func survivesColumnEdit(in tab: BereanWorkspace.Tab) -> Bool {
+            guard let column, comparing, tab.tabType == .bible else { return false }
+            let after = BibleState(tab.state)
+            return after.compareMode && ChapterEdition(after) == reader && CompareColumn.contains(column, in: tab.state)
+        }
     }
 
     private var studyVerseFocus: [String: StudyVerseFocus] = [:]
 
     func focusStudyVerse(_ verse: Int?, in tabId: String, selectedVerses: [Int] = [], source: ChapterEdition? = nil,
-                         lookup: UUID? = nil) {
+                         lookup: UUID? = nil, column: CompareBookmarkColumn? = nil) {
         guard let tab = findTab(tabId), tab.tabType == .bible else { return }
         let state = BibleState(tab.state)
         let reader = ChapterEdition(state)
         let edition = state.compareMode ? source ?? studyEdition(in: tabId, state: state) : reader
+        let origin = column ?? (source == nil ? studyFocus(in: tabId, state: state)?.column : nil)
         let focus = StudyVerseFocus(reader: reader, comparing: state.compareMode, source: edition,
-                                    verse: verse, selectedVerses: selectedVerses, lookup: lookup)
+                                    verse: verse, selectedVerses: selectedVerses, lookup: lookup,
+                                    column: state.compareMode ? origin : nil)
         if studyVerseFocus[tabId] != focus { studyVerseFocus[tabId] = focus }
     }
 
@@ -2737,7 +2765,8 @@ final class AppModel {
         studyFocus(in: tabId, state: state)?.source ?? ChapterEdition(state)
     }
 
-    func rememberCompareSelection(_ snapshot: CompareSelectionSnapshot, in tabID: String, userInitiated: Bool) {
+    func rememberCompareSelection(_ snapshot: CompareSelectionSnapshot, in tabID: String, userInitiated: Bool,
+                                  containsStudyRows: ((CompareColumn, ChapterEdition, [Int]) -> Bool)? = nil) {
         guard let tab = findTab(tabID), tab.tabType == .bible else { return }
         let reader = BibleState(tab.state)
         let columns = CompareColumn.resolved(in: tab.state)
@@ -2746,16 +2775,27 @@ final class AppModel {
         compareSelections[tabID] = snapshot
         // Reattaching a view must not undo a narrower study scope restored
         // by Back, or one chosen from the notes and reference menus.
-        if !userInitiated, previous == snapshot, studyFocus(in: tabID, state: reader) != nil { return }
+        if !userInitiated, let focus = studyFocus(in: tabID, state: reader) {
+            if let origin = focus.column {
+                // A linked Psalm can include a few verses from a neighboring
+                // chapter. Recheck the visible rows when a column becomes independent.
+                let words = focus.selectedVerses.isEmpty ? [focus.verse].compactMap { $0 } : focus.selectedVerses
+                if let column = columns.first(where: { $0.selectionBookmarkColumn == origin }),
+                   containsStudyRows?(column, focus.source, words) != false { return }
+                if studyPaneVisit(in: tabID)?.held == nil {
+                    clearLexiconEntry(in: tabID, key: StudyPanelSlots.lexiconKey(in: tab.state))
+                }
+            } else if previous == snapshot { return }
+        }
         guard let target = snapshot.target, target.scope == snapshot.selection.scope,
               !snapshot.selection.verses.isEmpty,
-              columns.contains(where: { $0.id == target.column && $0.historyKey == target.destination
+              let column = columns.first(where: { $0.id == target.column && $0.historyKey == target.destination
                   && $0.text == target.edition.text && $0.book == target.edition.book }) else {
             focusStudyVerse(nil, in: tabID, source: ChapterEdition(reader))
             return
         }
         focusStudyVerse(snapshot.selection.focus, in: tabID, selectedVerses: snapshot.selection.verses.sorted(),
-                        source: target.edition)
+                        source: target.edition, column: column.selectionBookmarkColumn)
     }
 
     func studyVerse(in tabId: String, state: BibleState) -> Int? {
@@ -2819,18 +2859,24 @@ final class AppModel {
     }
 
     func inspectStrongs(_ id: String, in tabId: String, textId: String, bookId: String, chapter: Int, verse: Int? = nil,
-                        comparisonSelection: [Int]? = nil) {
+                        comparisonSelection: [Int]? = nil, column: CompareBookmarkColumn? = nil) {
         guard !id.isEmpty, let tab = findTab(tabId), tab.tabType == .bible else { return }
         let reader = BibleState(tab.state)
         let key = StudyPanelSlots.lexiconKey(in: tab.state)
         if let comparisonSelection {
             guard reader.compareMode, let verse, comparisonSelection.contains(verse), activeTab?.id == tabId else { return }
+            if let column {
+                guard column.destination.textID == textId, column.destination.bookID == bookId,
+                      CompareColumn.contains(column, in: tab.state) else { return }
+            }
             let edition = ChapterEdition(book: bookId, chapter: chapter, text: textId)
             let changed = studyEdition(in: tabId, state: reader) != edition
                 || studyStrongsVerses(in: tabId, state: reader) != comparisonSelection
+                || studyFocus(in: tabId, state: reader)?.column != column
             // An inline word belongs to the clicked column even when a different
             // column has the dashed selection. Keep that selection untouched.
-            focusStudyVerse(verse, in: tabId, selectedVerses: comparisonSelection, source: edition, lookup: UUID())
+            focusStudyVerse(verse, in: tabId, selectedVerses: comparisonSelection, source: edition,
+                            lookup: UUID(), column: column)
             if changed {
                 lexiconPanelHistory[tabId, default: [:]][key.string] = [""]
             } else {
