@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74e.** Defer the destination list to its menu and verify source ownership on action. Keep reader indicators lightweight and compute them away from scrolling. A database error must retain the last good category until retry. Never shorten the body before looking for references. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74d.** Selected passages quote the selected verse in the shelf. Plain chapter tabs quote the viewport. Search may use either address. Never sort the persisted order, open a new tab or expose a draft from another tab when revealing an item. Keep tombstones available to sync. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74b.** Keep the displayed definition, Back stack and originating column together. A modal study preview cannot overwrite Hold or replace a chosen layout. Its destination must still own the same visit on dismissal. Panel Back, tab Back and an explicit new tab remain separate actions. [Evidence](DESIGN-DELIVERY.md).

@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74e.** Both hosts passed the note indicator, trim and quick history exercise. Desktop and simulator moves verified through native menus. Recheck hosted Swift status at the next revision. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74d.** Live launch and tab shelf landed through `356294e3`. Current tab reveal and search verified on simulator. Next reduce repeated workspace label creation and note retention. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74b.** Review `12727d9c` through `4f6d13cb`. Inspector Back and column identity now travel with a visit. Hold and dedicated layouts use a separate preview. Continue Go To split checks and review the next hosted result. [Evidence](DESIGN-DELIVERY.md).

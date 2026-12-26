@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74e.** Codex owns source excerpts and live history capture. Claude can independently inspect large type and VoiceOver in the iPhone shelf, then compare memory on the same 3/32/80-tab pattern. Use a separate QA checkout, no production data, and add findings to the handoff before stopping. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74d.** Codex owns the measured shelf delay and reader annotation work. Claude can independently check pinned and recent ordering, large type, user interaction during sheet entry and physical phone copy/Back. See CC74d for the simulator baseline, restore all temporary input and selection changes. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74.** Codex has resumed work on Compare source ownership, panel history, the long tab shelf, the integrated app hosts and measurements. Claude can independently check the physical copy → Back sequence and external-display Presenter with the owner when available. Do not share a mutable profile or write to files being edited by another agent. Reconcile both checkpoints before stopping. [Evidence](DESIGN-DELIVERY.md).

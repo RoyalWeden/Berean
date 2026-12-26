@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74e.** Continue with anchored formatting in My Notes and the unsaved iPhone viewport while decelerating into Back. Include a cold chapter swipe with one outgoing frame. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74d.** Codex to address shelf opening time and chapter annotation reads, then check both native products. Claude can independently test recent/pinned ordering and search on a small phone at large text sizes when available. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74b.** Completed the occurrence, panel Back and held preview paths for Study. Pending the follow-up Go To and repeated-visit regressions, the long phone shelf and memory checks. Keep the phone and Mac builds in sync at handoff. [Evidence](DESIGN-DELIVERY.md).
