@@ -1128,6 +1128,7 @@ struct CompareView: View {
     }
 
     @State private var separateStudy: ColumnStudy?
+    @State private var separateWord: (number: String, verse: Int)?
     @State private var afterStudy = DeferredTabDestination()
     #endif
 
@@ -3300,6 +3301,9 @@ struct CompareView: View {
         Button("Verse Notes", systemImage: "note.text") {
             studyRow(row, in: column, tool: .notes)
         }
+        Button("Study Words", systemImage: "character.book.closed") {
+            studyRow(row, in: column, tool: .lexicon)
+        }
         Button("Tag Verse…", systemImage: "tag") {
             let verse = Double(row.verseNum)
             let range = TagRange(bookId: row.bookId, chapter: Double(row.chapter), spans: [(verse, verse)])
@@ -3358,7 +3362,7 @@ struct CompareView: View {
                     // inline Strong's links retain their own gestures.
                     .simultaneousGesture(TapGesture().onEnded { selectComparisonVerse(row, column: column) })
                     #endif
-                    .environment(\.openURL, strongsAction(for: row, textId: column.text))
+                    .environment(\.openURL, strongsAction(for: row, column: column))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contextMenu { comparisonVerseActions(row, column: column) }
                 if let reference = alternateReference(row, in: column) {
@@ -3414,23 +3418,35 @@ struct CompareView: View {
     }
 
     private func presentStudy(_ tool: InspectorTool, column: CompareColumn, source: ChapterEdition,
-                              verse: Int, selected: [Int]) {
+                              verse: Int, selected: [Int], word: String? = nil) {
         guard let passage = loadedPassage, isCurrentLoadedPassage(passage),
               columns.contains(where: { $0.id == column.id && $0.historyKey == column.historyKey }),
               source.text == column.text, source.book == column.book,
               selected.contains(verse), Set(selected).isSubset(of: Set(selectionRows(in: column, chapter: source.chapter).map(\.verseNum)))
         else { return }
+        guard app.activeTab?.id == tabId else { return }
+        if let word { app.recordStudyStrongsLookup(word, from: source, verse: verse) }
         #if os(macOS)
         // Hold and dedicated layouts are deliberate choices. Show a separate
         // peek if following this action would replace either of them.
         let layout = ScriptureLayout(rawValue: state.scriptureLayout) ?? .standard
-        let supportsTool = tool == .notes ? layout.showsNotes : layout.showsReferences
+        let supportsTool = switch tool {
+        case .notes: layout.showsNotes
+        case .lexicon: layout.showsLexicon
+        case .crossrefs: layout.showsReferences
+        }
         if !supportsTool || app.studyPaneVisit(in: tabId)?.held != nil {
+            separateWord = word.map { ($0, verse) }
             separateStudy = ColumnStudy(tool: tool, source: source, verse: verse, selected: selected)
             return
         }
         #endif
-        app.showPassageStudy(tool, in: tabId, source: source, verse: verse, selected: selected)
+        if let word {
+            app.inspectStrongs(word, in: tabId, textId: source.text, bookId: source.book, chapter: source.chapter,
+                               verse: verse, comparisonSelection: selected)
+        } else {
+            app.showPassageStudy(tool, in: tabId, source: source, verse: verse, selected: selected)
+        }
     }
 
     #if os(macOS)
@@ -3438,7 +3454,8 @@ struct CompareView: View {
         let source = detail.source
         return VStack(spacing: 0) {
             HStack {
-                Text(detail.tool == .notes ? "Verse Notes" : "Cross References").font(.headline)
+                Text(detail.tool == .notes ? "Verse Notes" : detail.tool == .lexicon ? "Study Words" : "Cross References")
+                    .font(.headline)
                 Text(textInfo(source.text).short).font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { separateStudy = nil }.keyboardShortcut(.cancelAction)
@@ -3451,6 +3468,25 @@ struct CompareView: View {
                                editInSheet: { id in
                                    finishColumnStudy { app.openNote(id, fromList: tabId, intent: .currentTab) }
                                })
+            } else if detail.tool == .lexicon {
+                if let word = separateWord {
+                    let passage = ResolvedPassage(textId: source.text, bookId: source.book, chapter: source.chapter,
+                                                  verse: word.verse)
+                    ReaderWordDefinition(word: passage.label, numbers: [word.number], open: { id in
+                        finishColumnStudy { app.openLexicon(id, intent: .currentTab) }
+                    }, done: { separateWord = nil }, doneTitle: "Back to Words")
+                    .id(word.number)
+                    .padding()
+                    Divider()
+                }
+                SelectedVersesStrongsView(tabId: tabId, bookId: source.book, chapter: source.chapter,
+                    textId: source.text, verses: detail.selected, openWord: { number, verse in
+                        guard separateStudy?.id == detail.id else { return }
+                        app.recordStudyStrongsLookup(number, from: source, verse: verse)
+                        separateWord = (number, verse)
+                    }, openSearch: {
+                        finishColumnStudy { app.openLexiconSearch(intent: .currentTab) }
+                    })
             } else {
                 CrossRefsView(bookId: source.book, chapter: source.chapter, verse: detail.verse, textId: source.text,
                               selectedVerses: detail.selected, sourceTabID: tabId, performDestination: finishColumnStudy)
@@ -3549,11 +3585,16 @@ struct CompareView: View {
         }
     }
 
-    private func strongsAction(for row: ChapterVerseRow, textId: String) -> OpenURLAction {
+    private func strongsAction(for row: ChapterVerseRow, column: CompareColumn) -> OpenURLAction {
         OpenURLAction { url in
             guard url.scheme == "strongs" else { return .systemAction }
             let id = String(url.absoluteString.dropFirst("strongs:".count))
-            app.inspectStrongs(id, in: tabId, textId: textId, bookId: row.bookId, chapter: row.chapter, verse: row.verseNum)
+            guard !id.isEmpty else { return .discarded }
+            let source = ChapterEdition(book: row.bookId, chapter: row.chapter, text: column.text)
+            let selected = selectionColumn?.id == column.id && selectedPassage?.edition == source
+                ? comparisonSelectedRows.map(\.verseNum) : []
+            let verses = selected.contains(row.verseNum) ? selected : [row.verseNum]
+            presentStudy(.lexicon, column: column, source: source, verse: row.verseNum, selected: verses, word: id)
             return .handled
         }
     }
@@ -3879,6 +3920,7 @@ struct CompareView: View {
                 }
                 #else
                 Button("Verse Notes", systemImage: "note.text") { studySelection(.notes) }
+                Button("Study Words", systemImage: "character.book.closed") { studySelection(.lexicon) }
                 #endif
                 let share = comparisonShare
                 #if os(macOS)

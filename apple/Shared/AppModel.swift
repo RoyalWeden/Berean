@@ -2707,17 +2707,19 @@ final class AppModel {
         let source: ChapterEdition
         let verse: Int?
         let selectedVerses: [Int]
+        let lookup: UUID?
     }
 
     private var studyVerseFocus: [String: StudyVerseFocus] = [:]
 
-    func focusStudyVerse(_ verse: Int?, in tabId: String, selectedVerses: [Int] = [], source: ChapterEdition? = nil) {
+    func focusStudyVerse(_ verse: Int?, in tabId: String, selectedVerses: [Int] = [], source: ChapterEdition? = nil,
+                         lookup: UUID? = nil) {
         guard let tab = findTab(tabId), tab.tabType == .bible else { return }
         let state = BibleState(tab.state)
         let reader = ChapterEdition(state)
         let edition = state.compareMode ? source ?? studyEdition(in: tabId, state: state) : reader
         let focus = StudyVerseFocus(reader: reader, comparing: state.compareMode, source: edition,
-                                    verse: verse, selectedVerses: selectedVerses)
+                                    verse: verse, selectedVerses: selectedVerses, lookup: lookup)
         if studyVerseFocus[tabId] != focus { studyVerseFocus[tabId] = focus }
     }
 
@@ -2725,6 +2727,10 @@ final class AppModel {
         guard let focus = studyVerseFocus[tabId],
               focus.reader == ChapterEdition(state), focus.comparing == state.compareMode else { return nil }
         return focus
+    }
+
+    func studyLookupID(in tabId: String, state: BibleState) -> UUID? {
+        studyFocus(in: tabId, state: state)?.lookup
     }
 
     func studyEdition(in tabId: String, state: BibleState) -> ChapterEdition {
@@ -2812,17 +2818,33 @@ final class AppModel {
         }
     }
 
-    func inspectStrongs(_ id: String, in tabId: String, textId: String, bookId: String, chapter: Int, verse: Int? = nil) {
-        guard !id.isEmpty else { return }
+    func inspectStrongs(_ id: String, in tabId: String, textId: String, bookId: String, chapter: Int, verse: Int? = nil,
+                        comparisonSelection: [Int]? = nil) {
+        guard !id.isEmpty, let tab = findTab(tabId), tab.tabType == .bible else { return }
+        let reader = BibleState(tab.state)
+        let key = StudyPanelSlots.lexiconKey(in: tab.state)
+        if let comparisonSelection {
+            guard reader.compareMode, let verse, comparisonSelection.contains(verse), activeTab?.id == tabId else { return }
+            let edition = ChapterEdition(book: bookId, chapter: chapter, text: textId)
+            let changed = studyEdition(in: tabId, state: reader) != edition
+                || studyStrongsVerses(in: tabId, state: reader) != comparisonSelection
+            // An inline word belongs to the clicked column even when a different
+            // column has the dashed selection. Keep that selection untouched.
+            focusStudyVerse(verse, in: tabId, selectedVerses: comparisonSelection, source: edition, lookup: UUID())
+            if changed {
+                lexiconPanelHistory[tabId, default: [:]][key.string] = [""]
+            } else {
+                rememberLexiconEntry(in: tabId, key: key, next: id)
+            }
+        } else {
+            rememberLexiconEntry(in: tabId, key: key, next: id)
+        }
         let source = RecentPassage(textId: textId, bookId: bookId, chapter: chapter, verse: verse)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let payload = (try? encoder.encode(source)).map { String(decoding: $0, as: UTF8.self) }
         recordHistory(type: "strongs-click", title: id, bookId: bookId, chapter: chapter,
                       verse: verse, strongsNum: id, query: payload)
-        if let tab = findTab(tabId) {
-            rememberLexiconEntry(in: tabId, key: StudyPanelSlots.lexiconKey(in: tab.state), next: id)
-        }
         update(tabId, recordHistory: false) { tab in
             var reader = BibleState(tab.state)
             #if os(macOS)

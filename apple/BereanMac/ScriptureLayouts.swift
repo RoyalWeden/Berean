@@ -167,7 +167,8 @@ struct StudyPanel: View {
                                textId: source.text, selectedVerses: Set(source.selected),
                                allowsChapterScope: true, studyState: app.studyPaneState(for: tabId)).id(tabId)
             case .lexicon:
-                let selection = StudyWordSelection(source: StudyPassage(app, tab: tabId, reader: st), state: state)
+                let selection = StudyWordSelection(source: StudyPassage(app, tab: tabId, reader: st), state: state,
+                                                   lookup: app.studyLookupID(in: tabId, state: st))
                 StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: selection.slot, passage: selection.source)
                     .onChange(of: selection) { old, current in
                         current.clearPreviousEntry(after: old, in: app)

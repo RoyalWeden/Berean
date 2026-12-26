@@ -115,9 +115,11 @@ struct StudyWordSelection: Equatable {
     let source: StudyPassage
     let slot: JSString
     let entry: String?
+    let lookup: UUID?
 
-    init(source: StudyPassage, state: JSObject) {
+    init(source: StudyPassage, state: JSObject, lookup: UUID? = nil) {
         self.source = source
+        self.lookup = lookup
         slot = StudyPanelSlots.lexiconKey(in: state)
         entry = state[slot]?.stringValue?.string
     }
@@ -125,7 +127,10 @@ struct StudyWordSelection: Equatable {
     @MainActor func clearPreviousEntry(after old: Self, in app: AppModel) {
         let changedPassage = source.book != old.source.book || source.chapter != old.source.chapter
             || source.text != old.source.text || source.words != old.source.words
-        guard source.owner == old.source.owner, changedPassage, !source.words.isEmpty,
+        // Tapping the very same Strong’s number in a different passage is
+        // a new lookup. Only an ordinary change of selection retires the entry.
+        guard lookup == nil || lookup == old.lookup,
+              source.owner == old.source.owner, changedPassage, !source.words.isEmpty,
               slot == old.slot, let entry, entry == old.entry, source.isCurrent(in: app),
               let state = app.activeTab?.state, StudyPanelSlots.lexiconKey(in: state) == slot,
               state[slot]?.stringValue?.string == entry else { return }
@@ -162,7 +167,7 @@ struct StudyInspector: View {
         #else
         let source = live
         #endif
-        let selection = StudyWordSelection(source: source, state: state)
+        let selection = StudyWordSelection(source: source, state: state, lookup: app.studyLookupID(in: tabId, state: reader))
         Group {
             #if os(macOS)
             VStack(spacing: 0) {
@@ -441,6 +446,15 @@ struct StudyInspector: View {
 }
 
 extension AppModel {
+    func resetPassageNoteScope(in tabID: String) {
+        let pane = studyPaneState(for: tabID)
+        guard pane.visit.held == nil else { return }
+        pane.visit.query = ""
+        pane.visit.openedNote = nil
+        pane.visit.chapterScope = nil
+        pane.visit.allNotes = false
+    }
+
     /// Reader and Compare use the same inspector. An explicit study action
     /// should show the passage requested, even after searching All Notes.
     func showPassageStudy(_ tool: InspectorTool, in tabID: String, source: ChapterEdition,
@@ -449,13 +463,7 @@ extension AppModel {
         let reader = BibleState(tab.state)
         guard reader.compareMode || ChapterEdition(reader) == source else { return }
         focusStudyVerse(verse, in: tabID, selectedVerses: selected, source: source)
-        if tool == .notes {
-            let pane = studyPaneState(for: tabID)
-            pane.visit.query = ""
-            pane.visit.openedNote = nil
-            pane.visit.chapterScope = nil
-            pane.visit.allNotes = false
-        }
+        if tool == .notes { resetPassageNoteScope(in: tabID) }
         if tool == .lexicon {
             let key = StudyPanelSlots.lexiconKey(in: tab.state)
             if tab.state[key] != nil { clearLexiconEntry(in: tabID, key: key) }
@@ -1653,6 +1661,7 @@ struct SelectedVersesStrongsView: View {
     let chapter: Int
     let textId: String
     let verses: [Int]
+    var openWord: ((String, Int) -> Void)?
     let openSearch: () -> Void
     @State private var rows: [(verse: Int, tokens: [StudyToken])] = []
     @State private var loaded: String?
@@ -1701,7 +1710,7 @@ struct SelectedVersesStrongsView: View {
                          + (textId == "lxx" ? " LXX" : ""))
                         .font(.subheadline.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
-                    verseText(row.tokens)
+                    verseText(row.tokens, verse: row.verse)
                     if indexed && !row.tokens.contains(where: { !$0.strongs.isEmpty }) {
                         Text("No Strong’s numbers for this verse.").font(.caption).foregroundStyle(.secondary)
                     }
@@ -1717,7 +1726,7 @@ struct SelectedVersesStrongsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func verseText(_ tokens: [StudyToken]) -> some View {
+    private func verseText(_ tokens: [StudyToken], verse: Int) -> some View {
         let text = attributed(tokens)
         return Group {
             #if os(macOS)
@@ -1735,7 +1744,9 @@ struct SelectedVersesStrongsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == "berean-lexicon" else { return .systemAction }
-            app.navigateLexicon(String(url.absoluteString.dropFirst("berean-lexicon:".count)), in: tabId)
+            let id = String(url.absoluteString.dropFirst("berean-lexicon:".count))
+            if let openWord { openWord(id, verse) }
+            else { app.navigateLexicon(id, in: tabId) }
             return .handled
         })
     }

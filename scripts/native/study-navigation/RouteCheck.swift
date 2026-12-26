@@ -140,6 +140,27 @@ enum StudyRouteCheck {
             let expected = StudyPassage(app, tab: target.id, reader: state)
             expect(expected.text == "kjva" && expected.chapter == 3 && expected.book == "PSA"
                 && expected.verse == 5 && expected.words == [3, 5], "Compare followed the wrong edition")
+            let lexiconKey = StudyPanelSlots.lexiconKey(in: visit.state)
+            for row in [2, 4, 2] {
+                app.inspectStrongs("G2962", in: target.id, textId: "lxx", bookId: "PSA", chapter: 3,
+                                   verse: row, comparisonSelection: [row])
+                let focus = StudyPassage(app, tab: target.id, reader: state)
+                expect(focus.text == "lxx" && focus.verse == row && focus.words == [row],
+                       "Greek lookup followed the Hebrew selection")
+                expect(app.studyLookupID(in: target.id, state: state) != nil &&
+                       app.activeTab?.state[lexiconKey]?.stringValue?.string == "G2962",
+                       "same number in a different row was treated as an old lookup")
+                expect(app.compareSelections[target.id] == snapshot && app.session.allTabs.count == count,
+                       "word lookup changed the selected verses or opened a tab")
+            }
+            app.goBackInLexicon(tabId: target.id, key: lexiconKey)
+            expect(app.activeTab?.state[lexiconKey] == nil && app.studyStrongsVerses(in: target.id, state: state) == [2],
+                   "lexicon Back did not show words for the Greek row")
+            app.inspectStrongs("H3068", in: target.id, textId: "kjva", bookId: "PSA", chapter: 3,
+                               verse: 3, comparisonSelection: [3, 5])
+            expect(app.studyEdition(in: target.id, state: state) == source &&
+                   app.studyStrongsVerses(in: target.id, state: state) == [3, 5],
+                   "inline lookup discarded other verses in its selection")
             let study = app.studyPaneState(for: target.id)
             study.visit.query = "stale note search"
             study.visit.allNotes = true

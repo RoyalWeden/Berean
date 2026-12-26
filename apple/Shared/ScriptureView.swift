@@ -2891,7 +2891,7 @@ struct ScriptureView: View {
     func openInspector(_ tab: String, verse: Int? = nil, selectedVerses: [Int] = []) {
         if tab == "crossrefs" || tab == "notes" {
             app.focusStudyVerse(verse, in: tabId, selectedVerses: selectedVerses)
-
+            if tab == "notes" { app.resetPassageNoteScope(in: tabId) }
         }
         app.update(tabId, recordHistory: false) { source in
             var reader = BibleState(source.state)

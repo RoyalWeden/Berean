@@ -15,7 +15,7 @@ struct ReaderWordLookupCard: View {
     var body: some View {
         Group {
             if let lookup {
-                ReaderWordDefinition(lookup: lookup, open: open, done: done)
+                ReaderWordDefinition(word: lookup.word, numbers: lookup.numbers, open: open, done: done)
                     .id(lookup)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -59,26 +59,28 @@ struct ReaderWordLookupCard: View {
     }
 }
 
-private struct ReaderWordDefinition: View {
+struct ReaderWordDefinition: View {
     @Environment(AppModel.self) private var app
-    let lookup: ReaderWordLookup
+    let word: String
+    let numbers: [String]
     let open: (String) -> Void
     let done: () -> Void
+    var doneTitle = "Done"
     @State private var choice: String?
     @State private var resolved: String?
     @State private var entry: LexiconEntry?
 
-    private var number: String { choice ?? lookup.numbers[0] }
+    private var number: String { choice ?? numbers.first ?? "" }
 
     var body: some View {
         let current = number
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(lookup.word).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(word).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                if lookup.numbers.count > 1 {
+                if numbers.count > 1 {
                     Menu {
-                        ForEach(lookup.numbers, id: \.self) { id in
+                        ForEach(numbers, id: \.self) { id in
                             Button { choice = id } label: {
                                 if id == current { Label(id, systemImage: "checkmark") }
                                 else { Text(id) }
@@ -88,12 +90,12 @@ private struct ReaderWordDefinition: View {
                         Text(current).monospacedDigit()
                     }
                     .fixedSize()
-                    .accessibilityLabel("Strong’s number, \(lookup.numbers.count) available")
+                    .accessibilityLabel("Strong’s number, \(numbers.count) available")
                     .accessibilityValue(current)
                 } else {
                     Text(current).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                Button("Done", action: done).buttonStyle(OptionButtonStyle())
+                Button(doneTitle, action: done).buttonStyle(OptionButtonStyle())
             }
             if resolved == current, let entry {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

@@ -90,7 +90,8 @@ print("Open Beside preserves siblings across narrow and wide windows, rejects si
     func studySelectedVerses(in tab: String, state: BibleState) -> [Int] { selected }
     func clearLexiconEntry(in tab: String, key: JSString) { clears.append(key) }
 
-    func observe(_ tab: Tab, _ focus: Int, _ selected: [Int], entry: String = "G26", secondary: Bool = false, chapter: Int = 3) -> StudyWordSelection {
+    func observe(_ tab: Tab, _ focus: Int, _ selected: [Int], entry: String = "G26", secondary: Bool = false, chapter: Int = 3,
+                 lookup: UUID? = nil) -> StudyWordSelection {
         var reader = BibleState(bookId: "JHN", chapter: chapter)
         reader.verse = focus
         var state = reader.object
@@ -100,7 +101,7 @@ print("Open Beside preserves siblings across narrow and wide windows, rejects si
         observed.state = state
         activeTab = observed
         self.selected = selected
-        return StudyWordSelection(source: StudyPassage(self, tab: tab.id, reader: reader), state: state)
+        return StudyWordSelection(source: StudyPassage(self, tab: tab.id, reader: reader), state: state, lookup: lookup)
     }
 }
 let app = AppModel()
@@ -132,3 +133,11 @@ let sameNumber = app.observe(reader, 7, [7], secondary: true, chapter: 4)
 sameNumber.clearPreviousEntry(after: next, in: app)
 precondition(app.clears == ["rightPanelLexiconEntry", "rightPanelLexiconEntryB", "rightPanelLexiconEntryB"])
 print("Selecting the same verse number in a different chapter also clears the old entry")
+
+let sameWordElsewhere = app.observe(reader, 1, [1], secondary: true, chapter: 5, lookup: UUID())
+sameWordElsewhere.clearPreviousEntry(after: sameNumber, in: app)
+precondition(app.clears.count == 3)
+let ordinarySelection = app.observe(reader, 2, [2], secondary: true, chapter: 5)
+ordinarySelection.clearPreviousEntry(after: sameWordElsewhere, in: app)
+precondition(app.clears.count == 4)
+print("A repeated direct word lookup survives its new passage, then clears on an ordinary selection")
