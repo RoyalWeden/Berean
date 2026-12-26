@@ -29,8 +29,9 @@ BUNDLE="com.berean.native.ios.dev"
 awk -v expected="$BUNDLE" '
   /^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER([[:space:]]|=|\[)/ {
     sub(/\/\/.*/, "")
-    gsub(/[[:space:]]/, "")
-    if ($0 != "PRODUCT_BUNDLE_IDENTIFIER=" expected) wrong = 1
+    sub(/^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER[[:space:]]*=[[:space:]]*/, "")
+    sub(/[[:space:]]*$/, "")
+    if ($0 != expected) wrong = 1
     count++
   }
   END { exit (count != 1 || wrong) }
@@ -62,6 +63,11 @@ build_native_app() {
     fi
     [[ -z "$output" ]] || printf '%s\n' "$output"
     if (( result == 0 )); then return 0; fi
+    # A missing iOS platform also emits the transient-looking destination error.
+    if (( result == 70 )) && grep -Eiq 'error:[[:space:]]*iOS[[:space:]]+[0-9.]+ is not installed' <<< "$output"; then
+      echo "Xcode needs the requested iOS platform. Install it in Xcode Settings and retry." >&2
+      exit "$result"
+    fi
     # Xcode may lose a wireless destination between discovery and the build.
     # One recheck and retry for that error only, shared with the seal rebuild.
     if (( result == 70 )) && grep -Eq '^xcodebuild: error: (Unable to find a destination|Timed out waiting for all destinations) matching the provided destination specifier' <<< "$output"; then

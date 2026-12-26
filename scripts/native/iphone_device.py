@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 UDID = re.compile(r"(?:[a-f0-9]{8}-[a-f0-9]{16}|[a-f0-9]{40})", re.I)
@@ -22,6 +22,7 @@ class Phone:
     ready: bool
     reason: str = ""
     reported_error: bool = False
+    disputed: bool = False
 
     def describe(self, full=False):
         suffix = self.identifier if full else "…" + self.identifier[-6:]
@@ -70,58 +71,88 @@ def corephones(response):
                 or not isinstance(uid, str) or not UDID.fullmatch(uid)):
             continue
         paired = link.get("pairingState") == "paired"
-        connected = (link.get("state") or link.get("tunnelState")) in ("connected", "available")
+        # Being discoverable is not evidence of an active tunnel. Wi-Fi
+        # phones without a tunnel are confirmed independently by xcdevice.
+        states = (link.get("state"), link.get("tunnelState"))
+        connected = "connected" in states and all(s in (None, "", "connected", "available") for s in states)
         reason = "waiting for connection" if paired else "unlock and trust this Mac"
         yield Phone(uid, state.get("name") or "iPhone", link.get("transportType") or "device",
                     paired and connected, reason)
 
 
-def probe():
+def probe(deadline=None, blocked=None):
     # The device can be ready on Wi-Fi while devicectl reports "disconnected".
     # A fresh xcdevice record is authoritative, including lock/trust errors.
-    phones = {}
+    if blocked is None:
+        blocked = {}
+    observations = {}
     errors = []
     with tempfile.TemporaryDirectory(prefix="berean-devices-") as tmp:
         report = Path(tmp) / "devices.json"
         for tool in ("devicectl", "xcdevice"):
             try:
+                timeout = 8 if tool == "devicectl" else 9
+                if deadline is not None:
+                    # Leave at least half of a short final interval for
+                    # xcdevice. Never start a probe after the deadline.
+                    remaining = deadline - time.monotonic()
+                    timeout = min(timeout, remaining / 2 if tool == "devicectl" else remaining)
+                    if timeout <= 0:
+                        raise subprocess.TimeoutExpired(tool, 0)
                 if tool == "devicectl":
                     subprocess.run(["xcrun", tool, "list", "devices", "--timeout", "5",
-                                    "--json-output", report], capture_output=True, check=True, timeout=8)
+                                    "--json-output", report], capture_output=True, check=True, timeout=timeout)
                     found = corephones(json.loads(report.read_text()))
                 else:
                     result = subprocess.run(["xcrun", tool, "list", "--timeout", "3"],
-                                            capture_output=True, check=True, timeout=9)
+                                            capture_output=True, check=True, timeout=timeout)
                     found = xcphones(json.loads(result.stdout))
                 for phone in found:
                     key = phone.identifier.upper()
-                    # Never let an inactive tunnel hide an available Wi-Fi device.
-                    # Keep a connected fallback when xcdevice has no better signal.
-                    previous = phones.get(key)
-                    if previous and (previous.reported_error or
-                                     (previous.ready and not phone.ready and not phone.reported_error)):
-                        continue
-                    phones[key] = phone
+                    observations.setdefault(key, {}).setdefault(tool, []).append(phone)
             except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 errors.append(f"{tool} ({type(exc).__name__})")
-    return list(phones.values()), errors
+    phones = []
+    for key, reports in observations.items():
+        # A fresh Xcode record supersedes a cached tunnel in both directions.
+        # Preserve errors across duplicate transports. A contradicted positive
+        # still counts toward ambiguity so a second phone cannot win silently.
+        records = reports.get("xcdevice") or reports["devicectl"]
+        chosen = max(records, key=lambda item: (item.reported_error, item.ready))
+        # A later timeout or omission must not revive a tunnel that Xcode
+        # already ruled out in this invocation. A fresh positive unblocks it.
+        if "xcdevice" in reports:
+            if chosen.ready:
+                blocked.pop(key, None)
+            else:
+                blocked[key] = chosen
+        elif key in blocked:
+            chosen = blocked[key]
+        if not chosen.ready and any(p.ready for group in reports.values() for p in group):
+            chosen = replace(chosen, disputed=True)
+        phones.append(chosen)
+    return phones, errors
 
 
 def choose(phones, target):
     ready = [p for p in phones if p.ready and (not target or p.identifier.upper() == target.upper())]
+    if ready and not target and any(p.disputed for p in phones):
+        raise ValueError("Xcode reported conflicting readiness for another iPhone. "
+                         "Use npm run native:ios:device -- --list, then specify the intended UDID.")
     if len(ready) > 1:
         raise ValueError("More than one iPhone is available. Use npm run native:ios:device -- --list "
                          "then npm run native:ios:device -- <UDID>.")
     return ready[0] if ready else None
 
 
-def discover(target="", wait=35, check=False, listing=False, probe_devices=probe):
+def discover(target="", wait=35, check=False, listing=False, probe_devices=None):
     if target and not UDID.fullmatch(target):
         raise ValueError("Expected an iPhone UDID. Use npm run native:ios:device -- --list.")
     deadline = time.monotonic() + wait
     first = True
+    blocked = {}
     while True:
-        phones, errors = probe_devices()
+        phones, errors = probe_devices() if probe_devices else probe(deadline if wait > 0 else None, blocked)
         if listing:
             for phone in phones:
                 print(phone.describe(full=True))
@@ -136,16 +167,19 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=probe
             if not check:
                 print(selected.identifier)
             return
-        if len(errors) == 2 and time.monotonic() >= deadline:
-            raise ValueError("Xcode could not list devices through " + ", ".join(errors)
-                             + ". Open Xcode and check Settings → Locations → Command Line Tools.")
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        # Don't sleep only to launch two probes with no usable time left.
+        if remaining <= 4 or (len(errors) == 2 and all("FileNotFoundError" in error for error in errors)):
             break
         if first:
             print("Waiting for the iPhone. Unlock it and connect by cable or paired Wi-Fi…", file=sys.stderr)
             first = False
-        time.sleep(min(2, remaining))
+        time.sleep(2)
+        if time.monotonic() >= deadline - 1:
+            break
+    if len(errors) == 2:
+        raise ValueError("Xcode could not list devices through " + ", ".join(errors)
+                         + ". Open Xcode and check Settings → Locations → Command Line Tools.")
     for phone in phones:
         print(phone.describe(), file=sys.stderr)
     if target:

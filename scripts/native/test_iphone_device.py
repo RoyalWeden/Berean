@@ -63,6 +63,33 @@ class PhoneDiscoveryTests(unittest.TestCase):
         self.assertEqual(len(phones), 1)
         self.assertEqual(choose(phones, "").identifier, DEVICE)
 
+    def test_discoverable_without_a_connected_tunnel_needs_xcdevice(self):
+        for link in (dict(state="available"), dict(state="available", tunnelState="disconnected"),
+                     dict(state="connected", tunnelState="unavailable")):
+            record = dict(properties=dict(hardware=dict(udid=DEVICE, deviceType="iPhone", reality="physical"),
+                                          connection=dict(link, pairingState="paired")))
+            with self.subTest(link=link):
+                self.assertFalse(next(corephones(dict(result=dict(devices=[record])))).ready)
+
+    def test_conflicting_device_must_not_select_a_different_phone(self):
+        def run(args, **kwargs):
+            if args[1] == "devicectl":
+                device = dict(properties=dict(hardware=dict(udid=DEVICE.lower(), deviceType="iPhone", reality="physical"),
+                                              connection=dict(pairingState="paired", state="connected")))
+                args[-1].write_text(json.dumps(dict(result=dict(devices=[device]))))
+                return
+            return subprocess.CompletedProcess(args, 0, stdout=json.dumps(records + [dict(IOS, identifier=OTHER)]))
+        locked = dict(IOS, available=False, error=dict(code=-1))
+        wired = dict(IOS, interface="usb")
+        for records in ([dict(IOS, available=False)], [locked, wired], [wired, locked]):
+            with self.subTest(records=records), patch("iphone_device.subprocess.run", side_effect=run):
+                phones, errors = probe()
+                self.assertEqual(errors, [])
+                self.assertIsNone(choose(phones, DEVICE))
+                self.assertEqual(choose(phones, OTHER).identifier, OTHER)
+                with self.assertRaisesRegex(ValueError, "conflicting"):
+                    choose(phones, "")
+
     def test_ambiguity_and_explicit_target(self):
         phones = list(xcphones([IOS, dict(IOS, identifier=OTHER)]))
         with self.assertRaisesRegex(ValueError, "More than one"):
@@ -123,6 +150,45 @@ class PhoneDiscoveryTests(unittest.TestCase):
     def test_never_retargets_after_build(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(ValueError, "No other phone"):
             discover(OTHER, wait=0, probe_devices=lambda: (list(xcphones([IOS])), []))
+
+    def test_probes_share_a_deadline_and_leave_time_for_wifi(self):
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+        def run(command, timeout, **kwargs):
+            calls.append((command[1], now, timeout))
+            advance(min(8 if command[1] == "xcdevice" else 7.5, timeout))
+            raise subprocess.TimeoutExpired(command, timeout)
+        for budget in (5, 35):
+            now, calls = 0, []
+            with self.subTest(budget=budget), patch("iphone_device.time.monotonic", side_effect=lambda: now), \
+                    patch("iphone_device.time.sleep", side_effect=advance), \
+                    patch("iphone_device.subprocess.run", side_effect=run), \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(ValueError, "Xcode"):
+                discover(wait=budget)
+            self.assertLessEqual(now, budget)
+            self.assertTrue(all(start < budget for _, start, _ in calls))
+            self.assertEqual([tool for tool, _, _ in calls], ["devicectl", "xcdevice"] * (2 if budget == 35 else 1))
+
+    @patch("iphone_device.time.sleep")
+    def test_timeout_or_omission_cannot_revive_a_blocked_tunnel(self, sleep):
+        for outcome in ("missing", "timeout"):
+            attempts = []
+            def run(args, **kwargs):
+                if args[1] == "devicectl":
+                    item = dict(hardwareProperties=dict(deviceType="iPhone", udid=DEVICE, reality="physical"),
+                                connectionProperties=dict(pairingState="paired", tunnelState="connected"))
+                    args[-1].write_text(json.dumps(dict(result=dict(devices=[item]))))
+                    return
+                attempts.append(args[1])
+                if len(attempts) == 2 and outcome == "timeout":
+                    raise subprocess.TimeoutExpired(args, 9)
+                rows = [[dict(IOS, available=False, error="Locked")], [], [IOS]][len(attempts)-1]
+                return subprocess.CompletedProcess(args, 0, stdout=json.dumps(rows))
+            with self.subTest(outcome=outcome), patch("iphone_device.subprocess.run", side_effect=run), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                discover(target=DEVICE, check=True)
+                self.assertEqual(len(attempts), 3)
 
     def test_missing_tools_and_bad_ids(self):
         with self.assertRaisesRegex(ValueError, "Xcode"):

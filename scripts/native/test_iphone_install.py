@@ -32,12 +32,14 @@ def count(command):
 
 if name == "xcrun":
     if args[:3] == ["devicectl", "list", "devices"]:
-        Path(args[args.index("--json-output") + 1]).write_text('{"result":{"devices":[]}}')
+        report = dict(result=dict(devices=settings.get("core", [])))
+        Path(args[args.index("--json-output") + 1]).write_text(json.dumps(report))
     elif args[:2] == ["xcdevice", "list"]:
         scans = settings["scans"]
         devices = scans[min(count("xcrun xcdevice"), len(scans) - 1)]
         print(json.dumps([dict(identifier=uid, simulator=False, modelCode="iPhone17,5",
-                               platform="com.apple.platform.iphoneos", available=True) for uid in devices]))
+                               platform="com.apple.platform.iphoneos", available=uid not in settings.get("unavailable", []))
+                          for uid in devices]))
     elif args[:4] == ["devicectl", "device", "install", "app"]:
         sys.exit(settings.get("install", 0))
     elif args[:4] == ["devicectl", "device", "process", "launch"]:
@@ -47,6 +49,10 @@ if name == "xcrun":
 elif name == "xcodebuild":
     steps = settings["builds"]
     action = steps[min(count(name), len(steps) - 1)]
+    if action == "missing-platform":
+        print("xcodebuild: error: Unable to find a destination matching the provided destination specifier:")
+        print("{ platform:iOS, error:iOS 26.2 is not installed. Please download and install the platform. }")
+        sys.exit(70)
     if action in ("missing", "timeout", "broken"):
         reason = {"missing": "Unable to find a destination matching the provided destination specifier:",
                   "timeout": "Timed out waiting for all destinations matching the provided destination specifier to become available",
@@ -150,6 +156,13 @@ class InstallTests(unittest.TestCase):
         self.assertFalse((self.root / "generated").exists())
         self.assertTrue(all(line.startswith(("xcrun xcdevice list", "xcrun devicectl list")) for line in self.events))
 
+    def test_stale_tunnel_does_not_start_a_build(self):
+        cached = dict(properties=dict(hardware=dict(udid=PHONE, deviceType="iPhone", reality="physical"),
+                                      connection=dict(pairingState="paired", state="connected")))
+        self.run_wrapper(PHONE, core=[cached], unavailable=[PHONE], expected=1)
+        self.assertFalse((self.root / "generated").exists())
+        self.assertFalse(self.calls("xcodebuild"))
+
     def test_ambiguous_selection_stops_before_generation(self):
         self.run_wrapper(scans=[[PHONE, OTHER]], expected=1)
         self.assertFalse((self.root / "generated").exists())
@@ -197,6 +210,11 @@ class InstallTests(unittest.TestCase):
             self.assertIn("platform=iOS,id=" + PHONE, build)
         self.assertEqual(len(self.calls("xcrun devicectl device install")), 1)
 
+    def test_missing_platform_is_not_a_transient_destination_failure(self):
+        self.run_wrapper(builds=["missing-platform"], expected=70)
+        self.assertEqual(len(self.calls("xcrun xcdevice")), 1)
+        self.assertEqual(len(self.calls("xcodebuild")), 1)
+
     def test_destination_retry_is_bounded(self):
         self.run_wrapper(builds=["timeout"], expected=70)
         self.assertEqual(len(self.calls("xcodebuild")), 2)
@@ -211,6 +229,12 @@ class InstallTests(unittest.TestCase):
 
     def test_wrong_configuration_is_refused_before_build(self):
         self.identity.write_text("PRODUCT_BUNDLE_IDENTIFIER = " + BUNDLE + ".wrong\n")
+        self.run_wrapper(expected=1)
+        self.assertFalse(self.calls("xcodebuild"))
+        self.assertFalse((self.root / "generated").exists())
+
+    def test_spaces_inside_the_bundle_id_block_generation(self):
+        self.identity.write_text("PRODUCT_BUNDLE_IDENTIFIER = com .berean.native.ios.dev\n")
         self.run_wrapper(expected=1)
         self.assertFalse(self.calls("xcodebuild"))
         self.assertFalse((self.root / "generated").exists())
