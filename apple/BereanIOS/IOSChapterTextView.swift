@@ -184,6 +184,7 @@ struct IOSChapterTextView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: ReaderTextView, coordinator: Coordinator) {
+        coordinator.reflowRevision &+= 1
         coordinator.cancelChapterSwipe(deferFeedback: true)
         coordinator.cancelChapterPull(deferFeedback: true)
         guard let position = coordinator.readingPosition(in: view) else { return }
@@ -231,6 +232,9 @@ struct IOSChapterTextView: UIViewRepresentable {
                       verses: verses, style: style, dark: colorScheme == .dark)
         let rerender = key != coordinator.key || !samePassage
         let previousSelection = coordinator.renderedSelection
+        if rerender || newArrival || previousSelection != selectedVerses {
+            coordinator.reflowRevision &+= 1
+        }
         let clearanceChanged = view.contentInset.bottom != actionClearance
         let preserveOffset = clearanceChanged && !rerender && !newArrival && historyRestore == nil && scrollTarget == nil
             ? view.contentOffset : nil
@@ -283,16 +287,7 @@ struct IOSChapterTextView: UIViewRepresentable {
                 }
                 if let selectionReflow {
                     coordinator.layoutChapter(in: view)
-                    let delta = selectionReflow.adjustment(
-                        lines: coordinator.reflowLines(in: view),
-                        top: view.bounds.minY + view.adjustedContentInset.top,
-                        bottom: view.bounds.maxY - view.adjustedContentInset.bottom,
-                        gap: ReaderFloatingControls.readingGap)
-                    if delta != 0 {
-                        var offset = view.contentOffset
-                        offset.y += delta
-                        view.restoreActionClearanceOffset(offset)
-                    }
+                    coordinator.revealAfterReflow(selectionReflow, in: view)
                 }
             } else {
                 coordinator.editionArrival = nil
@@ -789,6 +784,35 @@ struct IOSChapterTextView: UIViewRepresentable {
                                             selectedVerses: parent.selectedVerses,
                                             returnEdition: editionArrival?.returnEdition(at: offset),
                                             viewportWidth: view.bounds.width, verseOffsetFromTop: anchor?.offsetFromTop)
+        }
+
+        var reflowRevision: UInt64 = 0
+
+        func revealAfterReflow(_ selection: ReaderSelectionReflow, in view: ReaderTextView,
+                               allowRetry: Bool = true) {
+            let delta = selection.adjustment(
+                lines: reflowLines(in: view),
+                top: view.bounds.minY + view.adjustedContentInset.top,
+                bottom: view.bounds.maxY - view.adjustedContentInset.bottom,
+                gap: ReaderFloatingControls.readingGap)
+            guard abs(delta) > 0.5 else { return }
+            var target = view.contentOffset
+            target.y += delta
+            view.restoreActionClearanceOffset(target)
+            // On the first code reveal TextKit can already have correct line
+            // rects while UITextView still reports a much shorter contentSize.
+            // Recheck a clamped request once, only for the same unmoved visit.
+            let applied = view.contentOffset.y
+            guard allowRetry, abs(target.y - applied) > 1 else { return }
+            let revision = reflowRevision
+            view.afterViewportLayout { [weak self, weak view] in
+                guard let self, let view, view.window != nil, view.reader === self,
+                      reflowRevision == revision, viewportReady,
+                      !view.isTracking, !view.isDragging, !view.isDecelerating,
+                      abs(view.contentOffset.y - applied) <= 1 else { return }
+                revealAfterReflow(selection, in: view, allowRetry: false)
+                view.rememberViewportPosition()
+            }
         }
 
         func reflowLines(in view: UITextView) -> [ClosedRange<CGFloat>?] {
