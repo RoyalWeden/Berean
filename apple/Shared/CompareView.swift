@@ -550,13 +550,20 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
             // Adding the remaining row delta corrects for lazy-layout drift.
             let proposed = placement.atStart ? 0 : native.offset + CGFloat(relativeCorrection)
             let requested = min(native.end, max(0, proposed))
-            if proposed.isFinite, abs(relativeCorrection) > Double(tolerance),
-               abs(requested - native.offset) > tolerance, placement.corrections < 3 {
+            if proposed.isFinite, abs(requested - native.offset) > tolerance, placement.corrections < 3 {
                 placement.corrections += 1
                 placement.correction = Correction(fromOffset: native.offset, fromCrop: rowCrop)
                 placement.stamp = UUID()
                 reading.acknowledgedCorrection = nil
-                position.scrollTo(y: requested)
+                let crop = rowCrop + (requested - native.offset)
+                if placement.corrections == 1,
+                   let unit = CompareRowPlacement.anchorY(crop: crop, row: target.row.height, viewport: native.height) {
+                    position.scrollTo(id: target.row.verse, anchor: UnitPoint(x: 0.5, y: unit))
+                } else {
+                    // Oversized rows and unresponsive ID jumps still have
+                    // a bounded point-based fallback with fresh geometry.
+                    position.scrollTo(y: requested)
+                }
                 pending = placement
                 return
             }
@@ -579,7 +586,17 @@ private struct CompareIndependentViewport<Scope: Equatable, Row: View>: View {
 
     private func publish(_ row: CompareIndependentRowFrame, fingerprint: String, origin: CompareIndependentScrollOrigin) {
         let crop = (-row.minY * displayScale).rounded() / displayScale
-        let precision = CompareBookmarkPrecision(crop: Double(crop), rowHeight: Double(row.height), layout: fingerprint)
+        // Pixel rounding in a half-point line must not accumulate over
+        // repeated Back and Forward visits to an unchanged layout.
+        let precision: CompareBookmarkPrecision?
+        if let target = pending?.command.anchor, target.verse == row.verse,
+           let saved = target.precision,
+           let delta = saved.correction(layout: fingerprint, rowHeight: Double(row.height), currentCrop: Double(-row.minY)),
+           abs(delta) <= 1 {
+            precision = saved
+        } else {
+            precision = CompareBookmarkPrecision(crop: Double(crop), rowHeight: Double(row.height), layout: fingerprint)
+        }
         guard let anchor = CompareBookmarkAnchor(verse: row.verse, precision: precision),
               anchor != reading.lastAnchor || origin == .peer else { return }
         reading.lastAnchor = anchor

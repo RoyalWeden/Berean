@@ -2,6 +2,18 @@ import CoreGraphics
 import Foundation
 import Observation
 
+/// A ScrollPosition ID anchor aligns the same fraction of a measured row
+/// and its viewport. This keeps the chosen verse attached as a lazy stack
+/// revises its height estimate. A cropped row needs a negative fraction.
+enum CompareRowPlacement {
+    static func anchorY(crop: CGFloat, row: CGFloat, viewport: CGFloat) -> CGFloat? {
+        guard row.isFinite, viewport.isFinite, crop.isFinite, row > 0, viewport > row,
+              (-32...row).contains(crop) else { return nil }
+        let unit = -crop / (viewport - row)
+        return abs(unit) <= 1 ? unit : nil
+    }
+}
+
 enum ComparePresenterBracket {
     /// Named content coordinates can exclude window chrome while ScrollGeometry
     /// includes it. Accept only a measured origin belonging to this layout,

@@ -16,6 +16,23 @@ struct ComparePresentationConfiguration: Equatable {
 
 typealias Bracket = ComparePresenterBracket
 
+for viewport: CGFloat in [325, 650, 844, 1200] {
+    for row: CGFloat in [18, 49.5, 73, 126] {
+        for crop: CGFloat in [-16, -8, -2, 0, 0.5, 9.5, row] {
+            guard let unit = CompareRowPlacement.anchorY(crop: crop, row: row, viewport: viewport) else {
+                fatalError("expected a usable measured row")
+            }
+            precondition(abs(unit * viewport - unit * row + crop) < 0.0001)
+        }
+    }
+}
+for (crop, row, height): (CGFloat, CGFloat, CGFloat) in
+    [(0, 0, 600), (18, 18, 18), (1, 610, 600), (10, 599, 600), (50, 25, 600),
+     (-33, 25, 600), (.nan, 18, 600), (0, .nan, 600), (0, 18, .infinity)] {
+    precondition(CompareRowPlacement.anchorY(crop: crop, row: row, viewport: height) == nil)
+}
+print("Compare row placement passed 112 crop alignments and nine point fallbacks")
+
 // At the top on macOS a 44 pt picker sits below 52 pt of system chrome.
 // The coordinate space can see just the picker, neither inset, or both.
 for header in [CGFloat(44), 56, 64, 88] {
