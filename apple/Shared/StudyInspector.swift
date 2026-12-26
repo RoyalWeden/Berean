@@ -382,7 +382,7 @@ struct StudyInspector: View {
         if panel == .notes {
             VerseNotesView(bookId: source.book, chapter: source.chapter, verse: source.verse,
                            textId: source.text, selectedVerses: Set(source.selected),
-                           allowsChapterScope: true,
+                           allowsChapterScope: true, embeddedInInspector: true,
                            editInSheet: performStudyDestination.map { route in
                                { noteID in route { app.openNote(noteID, fromList: tabId, intent: .currentTab) } }
                            },

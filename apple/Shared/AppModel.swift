@@ -360,6 +360,14 @@ final class AppModel {
     }
 
     private(set) var notes: NotesService?
+    @ObservationIgnored private var cachedStudyReader: StudyNoteReader?
+    var studyNoteReader: StudyNoteReader? {
+        if let cachedStudyReader { return cachedStudyReader }
+        guard let database else { return nil }
+        let reader = StudyNoteReader(databasePath: database.connection.path)
+        cachedStudyReader = reader
+        return reader
+    }
     private(set) var highlights: HighlightsService?
     var highlightsRevision = 0
     private(set) var settingsService: SettingsService?
@@ -487,6 +495,7 @@ final class AppModel {
         searchChapterAvailability.removeAll()
         strongsNotesIndex = nil
         preparedStrongsNotes = nil
+        cachedStudyReader = nil
         NoteTableLayout.releaseCachedImages()
         // Preserve bounded, content-free bookmarks. Dropping them when the
         // phone backgrounds loses the return point and can make distinct

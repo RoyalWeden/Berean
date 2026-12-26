@@ -39,8 +39,10 @@ struct StudyPassageTags: View {
                 }
                 Button { tagging = true } label: {
                     Label(selection.isEmpty ? "Tag Chapter…" : "Tag Selected Verses…", systemImage: "tag")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
                 }
-                .buttonStyle(.interactivePlain)
+                .buttonStyle(OptionButtonStyle())
             }
             if loadedKey == loadKey, !chapterTags.isEmpty {
                 StudyPanelSection("Chapter Tags") { tagChips(chapterTags, chapterOnly: true) }
