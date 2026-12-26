@@ -1,5 +1,9 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC74k.** The Mac sidebar supports local repositioning and splitting with the same gesture. Reusing an existing pane moves it. No tab is duplicated or exported. Phone pairing remains one live document at a time. [Evidence](DESIGN-DELIVERY.md).
+
+**December 26 · CC74j.** Verified 182 ordered pairs from 14 mounted Mac document views, rotating among four split directions. The test uses the split command. PDF and live network video are excluded. Any test covering all type enums is a model check. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74i.** Search In and Compare return now have host-level evidence for explicit KJV, incompatible filters, one-tab navigation and two consecutive returns. Linked mode was tested with a Mac wheel and scripted iPhone offsets. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74h.** Both native editors now reject failed departures and refresh canonical spellings without moving the logical selection. The iPhone verse sheet preserves its position for missing, trashed and malformed links. The shared link resolver checks destinations before navigation. [Evidence](DESIGN-DELIVERY.md).

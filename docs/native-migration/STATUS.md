@@ -1,5 +1,9 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74k.** Mac drag previews and cancellation passed through all 182 pairs. Physical mouse coverage includes a four-pane layout and repositioning an already displayed tab. Remaining edge cases are listed in CC74k. [Evidence](DESIGN-DELIVERY.md).
+
+**December 26 · CC74j.** Mac large-workspace and split-editor regressions have reproducible tests. The native editor no longer accepts inactive input or hides the top of a short note on return. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74i.** Chapter filter recovery and partial-row returns landed on the draft branch. Actual Mac wheel and iPhone filter checks passed. Signed build and device status are tracked separately in HANDOFF. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74h.** Both editors passed the mounted exact-draft, failed-update and retry checks. The route matrix is green at 1,080 Mac and 1,006 iPhone checks. Mac Compare now excludes unrelated wheel input. This is isolated QA. [Evidence](DESIGN-DELIVERY.md).

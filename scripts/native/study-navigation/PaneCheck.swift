@@ -140,9 +140,47 @@ enum StudyPaneCheck {
         log("SCALE 500 tabs · 300 previews · 8 switches · footprintKiB=\(footprintKiB())")
     }
 
+    /// Exercise the production hover and release path in a real window. This
+    /// does not synthesize mouse input. AppKit gesture delivery is a separate check.
+    private static func drop(_ target: Document, beside source: Document, edge: PaneLayout.Edge,
+                             app: AppModel, panes: MacStudyPanes) -> String? {
+        let bounds = panes.pageFrame
+        guard bounds.width > 200, bounds.height > 200 else { return "empty page" }
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        var point = center
+        switch edge {
+        case .left: point.x = bounds.minX + 20
+        case .right: point.x = bounds.maxX - 20
+        case .top: point.y = bounds.minY + 20
+        case .bottom: point.y = bounds.maxY - 20
+        }
+        let order = app.orderedTabs.map(\.id)
+        let payload = PaneTabDragPayload(windowID: panes.window, workspaceID: app.currentSessionId, tabID: target.id)
+        func gesture() -> SidebarTabDrag {
+            SidebarTabDrag(payload: payload, order: .init(rows: [], source: target.id))
+        }
+        let cancelled = gesture()
+        panes.previewDrag(cancelled, at: point, app: app)
+        guard let preview = panes.preview, preview.destination.tabID == target.id, preview.neighbor.tabID == source.id,
+              preview.edge == edge, app.activeTab?.id == source.id, app.orderedTabs.map(\.id) == order else {
+            return "incorrect or mutating preview"
+        }
+        panes.finishDrag(cancelled, at: center, app: app)
+        guard panes.preview == nil, panes.saved == nil, app.activeTab?.id == source.id else {
+            return "neutral release changed layout"
+        }
+        let current = gesture()
+        panes.previewDrag(current, at: point, app: app)
+        guard let proposed = panes.preview else { return "missing second preview" }
+        panes.finishDrag(current, at: point, app: app)
+        guard panes.preview == nil, panes.saved?.layout == proposed.layout else { return "preview and release differ" }
+        return nil
+    }
+
     static func run(_ app: AppModel, panes: MacStudyPanes, log: @MainActor (String) -> Void) async {
         let args = ProcessInfo.processInfo.arguments
-        guard args.contains("--study-73"), args.contains("--panes-74") || args.contains("--pane-scale-74"),
+        let drops = args.contains("--drops-74")
+        guard args.contains("--study-73"), drops || args.contains("--panes-74") || args.contains("--pane-scale-74"),
               UserLibrary.directory.lastPathComponent == "BereanNativeQA-codex-study-73",
               Bundle.main.bundleIdentifier == "com.berean.native.mac.dev",
               let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 650 }) else {
@@ -214,7 +252,14 @@ enum StudyPaneCheck {
                 }
                 await Task.yield()
                 let edge = edges[checks % edges.count]
-                panes.split(target.id, edge, app)
+                if drops {
+                    if let reason = drop(target, beside: source, edge: edge, app: app, panes: panes) {
+                        log("FAIL drop \(label) \(reason)")
+                        return
+                    }
+                } else {
+                    panes.split(target.id, edge, app)
+                }
                 var issue: String?
                 for _ in 0..<30 {
                     try? await Task.sleep(for: .milliseconds(50))
@@ -237,7 +282,8 @@ enum StudyPaneCheck {
             }
             log("PASS \(source.name) · \(checks) pairs")
         }
-        log("PANES \(checks) ordered pairs · \(documents.count) documents · 4 edges")
+        let mode = drops ? "DROPS" : "PANES"
+        log("\(mode) \(checks) ordered pairs · \(documents.count) documents · 4 edges")
     }
 }
 #endif

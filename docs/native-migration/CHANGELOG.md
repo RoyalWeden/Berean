@@ -1,5 +1,9 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC74k.** Drag a tab to the edge of the Mac reading area to see the proposed split. Move to the center to cancel. Notes and search results are easier to read in neighboring panes. Workspace labels skip unnecessary tab previews. [Evidence](DESIGN-DELIVERY.md).
+
+**December 26 · CC74j.** The Mac sidebar reveals the active tab and uses less memory in large workspaces. Closing a nested split keeps you beside the document you removed. Returning to a note preserves its first line. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74i.** A selected chapter can now be widened to the entire book in one tap. Conflicting filters have a direct remedy. Compare remembers a partially read verse more precisely. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74h.** A rejected save keeps the active note in place. Restoring a tab checks the draft before consuming its archive entry. Opening a broken link from a verse note explains the problem in that editor. Mac Compare ignores wheel activity in adjacent columns and the sidebar. [Evidence](DESIGN-DELIVERY.md).

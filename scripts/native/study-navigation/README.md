@@ -23,6 +23,18 @@ The four launches run the route matrix, marker checks, an editor save test and a
 
 The split report should reach 182 ordered pairs from 14 real document views, rotating among the four edges. It checks that the two native views mount without overlapping, the intended tab has focus, only the active note editor accepts edits, and removing the split restores the original tab without changing the order. It exercises the split command directly. Also test dragging a tab from the sidebar, cancelling at the center, resizing the divider and changing focus by clicking the other document. The fixture excludes PDFs and network video.
 
+To exercise the page drop handlers, repeat the same Mac matrix with `"$mac" --study-73 --drops-74`. The `drops` report verifies the preview document and neighbor, edge, neutral release, second valid release and final mounted documents for every pair. This uses the real page geometry and release handlers. Mouse tracking, live preview appearance and sidebar autoscroll still need interactive testing.
+
+For the separate sidebar ordering and edge-scroll checks, run these from the source repository root with the same temporary output directory.
+
+```sh
+swiftc -swift-version 6 -module-cache-path "$stage/sidebar-modules" \
+  Packages/BereanKit/Sources/BereanWorkspace/PaneLayout.swift \
+  apple/BereanMac/SidebarTabDrag.swift scripts/native/sidebar-drag/main.swift \
+  -o "$stage/sidebar-check"
+"$stage/sidebar-check"
+```
+
 For an optional Mac scale check, run `"$mac" --study-73 --pane-scale-74`. Expect a `scale` report with 500 synthetic tabs, 300 validated previews and eight tab switches with unchanged order. Compare the same build configuration, viewport and machine across runs. Whole-process physical footprint and time spent evaluating previews are diagnostic samples. The timings exclude drag event delivery and painting.
 
 ## iPhone Simulator

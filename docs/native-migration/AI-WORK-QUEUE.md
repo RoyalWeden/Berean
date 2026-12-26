@@ -1,5 +1,9 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74k.** Codex owns iPhone pairs and the rapid Compare return fixture. Claude can separately check long sidebar drags with a trackpad, immediate post-launch rendering, VoiceOver, physical phone swipes and Presenter on multiple displays. Update both handoff headers before changing ownership. [Evidence](DESIGN-DELIVERY.md).
+
+**December 26 · CC74j.** Codex owns local split gestures, the scale fixture, Mac note restoration and rapid Compare returns. Claude can independently test VoiceOver with paired editors, physical phone chapter swipes and the audience view across monitors. Read and update HANDOFF at every change of ownership. Do not duplicate active work or merge the review stack. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74i.** Codex owns Mac split interaction, large workspaces and the rapid scroll fixture. Claude can independently check VoiceOver edition values, real phone chapter selection and multi-display audience motion. Keep PDF and non-voice AI out of scope. Read HANDOFF before editing and update it with every verified change. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74h.** Codex owns precise long-column restoration and Search In. Claude can independently verify a rejected save in a paired Mac editor, VoiceOver on bad verse-sheet links, and trackpad momentum on a second display. Start with HANDOFF and the isolated fixture instructions. Add each result, revision, installation state and unfinished check as you go. [Evidence](DESIGN-DELIVERY.md).

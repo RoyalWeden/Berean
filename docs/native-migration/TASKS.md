@@ -1,5 +1,9 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74k.** Use the new drop fixture alongside direct mounting. Check interrupted drags, edge hold, scrolling to a row that began offscreen, immediate post-launch layout and stale targets. Keep PDF deferred. [Evidence](DESIGN-DELIVERY.md).
+
+**December 26 · CC74j.** Retest nested focus with a pinned and a filtered source. Keep a separate check for the narrow-window switcher, duplicate editors and notes with long scroll offsets. The 500-tab sample still shows measurable switch cost. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74i.** Repeat rapid anchored scroll changes under varied load and reflow. Use the isolated workspace for live pane focus, drop, memory and duplicate-editor tests. Keep physical phone checks separate. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74h.** Keep the archived-tab retry, rejected Ctrl-Tab, cross-workspace departure and both invalid-link paths in the release gate. Follow up on Compare lazy measurement drift and Search In incompatibilities. [Evidence](DESIGN-DELIVERY.md).

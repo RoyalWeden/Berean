@@ -1,5 +1,9 @@
 # Native tab-to-page split audit
 
+**December 26 · CC74k.** Supersedes the December 21 provider transport. The active tab drag stays within its window. It never starts an NSItemProvider or exports a tab. Keep the scrolling list as gesture owner, track the pressed row by ID, preview both final rectangles and revalidate on release. Verify the gesture separately from page-handler and direct mount checks. [Evidence](DESIGN-DELIVERY.md).
+
+**December 26 · CC74j.** A removed active pane hands focus to the sibling filling the space. The Mac list realizes visible rows and reuses a validated workspace index while dragging. Cached metadata must expire on tab content or identity changes, including replacing a document in an existing ID. Measure actual editor permissions and origin-relative offsets when checking secondary panes. [Evidence](DESIGN-DELIVERY.md).
+
 December 22 · Recursive sizing preserves preferred ratios through compact fallback. Only the active pane owns editing and navigation. Live Notes lists share a revision snapshot weakly held by AppModel. Verify physical divider and drop interaction separately. [CC68](INTERACTION-AUDIT-2026-12-22.md).
 
 ## December 22 · CC67 live panes
