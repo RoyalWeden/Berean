@@ -1444,6 +1444,18 @@ struct CompareView: View {
     private func comparisonPresentation(_ st: BibleState, _ cols: [CompareColumn], passage: String) -> some View {
         comparisonSelection(st, cols, passage: passage)
         #if os(iOS)
+        // Keep the clock and signal indicators legible in all scroll modes.
+        // Only the status area fades. The glass controls still float above
+        // the text and the scroll view retains its full viewport.
+        .overlay(alignment: .top) {
+            GeometryReader { viewport in
+                ReaderStatusEdge(page: nil)
+                    .frame(height: 96)
+                    .offset(y: -viewport.safeAreaInsets.top)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .toolbar {
             if ownsCurrentCompareToolbar(passage) {
                 ToolbarItem(placement: .principal) {
