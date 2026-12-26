@@ -17,6 +17,14 @@ public enum StudyNoteSort: String, CaseIterable, Sendable {
 public struct StudyNotePage: Equatable, Sendable {
     public let rows: [StudyNoteRow]
     public let totalCount: Int
+    public let offset: Int
+
+    // A return target is a note ID, never a stale numeric index. Align
+    // windows on page boundaries so earlier/later reads do not overlap.
+    fileprivate static func start(_ index: Int?, limit: Int, fallback: Int) -> Int {
+        guard let index, limit > 0 else { return max(0, fallback) }
+        return index - index % limit
+    }
 }
 
 /// A list item only. Open the editor by ID to read the complete saved document.
@@ -81,7 +89,7 @@ extension NotesService {
     /// Match and order every active note before paging, then read bounded
     /// previews for just this page. Count and rows share one database snapshot.
     public func studyNotePage(query: String = "", sort: StudyNoteSort = .verse,
-                              limit: Int = 50, offset: Int = 0) throws -> StudyNotePage {
+                              limit: Int = 50, offset: Int = 0, returningTo: String? = nil) throws -> StudyNotePage {
         try tx {
             let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
             let source: String
@@ -100,17 +108,29 @@ extension NotesService {
                 total = ids.count
             }
 
-            let offset = max(offset, 0)
-            guard limit > 0, offset < total else { return StudyNotePage(rows: [], totalCount: total) }
+            var offset = returningTo == nil ? max(offset, 0) : 0
+            guard limit > 0, offset < total else { return StudyNotePage(rows: [], totalCount: total, offset: offset) }
             let ids: [String]
             if sort == .verse {
                 // Stable sort keeps the newest edit first for equal references.
                 let keys = try db.query("SELECT n.id, n.verse_ref \(source) ORDER BY n.updated_at DESC, n.id", params)
-                ids = try keys.map { row in
+                let ordered = try keys.map { row in
                     (try studyNoteID(row), StudyNoteSort.verseKey(row["verse_ref"]?.string))
-                }.sorted { $0.1 < $1.1 }.dropFirst(offset).prefix(limit).map(\.0)
+                }.sorted { $0.1 < $1.1 }
+                if let returningTo {
+                    offset = StudyNotePage.start(ordered.firstIndex { $0.0 == returningTo }, limit: limit, fallback: 0)
+                }
+                ids = ordered.dropFirst(offset).prefix(limit).map(\.0)
             } else {
                 let date = sort == .modified ? "n.updated_at" : "n.created_at"
+                if let returningTo {
+                    let index = try db.query("""
+                        SELECT position FROM (
+                            SELECT n.id, row_number() OVER (ORDER BY \(date) DESC, n.id) - 1 AS position \(source)
+                        ) WHERE id = ?
+                        """, params + [.text(returningTo)]).first?["position"]?.int
+                    offset = StudyNotePage.start(index, limit: limit, fallback: 0)
+                }
                 ids = try db.query("SELECT n.id \(source) ORDER BY \(date) DESC, n.id LIMIT ? OFFSET ?",
                                    params + [.integer(Int64(limit)), .integer(Int64(offset))]).map(studyNoteID)
             }
@@ -123,7 +143,7 @@ extension NotesService {
                 FROM json_each(?) page CROSS JOIN notes n ON n.id = page.value
                 WHERE n.deleted_at IS NULL ORDER BY page.key
                 """, [.text(Self.jsonArray(ids))]).map(StudyNoteRow.init)
-            return StudyNotePage(rows: rows, totalCount: total)
+            return StudyNotePage(rows: rows, totalCount: total, offset: offset)
         }
     }
 }
@@ -161,10 +181,10 @@ public actor StudyNoteReader {
     }
 
     public func page(passage: StudyNotePassage?, query: String, sort: StudyNoteSort,
-                     limit: Int = 50, offset: Int = 0) throws -> StudyNotePage {
+                     limit: Int = 50, offset: Int = 0, returningTo: String? = nil) throws -> StudyNotePage {
         let service = try notes()
         guard let source = passage else {
-            return try service.studyNotePage(query: query, sort: sort, limit: limit, offset: offset)
+            return try service.studyNotePage(query: query, sort: sort, limit: limit, offset: offset, returningTo: returningTo)
         }
 
         var items = source.selected.isEmpty
@@ -188,8 +208,10 @@ public actor StudyNoteReader {
             items = items.map { ($0, StudyNoteSort.verseKey($0.verseRef)) }
                 .sorted { $0.1 < $1.1 }.map(\.0)
         }
-        let rows = items.dropFirst(max(0, offset)).prefix(max(0, limit)).map(StudyNoteRow.init)
-        return StudyNotePage(rows: rows, totalCount: items.count)
+        let index = returningTo.flatMap { target in items.firstIndex { $0.id == target } }
+        let start = StudyNotePage.start(index, limit: limit, fallback: returningTo == nil ? offset : 0)
+        let rows = items.dropFirst(start).prefix(max(0, limit)).map(StudyNoteRow.init)
+        return StudyNotePage(rows: rows, totalCount: items.count, offset: start)
     }
 
     public func hasConnections(in source: StudyNotePassage) throws -> Bool {

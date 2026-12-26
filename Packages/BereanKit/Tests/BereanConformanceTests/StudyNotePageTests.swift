@@ -39,6 +39,33 @@ import BereanStore
         #expect(try notes.studyNotePage(limit: -1).rows.isEmpty)
     }
 
+    @Test func returnByIdentitySurvivesSortingEditsAndTrash() throws {
+        try db.exec("""
+            WITH RECURSIVE numbers(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM numbers WHERE i < 101)
+            INSERT INTO notes(id, title, content, verse_ref, created_at, updated_at)
+            SELECT printf('n%03d',i), 'Journal', 'record', 'PSA.1.' || i, i, 102 - i FROM numbers;
+            """)
+        for sort in StudyNoteSort.allCases {
+            for query in ["", "rec"] {
+                let selected = try notes.studyNotePage(query: query, sort: sort, limit: 12, returningTo: "n044")
+                #expect(selected.rows.count == 12)
+                #expect(selected.rows.contains { $0.id == "n044" })
+                #expect(selected.offset == (sort == .created ? 48 : 36))
+                let previous = try notes.studyNotePage(query: query, sort: sort, limit: 12, offset: selected.offset - 12)
+                let next = try notes.studyNotePage(query: query, sort: sort, limit: 12, offset: selected.offset + 12)
+                #expect(Set((previous.rows + selected.rows + next.rows).map(\.id)).count == 36)
+            }
+        }
+        try db.exec("UPDATE notes SET updated_at = 1000 WHERE id = 'n044'")
+        #expect(try notes.studyNotePage(sort: .modified, limit: 12, returningTo: "n044").offset == 0)
+        try notes.delete("n044")
+        for sort in StudyNoteSort.allCases {
+            let remaining = try notes.studyNotePage(query: "rec", sort: sort, limit: 12, offset: 100, returningTo: "n044")
+            #expect(remaining.offset == 0 && remaining.rows.count == 12)
+            #expect(!remaining.rows.contains { $0.id == "n044" })
+        }
+    }
+
     @Test func verseOrderUsesFirstAttachmentAndStablePageBoundaries() throws {
         try db.exec("""
             INSERT INTO notes(id, verse_ref, created_at, updated_at) VALUES
@@ -139,6 +166,8 @@ import BereanStore
         let chapterPage = try await reader.page(passage: chapter, query: "", sort: .verse, limit: 2, offset: 1)
         #expect(chapterPage.rows.map(\.id) == ["multi", "second"])
         #expect(chapterPage.totalCount == 4)
+        let last = try await reader.page(passage: chapter, query: "", sort: .verse, limit: 2, returningTo: "hit")
+        #expect(last.offset == 2 && last.rows.last?.id == "hit")
         let before = try await reader.page(passage: nil, query: "water", sort: .modified)
         #expect(before.rows.map(\.id) == ["hit"])
         try writer.exec("BEGIN")
