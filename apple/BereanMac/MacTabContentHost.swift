@@ -24,20 +24,7 @@ struct MacTabContentHost: View {
                                 ToolbarSpacer(.flexible, placement: .primaryAction)
                             }
                             ToolbarItem(placement: .primaryAction) {
-                                Menu {
-                                    Picker("Layout", selection: Binding(get: { layout }, set: { v in
-                                        guard isActiveBibleTab else { return }
-                                        app.update(tab.id) { t in
-                                            guard t.tabType == .bible else { return }
-                                            var s = BibleState(t.state)
-                                            s.scriptureLayout = v.rawValue
-                                            if v == .standard { s.rightPanelOpen = true }
-                                            t.state = s.merged(into: t.state)
-                                        }
-                                    })) { ForEach(ScriptureLayout.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) } }
-                                        .pickerStyle(.inline)
-                                } label: { Label("Layout", systemImage: layout.symbol) }
-                                .menuIndicator(.hidden)
+                                ScriptureLayoutMenu(tabId: tab.id)
                             }
                         }
                     }

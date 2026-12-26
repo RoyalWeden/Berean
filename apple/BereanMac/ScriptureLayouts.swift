@@ -59,6 +59,82 @@ enum ScriptureLayout: String, CaseIterable, Identifiable {
     var usesInspector: Bool { self == .standard }
 }
 
+/// These three shortcuts only change presentation. A reader can retain a
+/// comparison, split inspector assignments, scroll and custom metadata in Read.
+struct ScripturePresentation: Equatable {
+    enum Mode: String, CaseIterable {
+        case read = "Read", study = "Study", compare = "Compare"
+
+        var symbol: String {
+            switch self {
+            case .read: "book"
+            case .study: "sidebar.right"
+            case .compare: "rectangle.split.2x1"
+            }
+        }
+    }
+
+    let layout: String
+    let inspector: Bool
+    let comparing: Bool
+
+    init(_ state: JSObject) {
+        layout = state["scriptureLayout"]?.stringValue?.string ?? ScriptureLayout.standard.rawValue
+        inspector = state["rightPanelOpen"]?.boolValue ?? false
+        comparing = state["compareMode"]?.boolValue ?? false
+    }
+
+    init(mode: Mode) {
+        layout = ScriptureLayout.standard.rawValue
+        inspector = mode == .study
+        comparing = mode == .compare
+    }
+
+    init(preset: ScriptureLayout, current: Self) {
+        layout = preset.rawValue
+        switch preset {
+        case .reading, .scriptureFocus: inspector = false; comparing = false
+        case .standard: inspector = true; comparing = current.comparing
+        case .compareNotes: inspector = current.inspector; comparing = true
+        default: inspector = current.inspector; comparing = current.comparing
+        }
+    }
+
+    var mode: Mode? {
+        guard layout == ScriptureLayout.standard.rawValue else { return nil }
+        return comparing ? .compare : (inspector ? .study : .read)
+    }
+
+    func apply(to state: inout JSObject) {
+        state["scriptureLayout"] = .string(JSString(layout))
+        state["rightPanelOpen"] = .bool(inspector)
+        if comparing { state["compareMode"] = .bool(true) }
+        else { state.remove("compareMode") }
+    }
+}
+
+extension WindowPanes {
+    /// Reconcile against the original reader, even after the new tab received
+    /// focus. Selecting the new tab first in the old tree would replace the reader.
+    /// A narrow window uses the canvas's existing switchable-pane presentation.
+    func addingLookup(_ lookup: String, beside reader: String, tabs: [BereanWorkspace.Tab]) throws -> Self {
+        guard let target = layout.panes.first(where: { $0.id == layout.focusedPaneID && $0.tabID == reader }),
+              tabs.contains(where: { $0.id == reader && $0.tabType == .bible }),
+              tabs.contains(where: { $0.id == lookup && ($0.tabType == .lexicon || $0.tabType == .bible) }) else {
+            throw PaneLayout.Failure.staleTab
+        }
+        var next = try Self(workspace: workspace, tabs: tabs, active: reader, previous: self)
+        guard next.layout == layout else { throw PaneLayout.Failure.staleTab }
+        let sizes = next.minimums
+        try next.history.transition(in: next.documents) { trial, live in
+            try trial.perform(.insert(tabID: lookup, paneID: UUID().uuidString, splitID: UUID().uuidString,
+                                      beside: target.id, edge: .right),
+                              liveTabIDs: live, in: Self.minimum, minimums: sizes, presentation: .focused)
+        }
+        return next
+    }
+}
+
 /// Enough room for navigation controls and study tools at the narrowest supported widths.
 enum MacLayoutLimits {
     static let sidebarMinimum: CGFloat = 240
@@ -82,11 +158,10 @@ struct StudyPanel: View {
                                        textId: st.translation, selectedVerses: Set(app.studySelectedVerses(in: tabId, state: st)),
                                        allowsChapterScope: true)
             case .lexicon:
-                let key = StudyPanelSlots.lexiconKey(in: state)
-                StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: key)
-                    .onChange(of: app.studyStrongsVerses(in: tabId, state: st)) { _, verses in
-                        guard !verses.isEmpty, app.findTab(tabId)?.state[key] != nil else { return }
-                        app.update(tabId, recordHistory: false) { $0.state.remove(key) }
+                let selection = StudyWordSelection(source: StudyPassage(app, tab: tabId, reader: st), state: state)
+                StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: selection.slot, passage: selection.source)
+                    .onChange(of: selection) { old, current in
+                        current.clearPreviousEntry(after: old, in: app)
                     }
             case .crossrefs: CrossRefsView(bookId: st.bookId, chapter: st.chapter, verse: app.studyVerse(in: tabId, state: st),
                               textId: st.translation, selectedVerses: app.studySelectedVerses(in: tabId, state: st),
@@ -123,5 +198,89 @@ struct ScriptureLayoutView: View {
         case .lexiconCrossref: HSplitView { VSplitView { scripture; panel(.notes) }; VSplitView { panel(.lexicon); panel(.crossrefs) }.frame(idealWidth: 360) }
         case .splitBottom: VSplitView { scripture; HSplitView { panel(.notes); panel(.lexicon) } }
         }
+    }
+}
+
+/// Keep the frequently used views one click away. The nested menu keeps all
+/// legacy layouts, including split panel configurations from older workspaces.
+struct ScriptureLayoutMenu: View {
+    @Environment(AppModel.self) private var app
+    let tabId: String
+    @State private var previous: (workspace: String, tab: String, choice: ScripturePresentation)?
+
+    var body: some View {
+        let workspace = app.currentSessionId
+        let current = ScripturePresentation(app.findTab(tabId)?.state ?? JSObject())
+        let preset = ScriptureLayout(rawValue: current.layout)
+        let name = current.mode?.rawValue ?? preset?.title ?? "Custom Layout"
+        Menu {
+            ForEach(ScripturePresentation.Mode.allCases, id: \.self) { mode in
+                Button {
+                    apply(.init(mode: mode), replacing: current, in: workspace)
+                } label: {
+                    Label(mode.rawValue, systemImage: current.mode == mode ? "checkmark" : mode.symbol)
+                }
+                .accessibilityAddTraits(current.mode == mode ? .isSelected : [])
+            }
+            Divider()
+            Menu("More Layouts", systemImage: "rectangle.3.group") {
+                if let previous, previous.workspace == workspace, previous.tab == tabId, previous.choice != current {
+                    let title = ScriptureLayout(rawValue: previous.choice.layout)?.title ?? "Custom Layout"
+                    Button("Restore \(title)", systemImage: "arrow.uturn.backward") {
+                        apply(previous.choice, replacing: current, in: workspace)
+                    }
+                    Divider()
+                }
+                ForEach(ScriptureLayout.allCases) { layout in
+                    Button {
+                        apply(.init(preset: layout, current: current), replacing: current, in: workspace)
+                    } label: {
+                        Label(layout.title, systemImage: preset == layout && current.mode != .read ? "checkmark" : layout.symbol)
+                    }
+                }
+            }
+        } label: {
+            Label("Layout", systemImage: current.mode?.symbol ?? preset?.symbol ?? "rectangle.3.group")
+        }
+        .menuIndicator(.hidden)
+        .accessibilityValue(Text(name))
+        .help("Layout · \(name)")
+    }
+
+    private func apply(_ target: ScripturePresentation, replacing current: ScripturePresentation, in workspace: String) {
+        guard app.currentSessionId == workspace, let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible,
+              ScripturePresentation(tab.state) == current, target != current else { return }
+        if current.mode == nil { previous = (workspace, tabId, current) }
+        app.update(tabId, recordHistory: false) { target.apply(to: &$0.state) }
+    }
+}
+
+extension MacStudyPanes {
+    /// The ordinary visit APIs own history, defaults and edition-aware jumps.
+    /// Only this explicit action requests a fresh document beside the source.
+    func openBeside(_ app: AppModel, readerID: String, passage: ResolvedPassage, word: String?) {
+        guard session == nil, let reader = app.activeTab, reader.id == readerID, reader.tabType == .bible,
+              let origin = preferred(app), app.mayChangePane() else { return }
+        for item in origin.layout.panes where item.tabID != readerID {
+            guard let tab = app.findTab(item.tabID) else { continue }
+            if let word {
+                guard tab.tabType == .lexicon, tab.state["strongsNum"]?.stringValue?.string == word else { continue }
+            } else if !passage.isShown(in: tab) { continue }
+            app.select(tab.id, in: tab.spaceId)
+            return
+        }
+        let type: TabType = word == nil ? .bible : .lexicon
+        let trial = BereanWorkspace.Tab(id: UUID().uuidString, spaceId: word == nil ? .scripture : .lexicon,
+                                        type: type.rawValue, title: "")
+        guard (try? origin.addingLookup(trial.id, beside: readerID, tabs: app.session.allTabs + [trial])) != nil else {
+            app.userMessage = "Close a pane before opening another lookup."
+            return
+        }
+        if let word { app.openLexicon(word, from: reader, intent: .newTab) }
+        else { app.visitScripture(passage, intent: .newTab) }
+        guard origin.workspace == app.currentSessionId, let fresh = app.activeTab, fresh.tabType == type,
+              !origin.documents.liveTabIDs.contains(fresh.id) else { return }
+        do { saved = try origin.addingLookup(fresh.id, beside: readerID, tabs: app.session.allTabs) }
+        catch { app.userMessage = "The layout changed. The lookup opened in its own tab." }
     }
 }

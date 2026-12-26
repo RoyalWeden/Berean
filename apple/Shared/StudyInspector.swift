@@ -8,8 +8,13 @@ private extension InspectorTool {
     var title: String {
         switch self {
         case .notes: "Notes"
+        #if os(macOS)
+        case .lexicon: "Words"
+        case .crossrefs: "References"
+        #else
         case .lexicon: "Lexicon"
         case .crossrefs: "Cross Refs"
+        #endif
         }
     }
 }
@@ -47,6 +52,67 @@ extension StudyPanelSlots {
     }
 }
 
+/// Snapshot the *passage* only. A held inspector can still navigate between
+/// words without writing an old verse selection into the current chapter.
+struct StudyPassage: Equatable {
+    struct Owner: Equatable {
+        let workspace: String
+        let tab: String
+    }
+
+    let owner: Owner
+    let book: String
+    let chapter: Int
+    let text: String
+    var verse: Int?
+    var selected: [Int]
+
+    @MainActor init(_ app: AppModel, tab: String, reader: BibleState) {
+        owner = Owner(workspace: app.currentSessionId, tab: tab)
+        book = reader.bookId
+        chapter = reader.chapter
+        text = reader.translation
+        verse = app.studyVerse(in: tab, state: reader)
+        selected = app.studySelectedVerses(in: tab, state: reader)
+    }
+
+    var words: [Int] { selected.isEmpty ? (verse.map { [$0] } ?? []) : selected }
+
+    var passage: ResolvedPassage {
+        let focus = verse.flatMap { selected.isEmpty || selected.contains($0) ? $0 : nil } ?? selected.min()
+        return ResolvedPassage(textId: text, bookId: book, chapter: chapter, verse: focus,
+                               verseGroups: consecutiveVerseRuns(Set(selected)))
+    }
+
+    @MainActor func isCurrent(in app: AppModel) -> Bool {
+        guard app.currentSessionId == owner.workspace, let tab = app.activeTab,
+              tab.id == owner.tab, tab.tabType == .bible else { return false }
+        return self == StudyPassage(app, tab: tab.id, reader: BibleState(tab.state))
+    }
+}
+
+/// A window inspector survives tab changes. Retire a previous word lookup
+/// only for a fresh selection in the same reader, never for a newly focused tab.
+struct StudyWordSelection: Equatable {
+    let source: StudyPassage
+    let slot: JSString
+    let entry: String?
+
+    init(source: StudyPassage, state: JSObject) {
+        self.source = source
+        slot = StudyPanelSlots.lexiconKey(in: state)
+        entry = state[slot]?.stringValue?.string
+    }
+
+    @MainActor func clearPreviousEntry(after old: Self, in app: AppModel) {
+        guard source.owner == old.source.owner, source.words != old.source.words, !source.words.isEmpty,
+              slot == old.slot, let entry, entry == old.entry, source.isCurrent(in: app),
+              let state = app.activeTab?.state, StudyPanelSlots.lexiconKey(in: state) == slot,
+              state[slot]?.stringValue?.string == entry else { return }
+        app.clearLexiconEntry(in: source.owner.tab, key: slot)
+    }
+}
+
 /// The Scripture tab's study panel for Notes, Lexicon, and Cross References.
 struct StudyInspector: View {
     @Environment(AppModel.self) private var app
@@ -55,6 +121,8 @@ struct StudyInspector: View {
     @AppStorage("crossrefSource") private var crossRefSource = "tske"
 
     #if os(macOS)
+    @Environment(MacStudyPanes.self) private var panes: MacStudyPanes?
+    @State private var held: StudyPassage?
     @State private var dragToken = UUID()
     @State private var dropOnSecondary: Bool?
     #endif
@@ -62,33 +130,42 @@ struct StudyInspector: View {
     var body: some View {
         let state = app.findTab(tabId)?.state ?? JSObject()
         let reader = BibleState(state)
+        let live = StudyPassage(app, tab: tabId, reader: reader)
+        #if os(macOS)
         let slots = StudyPanelSlots(state)
-        let lexiconKey = StudyPanelSlots.lexiconKey(in: state)
+        let source = displayed(live)
+        #else
+        let source = live
+        #endif
+        let selection = StudyWordSelection(source: source, state: state)
         Group {
             #if os(macOS)
-            if let secondary = slots.secondary {
-                VSplitView {
-                    pane(slots.primary, tabs: slots.primaryTabs, reader: reader, lexiconKey: lexiconKey, secondary: false)
-                        .frame(minHeight: 120)
-                    pane(secondary, tabs: slots.secondaryTabs, reader: reader, lexiconKey: lexiconKey, secondary: true)
-                        .frame(minHeight: 120)
+            VStack(spacing: 0) {
+                passageHeader(source, live: live, word: visibleWord(in: state, slots: slots))
+                if let secondary = slots.secondary {
+                    VSplitView {
+                        pane(slots.primary, tabs: slots.primaryTabs, reader: reader, selection: selection, secondary: false)
+                            .frame(minHeight: 120)
+                        pane(secondary, tabs: slots.secondaryTabs, reader: reader, selection: selection, secondary: true)
+                            .frame(minHeight: 120)
+                    }
+                } else {
+                    pane(slots.primary, tabs: InspectorTool.allCases, reader: reader, selection: selection, secondary: false)
                 }
-            } else {
-                pane(slots.primary, tabs: InspectorTool.allCases, reader: reader, lexiconKey: lexiconKey, secondary: false)
             }
+            .onChange(of: live.owner) { held = nil }
             #else
             pane(InspectorTool(rawValue: reader.rightPanelTab) ?? .lexicon, tabs: InspectorTool.allCases,
-                 reader: reader, lexiconKey: lexiconKey, secondary: false)
+                 reader: reader, selection: selection, secondary: false)
             #endif
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .onChange(of: app.studyStrongsVerses(in: tabId, state: reader)) { _, verses in
-            guard !verses.isEmpty, app.findTab(tabId)?.state[lexiconKey] != nil else { return }
-            app.clearLexiconEntry(in: tabId, key: lexiconKey)
+        .onChange(of: selection) { old, current in
+            current.clearPreviousEntry(after: old, in: app)
         }
     }
 
-    private func pane(_ panel: InspectorTool, tabs: [InspectorTool], reader: BibleState, lexiconKey: JSString, secondary: Bool) -> some View {
+    private func pane(_ panel: InspectorTool, tabs: [InspectorTool], reader: BibleState, selection: StudyWordSelection, secondary: Bool) -> some View {
         VStack(spacing: 0) {
             #if os(macOS)
             macPaneHeader(panel, tabs: tabs, secondary: secondary)
@@ -121,16 +198,75 @@ struct StudyInspector: View {
             .padding(.bottom, 4)
             #endif
             Divider()
-            panelContent(panel, st: reader, lexiconKey: lexiconKey)
+            panelContent(panel, st: reader, selection: selection)
                 .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 
+    private var ownsReader: Bool {
+        app.activeTab?.id == tabId && app.activeTab?.tabType == .bible
+    }
+
     private func focusTool(_ tool: InspectorTool) {
+        guard ownsReader else { return }
         app.update(tabId, recordHistory: false) { StudyPanelSlots.focus(tool, in: &$0.state) }
     }
 
     #if os(macOS)
+    private func displayed(_ live: StudyPassage) -> StudyPassage {
+        guard let held, held.owner == live.owner else { return live }
+        return held
+    }
+
+    private func passageHeader(_ source: StudyPassage, live: StudyPassage, word: String?) -> some View {
+        let holding = held?.owner == live.owner
+        let passage = source.passage
+        let title = passage.label + (source.text == "lxx" ? " LXX" : "")
+        let description = "\(passage.label) · \(textInfo(source.text).name)"
+        let beside = "Open \(word ?? title) Beside"
+        return HStack(spacing: 8) {
+            Text(title)
+                .font(.callout.weight(.semibold))
+                .lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(description)
+                .accessibilityAddTraits(.isHeader)
+                .help(description)
+            Picker("Study passage", selection: Binding(get: { holding }, set: { hold in
+                guard live.isCurrent(in: app), displayed(live) == source else { return }
+                held = hold ? live : nil
+            })) {
+                Text("Follow").tag(false)
+                Text("Hold").tag(true)
+            }
+            .labelsHidden().pickerStyle(.segmented).fixedSize()
+            .help(holding ? "Holding \(description). Choose Follow to return to the reader." : "Follow the reader, or hold this passage while you read elsewhere.")
+            if let panes {
+                Button {
+                    guard live.isCurrent(in: app), displayed(live) == source,
+                          let state = app.activeTab?.state else { return }
+                    let slots = StudyPanelSlots(state)
+                    guard word == visibleWord(in: state, slots: slots) else { return }
+                    panes.openBeside(app, readerID: tabId, passage: passage, word: word)
+                } label: {
+                    Label(beside, systemImage: "rectangle.split.2x1")
+                        .labelStyle(.iconOnly).frame(width: 28, height: 28).optionHover()
+                }
+                .buttonStyle(.interactivePlain)
+                .help(beside)
+                .accessibilityIdentifier("Study.OpenBeside")
+            }
+        }
+        .padding(.horizontal, 12).padding(.top, 9)
+    }
+
+    private func visibleWord(in state: JSObject, slots: StudyPanelSlots) -> String? {
+        guard slots.primary == .lexicon || slots.secondary == .lexicon,
+              let entry = state[StudyPanelSlots.lexiconKey(in: state)]?.stringValue?.string,
+              !entry.isEmpty else { return nil }
+        return entry
+    }
+
     private func macPaneHeader(_ panel: InspectorTool, tabs: [InspectorTool], secondary: Bool) -> some View {
         HStack(spacing: 6) {
             HStack(spacing: 2) {
@@ -161,7 +297,7 @@ struct StudyInspector: View {
         .background(dropOnSecondary == secondary ? Color.accentColor.opacity(0.13) : .clear)
         .contentShape(.rect)
         .dropDestination(for: String.self) { items, _ in
-            guard let payload = items.first,
+            guard ownsReader, let payload = items.first,
                   let tool = InspectorTool.allCases.first(where: { dragPayload($0) == payload }) else { return false }
             let slots = StudyPanelSlots(app.findTab(tabId)?.state ?? JSObject())
             if secondary {
@@ -205,6 +341,7 @@ struct StudyInspector: View {
     }
 
     private func changeSlots(_ change: (inout StudyPanelSlots) -> Void) {
+        guard ownsReader else { return }
         app.update(tabId, recordHistory: false) { tab in
             var slots = StudyPanelSlots(tab.state)
             let oldKey = StudyPanelSlots.lexiconKey(in: tab.state)
@@ -219,27 +356,46 @@ struct StudyInspector: View {
     }
     #endif
 
-    @ViewBuilder private func panelContent(_ panel: InspectorTool, st: BibleState, lexiconKey: JSString) -> some View {
+    @ViewBuilder private func panelContent(_ panel: InspectorTool, st: BibleState, selection: StudyWordSelection) -> some View {
+        let source = selection.source
         if panel == .notes {
-            VerseNotesView(bookId: st.bookId, chapter: st.chapter, verse: app.studyVerse(in: tabId, state: st),
-                           textId: st.translation, selectedVerses: Set(app.studySelectedVerses(in: tabId, state: st)),
+            VerseNotesView(bookId: source.book, chapter: source.chapter, verse: source.verse,
+                           textId: source.text, selectedVerses: Set(source.selected),
                            allowsChapterScope: true,
                            editInSheet: performStudyDestination.map { route in
                                { noteID in route { app.openNote(noteID, fromList: tabId, intent: .currentTab) } }
                            },
                            showNoteCrossReferences: { verse, selected in
-                               guard app.findTab(tabId) != nil else { return }
-                               app.focusStudyVerse(verse, in: tabId, selectedVerses: selected.sorted())
-                               crossRefSource = "notes"
-                               focusTool(.crossrefs)
+                               showReferences(for: source, verse: verse, selected: selected.sorted())
                            })
         } else if panel == .crossrefs {
-            CrossRefsView(bookId: st.bookId, chapter: st.chapter, verse: app.studyVerse(in: tabId, state: st),
-                          textId: st.translation, selectedVerses: app.studySelectedVerses(in: tabId, state: st),
+            CrossRefsView(bookId: source.book, chapter: source.chapter, verse: source.verse,
+                          textId: source.text, selectedVerses: source.selected,
                           sourceTabID: tabId, performDestination: performStudyDestination)
         } else {
-            StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: lexiconKey, performDestination: performStudyDestination)
+            StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: selection.slot,
+                                performDestination: performStudyDestination, passage: source)
         }
+    }
+
+    private func showReferences(for source: StudyPassage, verse: Int?, selected: [Int]) {
+        guard ownsReader, app.currentSessionId == source.owner.workspace else { return }
+        #if os(macOS)
+        if var snapshot = held, snapshot.owner == source.owner {
+            guard snapshot == source else { return }
+            snapshot.verse = verse
+            snapshot.selected = selected
+            held = snapshot
+        } else {
+            guard source.isCurrent(in: app) else { return }
+            app.focusStudyVerse(verse, in: tabId, selectedVerses: selected)
+        }
+        #else
+        guard source.isCurrent(in: app) else { return }
+        app.focusStudyVerse(verse, in: tabId, selectedVerses: selected)
+        #endif
+        crossRefSource = "notes"
+        focusTool(.crossrefs)
     }
 }
 
@@ -250,8 +406,11 @@ struct StudyLexiconContent: View {
     let lexiconKey: JSString
     var performDestination: ((@escaping () -> Void) -> Void)?
 
+    var passage: StudyPassage?
+
     var body: some View {
-        let verses = app.studyStrongsVerses(in: tabId, state: reader)
+        let source = passage ?? StudyPassage(app, tab: tabId, reader: reader)
+        let verses = source.words
         if let id = app.findTab(tabId)?.state[lexiconKey]?.stringValue?.string {
             let canGoBack = app.canGoBackInLexicon(tabId: tabId, key: lexiconKey)
             LexiconEntryView(strongsId: id, tabId: tabId, model: app, compact: true,
@@ -262,8 +421,8 @@ struct StudyLexiconContent: View {
                              }) : nil)
                 .id(tabId + "|" + lexiconKey.string + "|" + ChapterEdition(reader).key + "|" + id)
         } else if !verses.isEmpty {
-            SelectedVersesStrongsView(tabId: tabId, bookId: reader.bookId, chapter: reader.chapter,
-                                      textId: reader.translation, verses: verses)
+            SelectedVersesStrongsView(tabId: tabId, bookId: source.book, chapter: source.chapter,
+                                      textId: source.text, verses: verses)
         } else {
             ContentUnavailableView("No word selected", systemImage: "character.book.closed",
                                    description: Text("Select a verse or tap a Strong’s number."))
