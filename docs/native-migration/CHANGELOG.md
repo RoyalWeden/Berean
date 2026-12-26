@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC74f.** Personal cross references now share formatted context at the reference. Back on iPhone remembers where a moving chapter actually was, including selected verses. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74e.** Opening a large set of tabs takes less work. Reading a chapter no longer waits for long notes to be scanned for references. Moving a tab keeps the current workspace in place. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74c.** Keep both Study panes through Go To. Show long definitions and reverse references clearly. Archive searches and edition switching now read less data. [Evidence](DESIGN-DELIVERY.md).

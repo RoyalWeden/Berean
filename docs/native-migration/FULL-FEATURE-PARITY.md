@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC74f.** Study connections now use the source sentence, with individual passage actions retained. Moving UIKit viewport returns passed in Simulator. Physical rapid flick timing and the outstanding Compare Presenter checks remain open. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74e.** Tested cross-workspace moves with duplicate names and the final Mac tab. Long references retain legacy contexts, clickable ranges, chapter markers and edition-aware reverse links. Rich source excerpts remain open. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74c.** Verified held study routes, Back, original inverse TSK links, recovery of partial archives and exact chapter availability (Sirach 0, sparse Joshua A and Baruch 6 / Letter of Jeremiah). Hosted compiler validation and hardware interaction remain separate. [Evidence](DESIGN-DELIVERY.md).

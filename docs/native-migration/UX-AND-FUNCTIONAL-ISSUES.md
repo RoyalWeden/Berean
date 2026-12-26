@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC74f.** Fixed stale Back positions during scroll and the extra outgoing frame on a slow chapter. A 1.3 s delayed neighbor still briefly showed white then the old page again. Preserve the destination cue through readiness. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74e.** Resolved the repeated workspace work in the tab menu. My Notes still copies a cropped raw source string to the reference list. Test bold text, wiki aliases and a citation after a long paragraph. Check a fling followed immediately by Back and Forward for a stale viewport. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74c.** Reproduced and corrected loss of the second held tool and stale unheld definitions. Longest Greek definition fits the narrow Mac fixture. The limited incoming TSK list reflects imported data. Preserve its direction label. [Evidence](DESIGN-DELIVERY.md).
