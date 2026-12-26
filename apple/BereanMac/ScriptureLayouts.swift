@@ -262,7 +262,7 @@ struct ScriptureLayoutMenu: View {
         guard app.currentSessionId == workspace, let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible,
               ScripturePresentation(tab.state) == current, target != current else { return }
         if current.mode == nil { previous = (workspace, tabId, current) }
-        app.update(tabId, recordHistory: false) { target.apply(to: &$0.state) }
+        app.changeStudyLayout(in: tabId) { target.apply(to: &$0) }
     }
 }
 

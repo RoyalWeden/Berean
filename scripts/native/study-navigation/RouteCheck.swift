@@ -373,6 +373,42 @@ enum StudyRouteCheck {
             expect(entry() == "H433", "tab Forward lost the Hebrew definition")
             app.goBackInLexicon(tabId: target.id, key: key)
             expect(entry() == "H430", "panel Back lost Hebrew history on Forward")
+            #if os(macOS)
+            let secondary: JSString = "rightPanelLexiconEntryB"
+            app.navigateLexicon("H433", in: target.id)
+            func moveWords(_ second: Bool) {
+                app.changeStudyLayout(in: target.id) { state in
+                    var slots = StudyPanelSlots(state)
+                    slots.move(.lexicon, toSecondary: second)
+                    slots.write(to: &state)
+                }
+            }
+            func layout(_ preset: ScriptureLayout) {
+                app.changeStudyLayout(in: target.id) { state in
+                    let target = ScripturePresentation(preset: preset, current: ScripturePresentation(state))
+                    target.apply(to: &state)
+                }
+            }
+            moveWords(true)
+            expect(entry() == nil && app.activeTab?.state[secondary]?.stringValue?.string == "H433",
+                   "split lost the current definition")
+            expect(app.canGoBackInLexicon(tabId: target.id, key: secondary) &&
+                   !app.canGoBackInLexicon(tabId: target.id, key: key), "split left word trail in old pane")
+            app.goBackInLexicon(tabId: target.id, key: key)
+            app.goBackInLexicon(tabId: target.id, key: secondary)
+            expect(app.activeTab?.state[secondary]?.stringValue?.string == "H430", "split lost panel Back")
+            layout(.studyGrid)
+            expect(entry() == "H430" && app.lexiconBackReturnsToVerses(tabId: target.id, key: key),
+                   "dedicated layout lost split lookup")
+            app.navigateLexicon("H433", in: target.id)
+            layout(.standard)
+            expect(app.activeTab?.state[secondary]?.stringValue?.string == "H433",
+                   "split did not receive updated definition from dedicated layout")
+            moveWords(false)
+            app.goBackInLexicon(tabId: target.id, key: key)
+            expect(entry() == "H430" && !app.canGoBackInLexicon(tabId: target.id, key: secondary),
+                   "moving Words home lost history or left a stale trail")
+            #endif
             expect(app.session.allTabs.count == count && app.activeTab?.id == target.id, "panel traversal changed tabs")
         }
         // Opening an inspector match must not lose a query, the actual note

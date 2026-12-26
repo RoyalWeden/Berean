@@ -387,16 +387,10 @@ struct StudyInspector: View {
 
     private func changeSlots(_ change: (inout StudyPanelSlots) -> Void) {
         guard ownsReader else { return }
-        app.update(tabId, recordHistory: false) { tab in
-            var slots = StudyPanelSlots(tab.state)
-            let oldKey = StudyPanelSlots.lexiconKey(in: tab.state)
+        app.changeStudyLayout(in: tabId) { state in
+            var slots = StudyPanelSlots(state)
             change(&slots)
-            slots.write(to: &tab.state)
-            let newKey = StudyPanelSlots.lexiconKey(in: tab.state)
-            if oldKey != newKey {
-                tab.state[newKey] = tab.state[oldKey]
-                tab.state.remove(oldKey)
-            }
+            slots.write(to: &state)
         }
     }
     #endif

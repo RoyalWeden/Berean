@@ -2827,6 +2827,29 @@ final class AppModel {
     // Panel history is local to a reader and its active slot, never tab Back history.
     private var lexiconPanelHistory: [String: [String: [String]]] = [:]
 
+    #if os(macOS)
+    /// A split pane and a dedicated layout use different legacy keys for Words.
+    /// Move the definition and its return trail together, even when a different
+    /// tool is currently in front and the Words view is not mounted.
+    func changeStudyLayout(in tabID: String, _ change: (inout JSObject) -> Void) {
+        guard let tab = activeTab, tab.id == tabID, tab.tabType == .bible else { return }
+        let old = StudyPanelSlots.lexiconKey(in: tab.state)
+        var new = old
+        update(tabID, recordHistory: false) { target in
+            change(&target.state)
+            new = StudyPanelSlots.lexiconKey(in: target.state)
+            if old != new {
+                target.state[new] = target.state[old]
+                target.state.remove(old)
+            }
+        }
+        if old != new, var stacks = lexiconPanelHistory[tabID] {
+            stacks[new.string] = stacks.removeValue(forKey: old.string)
+            lexiconPanelHistory[tabID] = stacks.isEmpty ? nil : stacks
+        }
+    }
+    #endif
+
     func canGoBackInLexicon(tabId: String, key: JSString) -> Bool {
         !(lexiconPanelHistory[tabId]?[key.string] ?? []).isEmpty
     }
@@ -2849,6 +2872,8 @@ final class AppModel {
     }
 
     func goBackInLexicon(tabId: String, key: JSString) {
+        guard let tab = activeTab, tab.id == tabId, tab.tabType == .bible,
+              StudyPanelSlots.lexiconKey(in: tab.state) == key else { return }
         var entries = lexiconPanelHistory[tabId]?[key.string] ?? []
         let previous = entries.popLast() ?? ""
         lexiconPanelHistory[tabId, default: [:]][key.string] = entries
