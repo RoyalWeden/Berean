@@ -1,5 +1,4 @@
 import CryptoKit
-import TipKit
 import SwiftUI
 import BereanCore
 import BereanBible
@@ -633,10 +632,15 @@ struct CompareColumn: Identifiable {
             value.objectValue.flatMap { CompareColumn(id: index, record: $0, anchor: anchor) }
         }
         if !valid.isEmpty { return valid }
-        return [
-            CompareColumn(id: 0, text: anchor.translation, anchor: anchor),
-            CompareColumn(id: 1, text: anchor.translation == "lxx" ? "kjva" : "lxx", anchor: anchor)
-        ]
+        // Before the asynchronous availability check only the source is known.
+        // History and Presenter must not see an invented translation meanwhile.
+        return [CompareColumn(id: 0, text: anchor.translation, anchor: anchor)]
+    }
+
+    static func hasSavedColumns(in state: JSObject) -> Bool {
+        state["compareColumns"]?.arrayValue?.contains {
+            $0.objectValue?["textId"]?.stringValue != nil
+        } == true
     }
 
     var bookmarkColumn: CompareBookmarkColumn? {
@@ -687,6 +691,36 @@ private struct CompareSelectionCell: Hashable {
     let book: String
     let chapter: Int
     let verse: Int
+}
+
+/// A gap belongs to the alignment, never to a verse selection or clipboard.
+private struct CompareGap: View {
+    let title: String
+    let detail: String
+    @State private var explaining = false
+
+    var body: some View {
+        Button { explaining.toggle() } label: {
+            Label(title, systemImage: "info.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(minHeight: 32)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.interactivePlain)
+        .optionHover()
+        .accessibilityHint(detail)
+        .help(detail)
+        .popover(isPresented: $explaining) {
+            Text(detail).font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(idealWidth: 230, maxWidth: 245, alignment: .leading)
+                .padding(14)
+                #if os(iOS)
+                .presentationCompactAdaptation(.popover)
+                #endif
+        }
+    }
 }
 
 private struct CompareSelectionBounds: PreferenceKey {
@@ -805,6 +839,7 @@ struct CompareView: View {
     let tabId: String
     #if os(iOS)
     var readerControls: AnyView? = nil
+    var readerDock: IOSReaderDock? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var scriptureTypeScale = 1.0
     #endif
@@ -872,6 +907,7 @@ struct CompareView: View {
     @State private var chapterHighlights = ChapterAnnotationSnapshot<EditionChapter, [Int: [Highlight]]>()
     @State private var loadedPassage: String?
     @State private var eligibleComparisonEditions = Set<String>()
+    @State private var canLinkScrolling = false
     @State private var compareWidth: CGFloat = 0
     @State private var compareHeight: CGFloat = 0
     @State private var comparisonSafeBottom: CGFloat = 0
@@ -1111,15 +1147,21 @@ struct CompareView: View {
         let alignedOffset: CGFloat?
     }
 
+    private func canAlign(_ column: CompareColumn, to source: BibleState) -> Bool {
+        column.follows(source) && CompareEditionPolicy.compatibleSection(
+            source.bookId, chapter: source.chapter, from: source.translation, to: column.text)
+    }
+
     private func comparisonLayout(_ columns: [CompareColumn], source: BibleState, width: CGFloat,
                                   syncing: Bool? = nil) -> ComparisonLayout {
-        let following = columns.allSatisfy { $0.follows(source) }
+        let following = columns.allSatisfy { canAlign($0, to: source) }
+        let linked = (syncing ?? syncScrolling) && (columns.count < 2 || canLinkScrolling)
         #if os(iOS)
         // Compact screens keep real columns; horizontal overflow supplies their
         // reading width instead of changing the comparison into stacked texts.
-        return following && (syncing ?? syncScrolling) ? .aligned : .independent
+        return following && linked ? .aligned : .independent
         #else
-        if canShowIndependentPanes(width: width, count: columns.count), !(syncing ?? syncScrolling) || !following {
+        if canShowIndependentPanes(width: width, count: columns.count), !linked || !following {
             return .independent
         }
         return following ? .aligned : .stacked
@@ -1162,11 +1204,24 @@ struct CompareView: View {
     }
     #endif
 
+    private struct LoadRequest: Equatable {
+        let passage: String
+        let initialVisit: UInt64?
+    }
+
     var body: some View {
         let st = state, cols = columns
         let passage = passageKey(st, cols)
+        let isNew = app.activeTab?.id == tabId && !CompareColumn.hasSavedColumns(in: app.activeTab?.state ?? JSObject())
+        let request = LoadRequest(passage: passage, initialVisit: isNew ? app.navigationGestureGeneration : nil)
         comparisonPresentation(st, cols, passage: passage)
-            .task(id: passage) { await load(st, cols, passage: passage) }
+            .task(id: request) {
+                if let visit = request.initialVisit {
+                    await installInitialColumns(st, passage: passage, visit: visit)
+                } else {
+                    await load(st, cols, passage: passage)
+                }
+            }
             .task(id: "\(passage)|\(loadedPassage ?? "")|\(app.highlightsRevision)") {
                 guard !Task.isCancelled, isLoadedComparison(passage) else { return }
                 refreshChapterHighlights(cols)
@@ -1189,7 +1244,6 @@ struct CompareView: View {
             } else {
                 let visible = cols.filter { availableColumnIDs.contains($0.id) }
                 VStack(spacing: 0) {
-                    TipView(CompareTip()).padding(.horizontal, 12).padding(.top, 8)
                     unavailableColumns(cols)
                     annotationWarning(cols, passage: passage)
                     if visible.isEmpty {
@@ -1275,18 +1329,24 @@ struct CompareView: View {
             selectionOutlines(bounds)
         }
         .overlay(alignment: .bottom) {
-            if !comparisonSelectedRows.isEmpty {
-                GeometryReader { geometry in
-                    DeferredCompareSelectionBar {
-                        AnyView(comparisonSelectionBar)
-                    }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, geometry.safeAreaInsets.bottom)
-                        #if os(iOS)
-                        .padding(.bottom, ReaderFloatingControls.bottomPadding * 2)
-                        #endif
+            #if os(iOS)
+            if comparisonSelectedRows.isEmpty {
+                readerDock?.navigation
+            } else {
+                VStack(spacing: 0) {
+                    readerDock?.notice
+                    DeferredCompareSelectionBar { AnyView(comparisonSelectionBar) }
                 }
             }
+            #else
+            if !comparisonSelectedRows.isEmpty {
+                GeometryReader { geometry in
+                    DeferredCompareSelectionBar { AnyView(comparisonSelectionBar) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, geometry.safeAreaInsets.bottom)
+                }
+            }
+            #endif
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { comparisonSafeBottom = $0 }
         .coordinateSpace(name: comparisonOverlayCoordinate)
@@ -1359,6 +1419,7 @@ struct CompareView: View {
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: ScriptureView.readerBarSpacing) {
                         readerControls
+                        movementControl(cols, passage: passage)
                         manageTranslations(st, cols)
                             .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
@@ -1373,6 +1434,7 @@ struct CompareView: View {
         #if os(macOS)
         .toolbar {
             if ownsMacToolbar(passage) {
+                ToolbarItem(placement: .principal) { movementControl(cols, passage: passage) }
                 ToolbarItem(placement: .primaryAction) { manageTranslations(st, cols) }
             }
         }
@@ -1500,6 +1562,66 @@ struct CompareView: View {
         return chapters
     }
 
+    private func chooseAnotherPassage(_ passage: String) {
+        guard ownsCurrentCompareToolbar(passage) else { return }
+        let current = columns
+        guard current.count < 4 else { return }
+        let column = CompareColumn(id: (current.map(\.id).max() ?? -1) + 1, text: state.translation, anchor: state)
+        openColumnPicker(for: column, on: .sheet, adding: true)
+    }
+
+    /// The two pickers own their passages. One shared control owns scrolling.
+    /// When only the source exists the same space goes to adding a passage.
+    @ViewBuilder private func movementControl(_ columns: [CompareColumn], passage: String) -> some View {
+        if loadedPassage == passage {
+            let count = availableColumnIDs.count
+            if count == 1 && columns.count == 1 {
+                Button { chooseAnotherPassage(passage) } label: {
+                    movementLabel("Choose Passage", systemImage: "plus")
+                }
+                .buttonStyle(.interactivePlain)
+                .clickableCursor()
+                .help("Choose another passage to read beside this chapter")
+            } else if canShowIndependentPanes(width: compareWidth, count: count) {
+                let linked = canLinkScrolling && syncScrolling
+                Button {
+                    guard ownsCurrentCompareToolbar(passage), canLinkScrolling else { return }
+                    setSyncScrolling(!syncScrolling)
+                } label: {
+                    movementLabel(linked ? "Linked" : "Independent",
+                                  systemImage: linked ? "link" : "arrow.up.and.down")
+                }
+                .buttonStyle(.interactivePlain)
+                .disabled(!canLinkScrolling)
+                .clickableCursor(canLinkScrolling)
+                .accessibilityLabel("Compare scrolling")
+                .accessibilityValue(linked ? "Linked" : "Independent")
+                .accessibilityHint(canLinkScrolling ? "Switch between linked and independent scrolling" : "These passages have no matching verses")
+                .help(!canLinkScrolling ? "These passages have no matching verses"
+                    : linked ? "Scroll each passage independently" : "Scroll matching verses together")
+            }
+        }
+    }
+
+    private func movementLabel(_ title: String, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .labelStyle(.titleAndIcon)
+            .font(.subheadline.weight(.medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            #if os(iOS)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .contentShape(.capsule)
+            .glassEffectCompat(interactive: true)
+            #else
+            .padding(.horizontal, 8)
+            .frame(minHeight: 30)
+            .contentShape(.capsule)
+            .optionHover()
+            #endif
+    }
+
     private func manageTranslations(_ st: BibleState, _ cols: [CompareColumn]) -> some View {
         let passage = passageKey(st, cols)
         let additions = availableTexts.filter { text in
@@ -1511,11 +1633,6 @@ struct CompareView: View {
             Button("Exit Compare", systemImage: "rectangle") { exitCompareKeepingColumns(st, columns: cols) }
             Divider()
             #endif
-            if canShowIndependentPanes(width: compareWidth, count: cols.count) {
-                Toggle("Sync Scrolling", isOn: Binding(get: { syncScrolling }, set: { enabled in
-                    setSyncScrolling(enabled)
-                }))
-            }
             Menu("Add Translation", systemImage: "plus") {
                 ForEach(additions) { text in
                     Button(text.name) { setColumns(cols + [CompareColumn(id: (cols.last?.id ?? -1) + 1, text: text.id, anchor: st)]) }
@@ -1523,17 +1640,9 @@ struct CompareView: View {
             }
             .disabled(cols.count >= 4 || additions.isEmpty)
             Button("Add Another Passage…", systemImage: "book.badge.plus") {
-                guard ownsCurrentCompareToolbar(passage) else { return }
-                let current = columns
-                if let unavailable = current.first(where: { !availableColumnIDs.contains($0.id) }) {
-                    openColumnPicker(for: unavailable, on: .sheet)
-                } else {
-                    let column = CompareColumn(id: (current.map(\.id).max() ?? -1) + 1,
-                                               text: state.translation, anchor: state)
-                    openColumnPicker(for: column, on: .sheet, adding: true)
-                }
+                chooseAnotherPassage(passage)
             }
-            .disabled(cols.count >= 4 && cols.allSatisfy { availableColumnIDs.contains($0.id) })
+            .disabled(cols.count >= 4)
             Menu("Change Column Passage", systemImage: "book") {
                 ForEach(cols) { column in
                     Button(column.label) { openColumnPicker(for: column, on: .sheet) }
@@ -1796,15 +1905,18 @@ struct CompareView: View {
         if !unavailable.isEmpty {
             VStack(spacing: 4) {
                 ForEach(unavailable) { column in
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(column.label).font(.callout.weight(.medium))
-                            Text("This edition has no chapter here.").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
+                    HStack(spacing: 6) {
+                        Text("\(column.label) unavailable")
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("\(column.label) is unavailable")
+                        Spacer(minLength: 0)
                         Button("Choose Passage") { openColumnPicker(for: column, on: .sheet) }
-                            .buttonStyle(.bordered)
-                            .frame(minHeight: 44)
+                            .font(.subheadline.weight(.medium))
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: controlSize)
+                            .accessibilityHint("This saved chapter is unavailable in its edition")
                         Button("Remove Unavailable Column", systemImage: "xmark") {
                             let remaining = columns.filter { $0.id != column.id }
                             if !remaining.isEmpty, remaining.allSatisfy({ !availableColumnIDs.contains($0.id) }) {
@@ -1817,12 +1929,11 @@ struct CompareView: View {
                             }
                         }
                         .labelStyle(.iconOnly).buttonStyle(.interactivePlain)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: controlSize, minHeight: controlSize)
                     }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            Divider()
+            .padding(.horizontal, 14)
         }
     }
 
@@ -1850,18 +1961,24 @@ struct CompareView: View {
         return heading
     }
 
+    private func installInitialColumns(_ source: BibleState, passage: String, visit: UInt64) async {
+        let companion = await CompareEditionPolicy.companion(book: source.bookId, chapter: source.chapter,
+                                                             source: source.translation, bible: app.bible)
+        guard !Task.isCancelled, app.navigationGestureGeneration == visit, ownsCurrentCompareToolbar(passage),
+              let tab = app.activeTab, !CompareColumn.hasSavedColumns(in: tab.state) else { return }
+        var defaults = CompareColumn.resolved(in: tab.state)
+        if let companion { defaults.append(CompareColumn(id: 1, text: companion, anchor: source)) }
+        var configured = tab.state
+        let records = defaults.map { JSValue.object($0.record) } + (tab.state["compareColumns"]?.arrayValue ?? [])
+        configured["compareColumns"] = .array(records)
+        let repaired = CompareViewports.repairColumnIDs(in: configured)
+        app.update(tabId, recordHistory: false) { $0.state["compareColumns"] = repaired["compareColumns"] }
+    }
+
     private func materializeBookmarkColumns() {
         guard let tab = app.activeTab, tab.id == tabId, tab.tabType == .bible,
-              BibleState(tab.state).compareMode else { return }
-        var configured = tab.state
-        if configured["compareColumns"]?.arrayValue?.contains(where: {
-            $0.objectValue?["textId"]?.stringValue != nil
-        }) != true {
-            var records = CompareColumn.resolved(in: configured).map { JSValue.object($0.record) }
-            records.append(contentsOf: configured["compareColumns"]?.arrayValue ?? [])
-            configured["compareColumns"] = .array(records)
-        }
-        let repaired = CompareViewports.repairColumnIDs(in: configured)
+              BibleState(tab.state).compareMode, CompareColumn.hasSavedColumns(in: tab.state) else { return }
+        let repaired = CompareViewports.repairColumnIDs(in: tab.state)
         guard let columns = repaired["compareColumns"], columns != tab.state["compareColumns"] else { return }
         app.update(tabId, recordHistory: false) { $0.state["compareColumns"] = columns }
     }
@@ -1932,17 +2049,33 @@ struct CompareView: View {
                 app.recordCompareBookmark(for: tabId, scope: .independent(visit.column), anchor: anchor)
             }
         }
-        guard origin == .user, previous != verse, syncScrolling, drivesScrollSync(column.id) else { return }
+        guard origin == .user, previous != verse, canLinkScrolling, syncScrolling, drivesScrollSync(column.id) else { return }
         for destination in columns where destination.id != column.id {
-            let projected = PassageAliases.map(column.book, chapter: column.chapter, from: column.text, to: destination.text)
-            guard destination.book == column.book || destination.address == projected,
-                  let mapped = PsalmSuperscription.synchronizedVerse(column.book, chapter: column.chapter, verse: verse,
-                                from: column.text, destinationChapter: destination.chapter, to: destination.text),
-                  let match = correspondingVerse(mapped, in: destination),
+            guard let mapped = linkedVerse(verse, from: column, to: destination),
+                  let match = CompareEditionPolicy.exactVerse(mapped, in: independentRows[destination.id] ?? []),
                   independentVisibleVerses[destination.id] != match,
                   let target = CompareBookmarkAnchor(verse: match) else { continue }
             independentScrollCommands[destination.id] = .init(anchor: target, origin: .peer)
         }
+    }
+
+    private func linkedVerse(_ verse: Int, from column: CompareColumn, to destination: CompareColumn) -> Int? {
+        CompareEditionPolicy.linkedVerse(verse, source: column.address, from: column.text,
+                                         destination: destination.address, to: destination.text)
+    }
+
+    private func hasLinkedVerses(_ cols: [CompareColumn], rows: [Int: [ChapterVerseRow]]) -> Bool {
+        let available = rows.mapValues { Set($0.map(\.verseNum)) }
+        for source in cols {
+            guard let numbers = available[source.id], !numbers.isEmpty else { continue }
+            for target in cols where source.id != target.id {
+                guard let other = available[target.id], !other.isEmpty else { continue }
+                if numbers.contains(where: { number in
+                    linkedVerse(number, from: source, to: target).map(other.contains) == true
+                }) { return true }
+            }
+        }
+        return false
     }
 
     private func ownsIndependentColumn(_ column: CompareColumn, scope: ViewportScope) -> Bool {
@@ -2542,7 +2675,7 @@ struct CompareView: View {
     private func independentJumpTarget(_ column: CompareColumn, source: BibleState) -> Int? {
         guard column.follows(source), let verse = source.verse,
               let mapped = mappedVerse(verse, in: column, source: source) else { return nil }
-        return correspondingVerse(mapped, in: column)
+        return CompareEditionPolicy.exactVerse(mapped, in: independentRows[column.id] ?? [])
     }
 
     private func drivesScrollSync(_ column: Int) -> Bool {
@@ -2772,7 +2905,17 @@ struct CompareView: View {
 
     private func columnPassageButton(_ column: CompareColumn) -> some View {
         let chapter = Reference.readerChapterLabel(column.book, column.chapter, textId: column.text)
-        let edition = ChapterMap.isLxx(column.text) ? "LXX" : ""
+        let edition = textInfo(column.text)
+        let selected = selectedPassage?.column == column.id && selectedPassage?.destination == column.historyKey
+            && !compareSelection.verses.isEmpty
+        let pinned = column.isPinned || !column.follows(state)
+        let identity = HStack(spacing: 3) {
+            if selected { Image(systemName: "checkmark.circle.fill") }
+            if pinned { Image(systemName: "pin.fill") }
+            Text(edition.short).lineLimit(1).truncationMode(.middle)
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
         return Button {
             #if os(macOS)
             openColumnPicker(for: column, on: .popover(column.id))
@@ -2781,33 +2924,34 @@ struct CompareView: View {
             #endif
         } label: {
             #if os(iOS)
-            let title = Text(Reference.phonePassageTitle(column.book, column.chapter, textId: column.text))
-                .font(.subheadline.weight(.semibold))
-            let qualifier = Text(edition.isEmpty ? "" : " LXX")
-                .font(.caption2.weight(.medium)).foregroundColor(.secondary)
-            Text("\(title)\(qualifier)")
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.center)
-                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
-                .contentShape(.rect)
+            VStack(spacing: 1) {
+                Text(chapter)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .truncationMode(.middle)
+                identity
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
+            .contentShape(.rect)
             #else
-            let title = Text(chapter).fontWeight(.semibold)
-            let qualifier = Text(edition.isEmpty ? "" : "  LXX")
-                .font(.caption.weight(.medium)).foregroundColor(.secondary)
-            Text("\(title)\(qualifier)")
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .padding(.horizontal, 5)
-                .frame(minHeight: 32)
-                .contentShape(.rect)
+            HStack(spacing: 7) {
+                Text(chapter).fontWeight(.semibold)
+                    .lineLimit(1).truncationMode(.middle)
+                identity.layoutPriority(1)
+            }
+            .padding(.horizontal, 5)
+            .frame(minHeight: 32)
+            .contentShape(.rect)
             #endif
         }
         #if os(macOS)
         .clickableCursor()
         #endif
-        .accessibilityLabel("\(chapter), \(textInfo(column.text).name). Choose passage or text")
-        .help("Choose book, chapter or text — search every text or see history")
+        .accessibilityLabel("\(chapter), \(edition.name). Choose passage or text")
+        .accessibilityValue([selected ? "Selected verses" : nil, pinned ? "Pinned" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .help("Choose book, chapter or text · \(edition.name)")
     }
 
     #if os(iOS)
@@ -3117,6 +3261,31 @@ struct CompareView: View {
         return editionMarkedReference(label, textId: column.text)
     }
 
+    /// The alternate reference is a reading aid for the focused verse only.
+    /// Verify the destination is on screen in this comparison before labeling it.
+    private func alternateReference(_ row: ChapterVerseRow, in column: CompareColumn) -> String? {
+        guard compareSelection.focus == row.verseNum,
+              selectionNumbers(in: column, chapter: row.chapter).contains(row.verseNum) else { return nil }
+        for other in columns where other.id != column.id && other.text != column.text {
+            guard let mapped = PsalmSuperscription.verseCounterpart(row.bookId, chapter: row.chapter,
+                    verse: row.verseNum, from: column.text, to: other.text),
+                  other.book == PassageAliases.map(row.bookId, chapter: row.chapter,
+                    from: column.text, to: other.text).bookId else { continue }
+            let candidates = selectionRows(in: other, chapter: mapped.chapter)
+            guard let match = candidates.first(where: { $0.verseNum == mapped.verse }),
+                  match.bookId != row.bookId || match.chapter != row.chapter ||
+                  match.readerVerseNumbers != row.readerVerseNumbers else { continue }
+            var reference = match.readerReferenceLabel(textId: other.text)
+            if row.readerVerseNumbers.count > 1,
+               let last = candidates.last(where: { CompareEditionPolicy.includedInPrevious(row,
+                    edition: column.text, opposite: $0, from: other.text) }), last.verseNum > match.verseNum {
+                reference += "–" + last.readerVerseLabel
+            }
+            return textInfo(other.text).short + " · " + reference
+        }
+        return nil
+    }
+
     private func comparisonVerseBody(_ row: ChapterVerseRow, column: CompareColumn, state: BibleState, showsControls: Bool = true, dimsDragSource: Bool = true) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
@@ -3133,6 +3302,11 @@ struct CompareView: View {
                     .environment(\.openURL, strongsAction(for: row, textId: column.text))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contextMenu { comparisonVerseActions(row, column: column) }
+                if let reference = alternateReference(row, in: column) {
+                    Label(reference, systemImage: "arrow.left.arrow.right")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityLabel("Corresponding passage, \(reference)")
+                }
             }
             if showsControls { comparisonVerseControls(row, column: column) }
         }
@@ -3224,8 +3398,23 @@ struct CompareView: View {
             .background { presenterCellMeasurement(row, text: column.text, source: presenterSource) }
             #endif
         } else {
-            Text("—").foregroundStyle(.tertiary)
+            comparisonGap(verse, in: column)
         }
+    }
+
+    private func comparisonGap(_ key: Int, in column: CompareColumn) -> some View {
+        let edition = textInfo(column.text).short
+        if let previous = rows[key - 1]?[column.id], let opposite = rows[key],
+           columns.contains(where: { peer in
+               guard let row = opposite[peer.id] else { return false }
+               return CompareEditionPolicy.includedInPrevious(previous, edition: column.text,
+                                                               opposite: row, from: peer.text)
+           }) {
+            return CompareGap(title: "See " + previous.readerVerseLabel,
+                detail: "\(edition) combines these verses in one passage. Select verse \(previous.readerVerseLabel) above to read or copy the whole text.")
+        }
+        return CompareGap(title: "No match",
+            detail: "There is no separate matching verse here in \(edition). The text in the other column keeps its own numbering.")
     }
 
     @ViewBuilder private func presenterCellMeasurement(_ row: ChapterVerseRow, text: String,
@@ -3407,15 +3596,14 @@ struct CompareView: View {
 
     private var comparisonActionClearance: CGFloat {
         // Reserve the end of the scroll range even when the floating row disappears.
-        // The iPhone overlay adds two more bottom paddings above the dock.
         #if os(iOS)
-        let extra = 2 * ReaderFloatingControls.bottomPadding
+        return max(readerDock?.clearance ?? 0, ReaderFloatingControls.selectionHeight)
+            + comparisonSafeBottom + ReaderFloatingControls.readingGap
         #else
-        let extra: CGFloat = 0
-        #endif
-        let fallback = ReaderFloatingControls.selectionHeight + extra + comparisonSafeBottom + ReaderFloatingControls.readingGap
+        let fallback = ReaderFloatingControls.selectionHeight + comparisonSafeBottom + ReaderFloatingControls.readingGap
         guard let frame = selectionBarFrame, frame.minY.isFinite, compareHeight > 0 else { return fallback }
         return max(fallback, compareHeight - frame.minY + ReaderFloatingControls.readingGap)
+        #endif
     }
 
     private var comparisonSelectionLabel: String {
@@ -3516,6 +3704,13 @@ struct CompareView: View {
                                                                target: selectedPassage, selection: compareSelection)
     }
 
+    #if os(iOS)
+    private var comparisonStudyLabel: String {
+        guard let target = selectedPassage else { return comparisonSelectionLabel }
+        return "\(comparisonSelectionLabel) · \(textInfo(target.edition.text).short)"
+    }
+    #endif
+
     private func comparisonActionRow(compact: Bool) -> some View {
         HStack(spacing: ReaderFloatingControls.actionSpacing) {
             Button(copiedSelection ? "Copied" : "Copy Verses", systemImage: copiedSelection ? "checkmark" : "doc.on.doc",
@@ -3541,6 +3736,9 @@ struct CompareView: View {
                 Image(systemName: "highlighter").modifier(VerseActionControlAppearance()).accessibilityLabel("Highlight")
             }
             .modifier(VerseActionMenuChrome()).help("Highlight selected verses")
+            #if os(iOS)
+            readerDock?.goButton
+            #endif
             #if os(macOS)
             if !compact {
             Button("Tag Verses", systemImage: "tag") { tagComparisonSelection() }
@@ -3553,6 +3751,9 @@ struct CompareView: View {
             }
             #endif
             Menu {
+                #if os(iOS)
+                Text(comparisonStudyLabel)
+                #endif
                 let share = comparisonShare
                 if let share {
                     Button("Copy Reference", systemImage: "number") {
@@ -3575,10 +3776,16 @@ struct CompareView: View {
                     ShareLink(item: share, preview: SharePreview(share.reference)) { Label("Share Selected Verses", systemImage: "square.and.arrow.up") }
                 }
             } label: {
+                #if os(iOS)
+                IOSSelectionStudyLabel(source: comparisonStudyLabel)
+                #else
                 Image(systemName: "ellipsis").modifier(VerseActionControlAppearance()).accessibilityLabel("More Verse Actions")
+                #endif
             }
             .modifier(VerseActionMenuChrome()).help("More verse actions")
+            #if os(macOS)
             Divider().frame(height: 16)
+            #endif
             Button("Clear Selection", systemImage: "xmark", action: clearComparisonSelection)
                 .buttonStyle(VerseActionButtonStyle())
                 #if os(macOS)
@@ -3686,6 +3893,10 @@ struct CompareView: View {
         if anchor.bookId == "JOL", anchor.chapter == 3, ChapterMap.isLxx(anchor.translation), ChapterMap.isKjv(edition) {
             return false
         }
+        // Only the mapped ending of Brenton Malachi 3 belongs to KJV Malachi 4.
+        if anchor.bookId == "MAL", anchor.chapter == 4, ChapterMap.isKjv(anchor.translation), ChapterMap.isLxx(edition) {
+            return false
+        }
         return true
     }
 
@@ -3706,17 +3917,10 @@ struct CompareView: View {
         guard !Task.isCancelled else { return }
         // Available following columns can still form a grid if an unavailable
         // pinned column remains in the saved configuration.
-        let canAlign = cols.allSatisfy { $0.follows(st) || independent[$0.id]?.isEmpty != false }
-        for column in cols where canAlign && column.follows(st) {
+        let canAlignGrid = cols.allSatisfy { canAlign($0, to: st) || independent[$0.id]?.isEmpty != false }
+        for column in cols where canAlignGrid && canAlign(column, to: st) {
             let edition = column.text
-            var chapters = PassageAliases.equivalentChapters(st.bookId, chapter: st.chapter, from: st.translation, to: edition)
-            if ChapterMap.isLxx(st.translation), ChapterMap.isKjv(edition) {
-                if st.bookId == "JON", st.chapter == 2 { chapters.insert(.init(bookId: st.bookId, chapter: 1), at: 0) }
-                if st.bookId == "MAL", st.chapter == 3 { chapters.append(.init(bookId: st.bookId, chapter: 4)) }
-            } else if st.bookId == "JON", st.chapter == 1,
-                      ChapterMap.isKjv(st.translation), ChapterMap.isLxx(edition) {
-                chapters.append(.init(bookId: st.bookId, chapter: 2))
-            }
+            let chapters = CompareEditionPolicy.alignedChapters(st.bookId, chapter: st.chapter, from: st.translation, to: edition)
 
             for address in chapters {
                 let chapter = address.chapter
@@ -3727,7 +3931,10 @@ struct CompareView: View {
                 for row in chapterRows {
                     if let mapped = PsalmSuperscription.verseCounterpart(address.bookId, chapter: chapter, verse: row.verseNum,
                                                                 from: edition, to: st.translation) {
-                        if mapped.chapter == ChapterEdition(st).address.chapter { out[mapped.verse, default: [:]][column.id] = row }
+                        if mapped.chapter == ChapterEdition(st).address.chapter {
+                            let key = CompareEditionPolicy.alignedKey(for: row, from: edition, to: st.translation, mapped: mapped)
+                            out[key, default: [:]][column.id] = row
+                        }
                     } else if chapter == column.chapter,
                               allowsSameNumberAlignment(from: edition, to: st),
                               PsalmSuperscription.verseCounterpart(st.bookId, chapter: st.chapter, verse: row.verseNum,
@@ -3763,6 +3970,7 @@ struct CompareView: View {
         rows = out
         independentRows = independent
         eligibleComparisonEditions = Set(eligible)
+        canLinkScrolling = canAlignGrid ? out.values.contains { $0.count > 1 } : hasLinkedVerses(cols, rows: independent)
         applyColumnViewportArrival(for: passage, source: arrival, columns: cols)
         loadedPassage = passage
         restoreComparisonSelection(arrival, columns: columns, passage: passage)
@@ -4135,7 +4343,7 @@ struct CompareView: View {
         return presentation.panes.map { pane in
             ComparePresenterMotionScope(workspaceID: visit.workspaceID, tabID: visit.tabID, owner: visit.owner,
                 navigationGeneration: visit.generation, configuration: visit.configuration, layout: layout.rawValue,
-                rendering: "\(rendering)|\(displayScale)|\(prefersStackedComparison)|\(comparisonActionClearance)|\(shared.viewport.historyRevision)",
+                rendering: "\(rendering)|\(displayScale)|\(prefersStackedComparison)|\(comparisonActionClearance)|\(shared.viewport.historyRevision?.uuidString ?? "live")",
                 columnIdentity: pane.column.id, columnDestination: pane.column.destination, edition: pane.column.edition)
         }
     }

@@ -760,9 +760,7 @@ struct ScriptureView: View {
     #if os(iOS)
     var findRequest: Int = 0
     var editionFlipRequest: Int = 0
-    var dockClearance: CGFloat = 0
-    var onFindVisibilityChanged: ((Bool) -> Void)? = nil
-    var sideBySideReaderControls = false
+    var readerDock: IOSReaderDock? = nil
     @State private var chapterSwipe = ChapterSwipeDeck()
     #endif
     private enum CopyAction {
@@ -993,7 +991,7 @@ struct ScriptureView: View {
         Group {
             if st.compareMode {
                 #if os(iOS)
-                CompareView(tabId: tabId, readerControls: AnyView(iosPassageControls(st)))
+                CompareView(tabId: tabId, readerControls: AnyView(iosPassageControls(st)), readerDock: readerDock)
                 #else
                 CompareView(tabId: tabId)
                 #endif
@@ -1135,23 +1133,131 @@ struct ScriptureView: View {
 
     @ViewBuilder func chapterBody(_ st: BibleState) -> some View {
         let chapter = chapterKey(st)
+        // Keep observation, overlays and the native viewport in separately
+        // checked expressions. The full modifier chain times out on Xcode 26.
+        chapterControls(st, chapter: chapter)
+        .onChange(of: editionSelectionNotice(for: st)?.id) { shownEditionSelectionNotice = nil }
+        .onChange(of: SelectionDestination(st)) { _, destination in
+            let appliedLocally = pendingSelectionDestination == destination
+            pendingSelectionDestination = nil
+            if appliedLocally { return }
+            guard loadedChapter == chapter else { return }
+            applyPassageSelection(st)
+        }
+        .onChange(of: app.findTab(tabId)?.state["nativeSelectedVerses"]) {
+            guard loadedChapter == chapter, pendingSelectionDestination == nil else { return }
+            applyPassageSelection(st, onlyIfChanged: true)
+        }
+        .onChange(of: app.scriptureJumpRequest?.revision) {
+            guard loadedChapter == chapter, consumeVerseJump(for: st) else { return }
+            applyPassageSelection(st)
+        }
+        .onChange(of: historyRestore(for: st)?.revision, initial: true) { _, revision in
+            if revision != nil { scrollTarget = nil }
+        }
+        .onChange(of: chapter) { _, _ in
+            if app.readerChromeHidden {
+                withAnimation(reduceMotion ? nil : .snappy) { app.readerChromeHidden = false }
+            }
+        }
+        .onDisappear { app.readerChromeHidden = false }
+        .onChange(of: app.chapterStepRequest) { _, request in
+            guard let request, request.tabId == tabId else { return }
+            app.chapterStepRequest = nil
+            step(request.delta)
+        }
+        .task(id: chapter) {
+            if loadedChapter != chapter { _ = await app.readerChapter(ChapterEdition(st)) }
+            let destination = state
+            guard !Task.isCancelled, chapterKey(destination) == chapter else { return }
+            let isVerseJump = consumeVerseJump(for: destination)
+            if isVerseJump || storedSelectionScope != selectionScope {
+                applyPassageSelection(destination, restoringReader: !isVerseJump)
+            }
+        }
+    }
+
+    private func chapterControls(_ st: BibleState, chapter: String) -> some View {
         let editionNotice = editionSelectionNotice(for: st)
         let showActions = loadedChapter == chapter && !verses.isEmpty && (!selection.isEmpty || editionNotice != nil)
         #if os(iOS)
-        // Find replaces the dock, not the selection. Keep it next to the
-        // keyboard and float actions just above its actual Dynamic Type height.
-        let shareBottomRow = !chapterFindVisible && sideBySideReaderControls && dockClearance > 0
-        let controlsHeight = chapterFindVisible ? chapterFindHeight + 8 : dockClearance
-        let endSpace = ReaderFloatingControls.selectionHeight
-        let bottomClearance = shareBottomRow ? max(endSpace, controlsHeight) : endSpace + controlsHeight
-        let actionAlignment: Alignment = shareBottomRow ? .bottomLeading : .bottom
-        let showFloatingActions = showActions
+        // Find remains directly above the keyboard. The same reserve at the
+        // end of the chapter accommodates selection and ordinary navigation.
+        let findHeight = chapterFindVisible ? chapterFindHeight + 8 : 0
+        let bottomClearance = max(readerDock?.clearance ?? 0, ReaderFloatingControls.selectionHeight) + findHeight
         #else
-        let actionSpace = showActions ? ReaderFloatingControls.selectionHeight : 0
-        let bottomClearance = actionSpace
-        let actionAlignment: Alignment = .bottom
-        let showFloatingActions = showActions
+        let bottomClearance = ReaderFloatingControls.selectionHeight
         #endif
+        return chapterViewport(st, chapter: chapter, bottomClearance: bottomClearance)
+        .overlay(alignment: chapterPull?.direction == -1 ? .top : .bottom) {
+            if let pull = chapterPull, let target = pullDestination(pull.direction, from: st) {
+                let destination = Reference.readerChapterLabel(target.book, target.chapter, textId: target.text)
+                #if os(iOS)
+                chapterPullPreview(pull, target: target, title: destination)
+                    .padding(pull.direction < 0 ? .top : .bottom, pull.direction < 0 ? 10 : 10 + bottomClearance)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(reduceMotion ? .opacity : .move(edge: pull.direction < 0 ? .top : .bottom).combined(with: .opacity))
+                #else
+                Label(pull.ready ? "Release to open \(destination)" : "Pull for \(destination)",
+                      systemImage: pull.direction < 0 ? "chevron.up" : "chevron.down")
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .glassEffectCompat()
+                    .padding(pull.direction < 0 ? .top : .bottom, pull.direction < 0 ? 16 : 16 + bottomClearance)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                #endif
+            }
+        }
+        .onChange(of: ChapterEdition(st)) { _, edition in
+            chapterPull = nil
+            #if os(iOS)
+            chapterSwipe.reset()
+            #endif
+            if chapterStepArrival?.chapter != edition { chapterStepArrival = nil }
+            #if os(macOS)
+            if chapterFindVisible { closeChapterFind() }
+            #endif
+        }
+        #if os(iOS)
+        .onChange(of: app.navigationGestureVisit) { chapterSwipe.reset() }
+        .onDisappear { chapterSwipe.reset() }
+        #endif
+        .overlay(alignment: .bottom) {
+            #if os(iOS)
+            if showActions {
+                VStack(spacing: 0) {
+                    if !chapterFindVisible { readerDock?.notice }
+                    DeferredVerseActionContent {
+                        AnyView(selectionBar(st, editionNotice: editionNotice))
+                    }
+                }
+                .padding(.bottom, findHeight)
+            } else if !chapterFindVisible {
+                readerDock?.navigation
+            }
+            #else
+            if showActions {
+                DeferredVerseActionContent {
+                    AnyView(selectionBar(st, editionNotice: editionNotice))
+                }
+            }
+            #endif
+        }
+        #if os(iOS)
+        .overlay {
+            GeometryReader { viewport in
+                ChapterSwipeCard(deck: chapterSwipe, bottomInset: viewport.safeAreaInsets.bottom)
+                    .frame(height: viewport.size.height + viewport.safeAreaInsets.bottom)
+            }
+            .allowsHitTesting(false)
+        }
+        #endif
+    }
+
+    private func chapterViewport(_ st: BibleState, chapter: String, bottomClearance: CGFloat) -> some View {
         VStack(spacing: 0) {
             ReaderAnnotationWarning(unavailable: presentation?.unavailable.sorted() ?? []) {
                 let edition = ChapterEdition(st)
@@ -1181,7 +1287,7 @@ struct ScriptureView: View {
                     GeometryReader { geometry in
                         GeometryReader { underlap in
                             let titleBar = max(0, geometry.frame(in: .global).minY - underlap.frame(in: .global).minY)
-                            macReader(st, actionClearance: actionSpace, titleBarClearance: titleBar)
+                            macReader(st, actionClearance: bottomClearance, titleBarClearance: titleBar)
                                 .background { readingThemeBackground }
                                 .clipped()
                                 .overlay(alignment: .topTrailing) {
@@ -1199,7 +1305,7 @@ struct ScriptureView: View {
                         // Extend only the native scrolling surface. Keeping the
                         // outer layout in its safe area preserves floating-action
                         // hit targets when the dock is tucked away.
-                        // Keep the same scroll limit with or without a selection. Text still draws behind both floating rows.
+                        // Keep the same scroll limit with or without a selection. Text still draws under the contextual dock.
                         iosReader(st, actionClearance: bottomClearance)
                             .frame(width: viewport.size.width,
                                    height: viewport.size.height + viewport.safeAreaInsets.top + viewport.safeAreaInsets.bottom)
@@ -1244,107 +1350,6 @@ struct ScriptureView: View {
                 }
             }
             #endif
-        }
-        .overlay(alignment: chapterPull?.direction == -1 ? .top : .bottom) {
-            if let pull = chapterPull, let target = pullDestination(pull.direction, from: st) {
-                let destination = Reference.readerChapterLabel(target.book, target.chapter, textId: target.text)
-                #if os(iOS)
-                chapterPullPreview(pull, target: target, title: destination)
-                    .padding(pull.direction < 0 ? .top : .bottom, pull.direction < 0 ? 10 : 10 + bottomClearance)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .transition(reduceMotion ? .opacity : .move(edge: pull.direction < 0 ? .top : .bottom).combined(with: .opacity))
-                #else
-                Label(pull.ready ? "Release to open \(destination)" : "Pull for \(destination)",
-                      systemImage: pull.direction < 0 ? "chevron.up" : "chevron.down")
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .glassEffectCompat()
-                    .padding(pull.direction < 0 ? .top : .bottom, pull.direction < 0 ? 16 : 16 + bottomClearance)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-                #endif
-            }
-        }
-        .onChange(of: ChapterEdition(st)) { _, edition in
-            chapterPull = nil
-            #if os(iOS)
-            chapterSwipe.reset()
-            #endif
-            if chapterStepArrival?.chapter != edition { chapterStepArrival = nil }
-            #if os(macOS)
-            if chapterFindVisible { closeChapterFind() }
-            #endif
-        }
-        #if os(iOS)
-        .onChange(of: app.navigationGestureVisit) { chapterSwipe.reset() }
-        .onChange(of: chapterFindVisible, initial: true) { _, visible in
-            onFindVisibilityChanged?(visible)
-        }
-        .onDisappear {
-            chapterSwipe.reset()
-            onFindVisibilityChanged?(false)
-        }
-        #endif
-        .overlay(alignment: actionAlignment) {
-            if showFloatingActions {
-                DeferredVerseActionContent {
-                    AnyView(selectionBar(st, editionNotice: editionNotice))
-                }
-                    #if os(iOS)
-                    .padding(.bottom, shareBottomRow ? 0 : controlsHeight)
-                    .padding(.leading, shareBottomRow ? 6 : 0)
-                    #endif
-            }
-        }
-        #if os(iOS)
-        .overlay {
-            GeometryReader { viewport in
-                ChapterSwipeCard(deck: chapterSwipe, bottomInset: viewport.safeAreaInsets.bottom)
-                    .frame(height: viewport.size.height + viewport.safeAreaInsets.bottom)
-            }
-            .allowsHitTesting(false)
-        }
-        #endif
-        .onChange(of: editionNotice?.id) { shownEditionSelectionNotice = nil }
-        .onChange(of: SelectionDestination(st)) { _, destination in
-            let appliedLocally = pendingSelectionDestination == destination
-            pendingSelectionDestination = nil
-            if appliedLocally { return }
-            guard loadedChapter == chapter else { return }
-            applyPassageSelection(st)
-        }
-        .onChange(of: app.findTab(tabId)?.state["nativeSelectedVerses"]) {
-            guard loadedChapter == chapter, pendingSelectionDestination == nil else { return }
-            applyPassageSelection(st, onlyIfChanged: true)
-        }
-        .onChange(of: app.scriptureJumpRequest?.revision) {
-            guard loadedChapter == chapter, consumeVerseJump(for: st) else { return }
-            applyPassageSelection(st)
-        }
-        .onChange(of: historyRestore(for: st)?.revision, initial: true) { _, revision in
-            if revision != nil { scrollTarget = nil }
-        }
-        .onChange(of: chapter) { _, _ in
-            if app.readerChromeHidden {
-                withAnimation(reduceMotion ? nil : .snappy) { app.readerChromeHidden = false }
-            }
-        }
-        .onDisappear { app.readerChromeHidden = false }
-        .onChange(of: app.chapterStepRequest) { _, request in
-            guard let request, request.tabId == tabId else { return }
-            app.chapterStepRequest = nil
-            step(request.delta)
-        }
-        .task(id: chapter) {
-            if loadedChapter != chapter { _ = await app.readerChapter(ChapterEdition(st)) }
-            let destination = state
-            guard !Task.isCancelled, chapterKey(destination) == chapter else { return }
-            let isVerseJump = consumeVerseJump(for: destination)
-            if isVerseJump || storedSelectionScope != selectionScope {
-                applyPassageSelection(destination, restoringReader: !isVerseJump)
-            }
         }
     }
 
@@ -1629,16 +1634,21 @@ struct ScriptureView: View {
                 if selection.isEmpty {
                     HStack(spacing: ReaderFloatingControls.actionSpacing) {
                         editionSelectionNoticeButton(editionNotice)
+                        #if os(iOS)
+                        readerDock?.goButton
+                        #endif
                         clearSelectionButton
                     }
                 } else {
+                    #if os(iOS)
+                    phoneSelectionActions(st, editionNotice: editionNotice)
+                    #else
                     DeferredVerseActionContent {
                         AnyView(adaptiveVerseActions(st, editionNotice: editionNotice))
                     }
-                        #if os(macOS)
-                        .popoverTip(editionNotice == nil ? VerseActionsTip() : nil, arrowEdge: .bottom)
-                        .task { await HighlightTip.verseSelected.donate() }
-                        #endif
+                    .popoverTip(editionNotice == nil ? VerseActionsTip() : nil, arrowEdge: .bottom)
+                    .task { await HighlightTip.verseSelected.donate() }
+                    #endif
                 }
             }
                 .padding(.horizontal, ReaderFloatingControls.surfaceHorizontalPadding)
@@ -1716,6 +1726,35 @@ struct ScriptureView: View {
             }
         }
     }
+
+    #if os(iOS)
+    private func phoneSelectionActions(_ st: BibleState, editionNotice: ScriptureEditionSelectionNotice?) -> some View {
+        let source = "\(selectionLabel(st)) · \(textInfo(st.translation).short)"
+        return HStack(spacing: ReaderFloatingControls.actionSpacing) {
+            selectionCopyButton(.verses, state: st)
+                .buttonStyle(VerseActionButtonStyle())
+                .accessibilityHint("Copy \(source) with reference")
+            highlightMenu(st)
+            readerDock?.goButton
+            Menu {
+                Section(source) {
+                    if let notice = editionNotice {
+                        Text("\(notice.matched) of \(notice.total) verses match. Switch back to \(textInfo(notice.source.text).short) to restore the original selection.")
+                    }
+                    Button("Study Passage", systemImage: "books.vertical") {
+                        openInspector("notes", verse: selectedVerse ?? selection.min(), selectedVerses: selection.sorted())
+                    }
+                    additionalVerseActions(st)
+                }
+            } label: {
+                IOSSelectionStudyLabel(source: source, partial: editionNotice != nil)
+            }
+            .modifier(VerseActionMenuChrome())
+            clearSelectionButton
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+    #endif
 
     @ViewBuilder private func adaptiveVerseActions(_ st: BibleState, editionNotice: ScriptureEditionSelectionNotice?) -> some View {
         ViewThatFits(in: .horizontal) {
@@ -3613,13 +3652,13 @@ enum ReaderFloatingControls {
     static let actionHeight: CGFloat = 32
     static let actionSymbolSize: CGFloat = 15
     #else
-    static let actionSpacing: CGFloat = 2
-    static let surfaceHorizontalPadding: CGFloat = 5
+    static let actionSpacing: CGFloat = 9
+    static let surfaceHorizontalPadding: CGFloat = 9
     static let actionWidth: CGFloat = 44
     static let actionHeight: CGFloat = 44
     static let actionSymbolSize: CGFloat = 18
     // Match the top controls’ regular glass, with a quiet backing for red-letter readability.
-    static let dockBackingOpacity = 0.18
+    static let dockBackingOpacity = 0.52
     static let dockButtonHeight: CGFloat = 44
     static let dockSurfacePadding: CGFloat = 3
     static let dockOuterPadding: CGFloat = 4
@@ -3627,7 +3666,11 @@ enum ReaderFloatingControls {
     #endif
 
     static let surfacePadding: CGFloat = 3
+    #if os(iOS)
+    static let bottomPadding: CGFloat = dockOuterPadding
+    #else
     static let bottomPadding: CGFloat = 8
+    #endif
     static let outlinePadding: CGFloat = 3
     static let outlineRadius: CGFloat = 9
     static let outlineOpacity: CGFloat = 0.75

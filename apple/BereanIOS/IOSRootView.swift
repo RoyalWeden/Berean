@@ -145,7 +145,6 @@ struct IOSRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State private var contentWidth: CGFloat = 0
     @State private var showArchive = false
     private struct HistorySwipePreview {
         let id = UUID()
@@ -188,7 +187,6 @@ struct IOSRootView: View {
     @State private var showScriptureDisplay = false
     @State private var chapterTagTarget: ChapterTagTarget?
     @State private var findRequest = 0
-    @State private var chapterFindTabID: String?
     @State private var editionFlipRequest = 0
     @State private var pendingNewTab = false
     @State private var alternateEdition: ChapterEdition?
@@ -198,10 +196,6 @@ struct IOSRootView: View {
         guard let tab = app.activeTab, tab.tabType == .bible else { return nil }
         let state = BibleState(tab.state)
         return state.compareMode ? nil : ChapterEdition(state)
-    }
-
-    private var sideBySideReaderControls: Bool {
-        readerEdition != nil && verticalSizeClass == .compact && contentWidth >= 580 && !keyboardUp
     }
 
     var body: some View {
@@ -216,7 +210,6 @@ struct IOSRootView: View {
                 .sheet(isPresented: Binding(get: { app.gettingStartedShown }, set: { app.gettingStartedShown = $0 })) {
                     GettingStartedChecklist().environment(app)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
                 .gesture(HistoryEdgeSwipe(
                     backEnabled: app.canGoBack && !keyboardUp && !completingHistorySwipe,
                     forwardEnabled: app.canGoForward && !keyboardUp && !completingHistorySwipe,
@@ -231,10 +224,9 @@ struct IOSRootView: View {
                     if !completingHistorySwipe { clearHistorySwipe() }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if readerEdition == nil && browserDockDestination == nil && !keyboardUp { bottomControls }
-                }
-                .overlay(alignment: .bottom) {
-                    if readerEdition != nil && !keyboardUp && chapterFindTabID != app.activeTab?.id { bottomControls }
+                    if app.activeTab?.tabType != .bible && browserDockDestination == nil && !keyboardUp {
+                        bottomControls
+                    }
                 }
                 // The dock steps aside while typing (the note editor's format bar docks above the keyboard).
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
@@ -519,7 +511,6 @@ struct IOSRootView: View {
     }
 
     private var readerDockClearance: CGFloat {
-        guard !keyboardUp else { return 0 }
         let noticeClearance = visibleArchiveUndo == nil ? 0 : max(44, archiveNoticeHeight)
         return ReaderFloatingControls.readerDockHeight + noticeClearance
     }
@@ -532,27 +523,43 @@ struct IOSRootView: View {
         }
     }
 
+    private func readerDock(for id: String) -> IOSReaderDock {
+        let workspace = app.currentSessionId
+        let ownsReader = {
+            app.currentSessionId == workspace && app.activeTab?.id == id && app.activeTab?.tabType == .bible
+        }
+        return IOSReaderDock(navigation: keyboardUp ? nil : AnyView(bottomControls),
+                             notice: visibleArchiveUndo == nil ? nil : AnyView(archiveNotice),
+                             clearance: readerDockClearance,
+                             openGo: { if ownsReader() { openGo() } },
+                             openTabs: { if ownsReader() { openTabs() } })
+    }
+
     private var bottomControls: some View {
         VStack(spacing: 0) {
-            if let receipt = visibleArchiveUndo {
-                HStack(spacing: 8) {
-                    Label("Tab archived", systemImage: "archivebox")
-                        .font(.subheadline)
-                    Button("Undo") { undoArchive(receipt) }
-                    .buttonStyle(.bordered)
-                    .frame(minHeight: 44)
-                    Button("Dismiss archive notice", systemImage: "xmark") { readerArchiveUndo = nil }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .padding(.leading, 12)
-                .glassEffectCompat(interactive: true, backingOpacity: ReaderFloatingControls.dockBackingOpacity)
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, alignment: sideBySideReaderControls ? .trailing : .center)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { archiveNoticeHeight = $0 }
-            }
+            archiveNotice
             bottomBar
+        }
+    }
+
+    @ViewBuilder private var archiveNotice: some View {
+        if let receipt = visibleArchiveUndo {
+            HStack(spacing: 8) {
+                Label("Tab archived", systemImage: "archivebox")
+                    .font(.subheadline)
+                Button("Undo") { undoArchive(receipt) }
+                .buttonStyle(.bordered)
+                .frame(minHeight: 44)
+                Button("Dismiss archive notice", systemImage: "xmark") { readerArchiveUndo = nil }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .padding(.leading, 12)
+            .glassEffectCompat(interactive: true, backingOpacity: ReaderFloatingControls.dockBackingOpacity)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { archiveNoticeHeight = $0 }
         }
     }
 
@@ -585,7 +592,7 @@ struct IOSRootView: View {
         )
         // Reader gestures never move this dock or change its clearance.
         // Keyboard presentation is handled by the owning root overlay.
-        .frame(maxWidth: .infinity, alignment: sideBySideReaderControls ? .trailing : .center)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     private func bottomItem(symbol: String, prominent: Bool = false, badge: Int? = nil) -> some View {
@@ -676,9 +683,7 @@ struct IOSRootView: View {
         if let tab = app.activeTab {
             IOSTabContentHost(tabID: tab.id, browserDock: browserDockContext(for: tab.id),
                               findRequest: findRequest, editionFlipRequest: editionFlipRequest,
-                              readerDockClearance: readerDockClearance,
-                              sideBySideReaderControls: sideBySideReaderControls,
-                              chapterFindTabID: $chapterFindTabID)
+                              readerDock: tab.tabType == .bible ? readerDock(for: tab.id) : nil)
                 .id(tab.id)
         } else {
             ContentUnavailableView {
@@ -891,9 +896,7 @@ private struct IOSTabContentHost: View {
     let browserDock: IOSBrowserSearchDockContext?
     let findRequest: Int
     let editionFlipRequest: Int
-    let readerDockClearance: CGFloat
-    let sideBySideReaderControls: Bool
-    @Binding var chapterFindTabID: String?
+    let readerDock: IOSReaderDock?
     @State private var pendingStudyDestination = DeferredTabDestination()
 
     @ViewBuilder var body: some View {
@@ -902,15 +905,7 @@ private struct IOSTabContentHost: View {
             case .bible:
                 let st = BibleState(tab.state)
                 ScriptureView(tabId: tab.id, findRequest: findRequest, editionFlipRequest: editionFlipRequest,
-                              dockClearance: readerDockClearance,
-                              onFindVisibilityChanged: { visible in
-                                  if visible, app.activeTab?.id == tab.id {
-                                      chapterFindTabID = tab.id
-                                  } else if chapterFindTabID == tab.id {
-                                      chapterFindTabID = nil
-                                  }
-                              },
-                              sideBySideReaderControls: sideBySideReaderControls)
+                              readerDock: readerDock)
                     .id(tab.id)
                     .inspector(isPresented: Binding(get: { st.rightPanelOpen }, set: { isPresented in
                         guard app.activeTab?.id == tab.id else { return }
