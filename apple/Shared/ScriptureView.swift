@@ -959,30 +959,27 @@ struct ScriptureView: View {
 
     var state: BibleState { BibleState(app.findTab(tabId)?.state ?? JSObject()) }
 
-    /// "‹ Note title" back to the note whose link opened this passage (original note-back pill). Disappears when the reader
-    /// leaves that chapter or the pill is used.
-    @ViewBuilder func noteReturnPill(_ st: BibleState) -> some View {
+    #if os(iOS)
+    /// Keep the first line readable. The return control lives in the same
+    /// floating toolbar as the picker and tucks away with it.
+    @ViewBuilder private func sourceNoteButton(_ st: BibleState) -> some View {
         if let back = app.noteReturn, back.readerTabId == tabId,
            back.chapterKey == "\(st.translation)|\(st.bookId)|\(st.chapter)" {
-            Button {
-                let id = back.noteId
-                app.noteReturn = nil
-                app.openNote(id)
-            } label: {
-                Label(back.title, systemImage: "chevron.backward")
-                    .font(.callout.weight(.medium)).lineLimit(1)
-                    .padding(.horizontal, 12).padding(.vertical, 7)
-                    .frame(maxWidth: 220, alignment: .leading)
-                    .contentShape(.capsule)
+            Button { app.returnToSourceNote(back) } label: {
+                Image(systemName: "arrow.turn.up.left")
+                    .frame(width: 44, height: 44).contentShape(.circle)
             }
             .buttonStyle(.interactivePlain)
             .glassEffectCompat(interactive: true)
-            .padding(.leading, 14).padding(.top, 8)
-            .transition(.move(edge: .top).combined(with: .opacity))
-            .help("Back to the note “\(back.title)”")
             .accessibilityLabel("Back to note \(back.title)")
+            .accessibilityIdentifier("reader-return-note")
+            .opacity(app.readerChromeHidden ? 0 : 1)
+            .offset(y: app.readerChromeHidden ? -12 : 0)
+            .allowsHitTesting(!app.readerChromeHidden)
+            .accessibilityHidden(app.readerChromeHidden)
         }
     }
+    #endif
 
     /// The tab's `hiddenAnnotations` (same key and shape as the original reader's tab state).
     var hiddenAnnotations: Set<String> {
@@ -1002,7 +999,6 @@ struct ScriptureView: View {
                 #endif
             } else { chapterBody(st) }
         }
-        .overlay(alignment: .topLeading) { noteReturnPill(st) }
         .onChange(of: Set(strongsEditions + [edition]), initial: true) { _, current in
             app.visibleReaderEditions[readerInstance] = current
         }
@@ -2139,7 +2135,7 @@ struct ScriptureView: View {
                 pinchFontSize = nil
             },
             onSearchText: { app.openSearch($0, returningTo: tabId) },
-            onLexiconSearch: { app.openLexiconSearch($0, newTab: true) },
+            onLexiconSearch: { app.openLexiconSearch($0, intent: .currentTab) },
             onBookSearch: { app.openBookSearch($0, bookId: st.bookId, textId: st.translation, returningTo: tabId) },
             bookName: Reference.bookName(st.bookId)
         )
@@ -3037,6 +3033,7 @@ extension ScriptureView {
     /// instead of splitting the translations menu into a separate bar region.
     private func iosPassageControls(_ st: BibleState) -> some View {
         HStack(spacing: Self.readerBarSpacing) {
+            sourceNoteButton(st)
             strongsBarButton(st)
             // Compare columns each own their passage picker and chapter arrows.
             if !st.compareMode {
@@ -3456,7 +3453,7 @@ extension ScriptureView {
             onSearchSelection: { app.openSearch($0, returningTo: tabId) },
             onBookSearch: { app.openBookSearch($0, bookId: st.bookId, textId: st.translation, returningTo: tabId) },
             bookName: Reference.bookName(st.bookId),
-            onLexiconSearch: { app.openLexiconSearch($0, newTab: true) })
+            onLexiconSearch: { app.openLexiconSearch($0, intent: .currentTab) })
         return ScripturePresenterCoverageReader(reader: reader, tabId: tabId, edition: ChapterEdition(st))
             .task(id: strongsIDs(in: rv, enabled: st.showStrongs)) {
                 let ids = strongsIDs(in: rv, enabled: st.showStrongs)

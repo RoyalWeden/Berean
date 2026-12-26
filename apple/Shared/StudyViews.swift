@@ -395,7 +395,7 @@ struct LexiconEntryView: View {
         OpenURLAction { url in
             guard url.scheme == "berean-lexicon", let id = StrongsId.normalize(url.absoluteString.replacingOccurrences(of: "berean-lexicon:", with: "")) else { return .systemAction }
             #if os(macOS)
-            if NSEvent.modifierFlags.contains(.command) { app.openLexicon(id); return .handled }
+            if NSEvent.modifierFlags.contains(.command) { app.openLexicon(id, intent: .newTab); return .handled }
             #endif
             app.navigateLexicon(id, in: tabId)
             return .handled
@@ -905,7 +905,7 @@ struct LexiconEntryView: View {
         .id(key)
     }
 
-    private func openOccurrence(_ passage: ResolvedPassage, key: OccurrenceKey, newTab: Bool = true,
+    private func openOccurrence(_ passage: ResolvedPassage, key: OccurrenceKey, newTab: Bool = false,
                                 intent: TabOpeningIntent = .automatic) {
         if !compact { app.lexiconOccurrenceReturns[tabId, default: [:]][strongsId] = key }
         openDestination { app.visitScripture(passage, reuseTab: !newTab, returningTo: tabId, intent: intent) }
@@ -1762,7 +1762,7 @@ struct CrossRefsView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func openReference(_ passage: ResolvedPassage, fromVerse: Int, newTab: Bool = true,
+    private func openReference(_ passage: ResolvedPassage, fromVerse: Int, newTab: Bool = false,
                                intent: TabOpeningIntent? = nil) {
         openDestination {
             app.recordStudyCrossReference(passage, sourceBook: bookId, chapter: chapter,

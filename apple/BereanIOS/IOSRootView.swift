@@ -704,9 +704,28 @@ struct IOSRootView: View {
                 Divider()
             }
             if app.canGoBack || app.canGoForward {
-                ControlGroup {
-                    Button { app.goBack() } label: { Label("Back", systemImage: "chevron.backward") }.disabled(!app.canGoBack)
-                    Button { app.goForward() } label: { Label("Forward", systemImage: "chevron.forward") }.disabled(!app.canGoForward)
+                Section("This Tab") {
+                    if let title = app.nextHistoryTitle(forward: false) {
+                        Button { app.goBack() } label: { Label("Back to \(title)", systemImage: "chevron.backward") }
+                    }
+                    if let title = app.nextHistoryTitle(forward: true) {
+                        Button { app.goForward() } label: { Label("Forward to \(title)", systemImage: "chevron.forward") }
+                    }
+                    let back = app.historyChoices(forward: false)
+                    let ahead = app.historyChoices(forward: true)
+                    if back.count > 1 || ahead.count > 1 {
+                        Menu("Tab History", systemImage: "clock.arrow.circlepath") {
+                            ForEach([back, ahead].filter { !$0.isEmpty }, id: \.first?.id) { items in
+                                Section(items.first?.forward == true ? "Forward" : "Back") {
+                                    ForEach(items) { choice in
+                                        Button { app.visitHistoryChoice(choice) } label: {
+                                            Label(choice.title, systemImage: choice.symbol)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if let tab = app.activeTab, tab.tabType == .bible {

@@ -464,7 +464,7 @@ struct HistoryView: View {
                 app.openScripture(bookId: book, chapter: chapter, verse: e.verse, endVerse: destination.endVerse,
                                   textId: destination.textId, reuseTab: false, verseGroups: destination.verseGroups ?? [])
             } else {
-                app.openScripture(bookId: book, chapter: chapter, verse: e.verse, reuseTab: false)
+                app.openScripture(bookId: book, chapter: chapter, verse: e.verse, intent: .currentTab)
             }
         case "compare":
             guard let book = e.bookId, let chapter = e.chapter else { return }

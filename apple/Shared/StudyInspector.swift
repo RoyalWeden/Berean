@@ -544,8 +544,6 @@ struct CommandPalette: View {
         let symbol: String
         var excerpt: String? = nil
         var offersOpenMenu = false
-        var reusesOpenPassage = false
-        var changesCurrentPassage = false
         var browseKind: BrowseKind? = nil
         var notePreview: Note? = nil
         var opensNewTab = false
@@ -556,7 +554,7 @@ struct CommandPalette: View {
     }
 
     var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var prefersActiveTab: Bool { app.commandPaletteLocationRequest != nil }
+    private var prefersActiveTab: Bool { !newTab && app.canChangeCurrentTab }
 
     private var browseRequest: BrowseRequest? {
         guard let browseMode else { return nil }
@@ -690,7 +688,7 @@ struct CommandPalette: View {
     private func browseItems(_ mode: BrowseMode, response: BrowseResponse?) -> [Item] {
         guard let response else { return [] }
         let current = sourceTabIsCurrent(mode)
-        let needsNew = mode.newTab || (mode.currentTab && !current)
+        let needsNew = mode.newTab
         if mode.kind == .notes {
             return response.notes.filter { $0.id != unavailableNoteID }.map { note in
                 if note.pinned {
@@ -711,10 +709,9 @@ struct CommandPalette: View {
             let passage = verse.passage
             return Item(id: "browse-verse-\(passage.textId)|\(passage.bookId)|\(passage.chapter)|\(passage.verse ?? 0)",
                         group: "", title: passage.label, detail: textInfo(passage.textId).short, symbol: "text.quote",
-                        excerpt: verse.excerpt, offersOpenMenu: true, opensNewTab: !current,
-                        actionLabel: current ? "Change Current Tab" : "Open in New Tab") { inNewTab in
-                let current = sourceTabIsCurrent(mode)
-                app.visitScripture(passage, reuseTab: current && !inNewTab, preferActiveTab: current && !inNewTab)
+                        excerpt: verse.excerpt, offersOpenMenu: true, opensNewTab: needsNew,
+                        actionLabel: needsNew ? "Open in New Tab" : "Change Current Tab") { inNewTab in
+                app.visitScripture(passage, intent: (mode.newTab || inNewTab) ? .newTab : .currentTab)
             }
         }
     }
@@ -722,12 +719,12 @@ struct CommandPalette: View {
     private func fullSearchItem(_ mode: BrowseMode, request: BrowseRequest?) -> Item? {
         guard let request, request.keyword.utf16.count >= 2 else { return nil }
         let current = sourceTabIsCurrent(mode)
-        let needsNew = mode.newTab || (mode.currentTab && !current)
+        let needsNew = mode.newTab
         return Item(id: "browse-full-search", group: "", title: "Open Full Search", detail: "", symbol: "arrow.up.forward",
                     offersOpenMenu: true, opensNewTab: needsNew,
                     actionLabel: needsNew ? "Search in New Tab" : current ? "Search in Current Tab" : "Open Full Search") { inNewTab in
             let current = sourceTabIsCurrent(mode)
-            let opensNew = inNewTab || needsNew || (mode.currentTab && !current)
+            let opensNew = inNewTab || needsNew
             switch mode.kind {
             case .notes: app.openNotesSearch(request.query, newTab: opensNew, preferActiveTab: current)
             case .scripture: app.openSearch(request.query, reuseTab: !opensNew, preferActiveTab: current)
@@ -748,9 +745,7 @@ struct CommandPalette: View {
                 let passage = ResolvedPassage(textId: r.textId, bookId: r.bookId, chapter: r.chapter,
                                               verse: r.verse, endVerse: r.endVerse, verseGroups: r.verseGroups ?? [])
                 out.append(Item(id: "recent-\(r.id)", group: "Recent", title: r.label, detail: textInfo(r.textId).short,
-                                symbol: "clock.arrow.circlepath", offersOpenMenu: true,
-                                reusesOpenPassage: willReusePassage(passage),
-                                changesCurrentPassage: willChangeCurrentPassage) { inNewTab in
+                                symbol: "clock.arrow.circlepath", offersOpenMenu: true) { inNewTab in
                     app.goToScripture(passage, newTab: inNewTab, preferActiveTab: preferActiveTab)
                 })
             }
@@ -758,8 +753,7 @@ struct CommandPalette: View {
         if let ref = resolvePassage(trimmed) {
             let excerpt = passagePreview.flatMap { $0.passage == ref ? $0.text : nil }
             out.append(Item(id: "go", group: "Go to", title: ref.label,
-                            detail: textInfo(ref.textId).name, symbol: "book", excerpt: excerpt, offersOpenMenu: true,
-                            reusesOpenPassage: willReusePassage(ref), changesCurrentPassage: willChangeCurrentPassage) { inNewTab in
+                            detail: textInfo(ref.textId).name, symbol: "book", excerpt: excerpt, offersOpenMenu: true) { inNewTab in
                 app.goToScripture(ref, newTab: inNewTab, preferActiveTab: preferActiveTab)
             })
             if !newTab { out.append(contentsOf: openTabs(for: ref)) }
@@ -896,14 +890,6 @@ struct CommandPalette: View {
         }
     }
 
-    private var willChangeCurrentPassage: Bool {
-        !newTab && prefersActiveTab && app.canChangeCurrentTab
-    }
-
-    private func willReusePassage(_ passage: ResolvedPassage) -> Bool {
-        !newTab && !willChangeCurrentPassage && app.tabs(in: .scripture).contains(where: passage.isShown(in:))
-    }
-
     private func actionTitle(_ item: Item) -> String {
         if let label = item.actionLabel { return label }
         switch item.group {
@@ -914,8 +900,6 @@ struct CommandPalette: View {
         default:
             if newTab && item.offersOpenMenu { return "Open in New Tab" }
             if prefersActiveTab && item.offersOpenMenu { return "Change Current Tab" }
-            if item.reusesOpenPassage { return "Switch to Tab" }
-            if item.changesCurrentPassage { return "Change Current Tab" }
             switch item.id {
             case "search", "strongs": return "Search Scripture"
             case "notes-search": return "Search Notes"
@@ -1338,6 +1322,11 @@ struct CommandPalette: View {
     }
 
     private func activate(_ item: Item, inNewTab: Bool) {
+        if let mode = browseMode, mode.currentTab, !inNewTab, !sourceTabIsCurrent(mode) {
+            app.userMessage = "The active tab changed. Open search again to choose a destination."
+            close()
+            return
+        }
         if let noteID = item.notePreview?.id {
             guard let note = try? app.notes?.one(noteID), note.deletedAt == nil else {
                 unavailableNoteID = noteID
@@ -1350,6 +1339,7 @@ struct CommandPalette: View {
     }
 
     private func performNavigation(_ action: () -> Void) {
+        guard app.mayChangePane() else { return }
         action()
         close()
     }

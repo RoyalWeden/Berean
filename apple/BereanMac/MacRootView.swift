@@ -61,6 +61,7 @@ struct MacRootView: View {
             transaction.disablesAnimations = true
         }
         .toolbarBackground(scriptureToolbarBackground, for: .windowToolbar)
+        .environment(panes)
         .background { NativeDividerCursorRegions() }
         // Both scrims switch immediately from the same visibility state. A fade
         // on the SwiftUI overlay leaves the native title bar dimming ahead of it.
@@ -153,14 +154,34 @@ struct MacRootView: View {
     }
 
     @ViewBuilder var historyButtons: some View {
-        Button { app.goBack() } label: { Label("Back", systemImage: "chevron.backward") }
-            .accessibilityLabel("Back").accessibilityIdentifier("history-back")
-            .clickableCursor(app.canGoBack)
-            .disabled(!app.canGoBack).help("Back (⌘[)")
-        Button { app.goForward() } label: { Label("Forward", systemImage: "chevron.forward") }
-            .accessibilityLabel("Forward").accessibilityIdentifier("history-forward")
-            .clickableCursor(app.canGoForward)
-            .disabled(!app.canGoForward).help("Forward (⌘])")
+        historyButton(forward: false)
+        historyButton(forward: true)
+    }
+
+    private func historyButton(forward: Bool) -> some View {
+        let direction = forward ? "Forward" : "Back"
+        let shortcut = forward ? "⌘]" : "⌘["
+        let source = forward ? nil : app.noteReturn
+        let destination = source?.title ?? app.nextHistoryTitle(forward: forward)
+        let label = destination.map { "\(direction) to \($0)" } ?? direction
+        return Menu {
+            ForEach(app.historyChoices(forward: forward)) { choice in
+                Button { app.visitHistoryChoice(choice) } label: {
+                    Label(choice.title, systemImage: choice.symbol)
+                }
+            }
+        } label: {
+            Label(direction, systemImage: forward ? "chevron.forward" : "chevron.backward")
+        } primaryAction: {
+            if let source { app.returnToSourceNote(source) }
+            else if forward { app.goForward() } else { app.goBack() }
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(forward ? "history-forward" : "history-back")
+        .clickableCursor(destination != nil)
+        .disabled(destination == nil)
+        .help("\(label) (\(shortcut))")
     }
 
     @ViewBuilder var detail: some View {

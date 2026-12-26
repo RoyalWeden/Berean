@@ -200,6 +200,21 @@ struct BereanMacApp: App {
                     Divider()
                     Button("Back") { app.goBack() }.keyboardShortcut("[").disabled(!app.canGoBack)
                     Button("Forward") { app.goForward() }.keyboardShortcut("]").disabled(!app.canGoForward)
+                    Menu("This Tab’s History") {
+                        ForEach([false, true], id: \.self) { forward in
+                            let visits = app.historyChoices(forward: forward)
+                            if !visits.isEmpty {
+                                Section(forward ? "Forward" : "Back") {
+                                    ForEach(visits) { visit in
+                                        Button { app.visitHistoryChoice(visit) } label: {
+                                            Label(visit.title, systemImage: visit.symbol)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .disabled(!app.canGoBack && !app.canGoForward)
                     Divider()
                     ForEach(Array(SpaceId.allCases.enumerated()), id: \.offset) { i, space in
                         Button(space.title) { app.activeSpace = space }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))

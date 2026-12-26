@@ -722,7 +722,7 @@ private struct StudyTrailStopsView: View {
             Button {
                 app.showStudyTrail = false
                 let textId = stop.translation ?? app.bookCatalog.first { $0.book.id == stop.bookId }?.textId
-                app.openScripture(bookId: stop.bookId, chapter: stop.chapter, textId: textId, reuseTab: false)
+                app.openScripture(bookId: stop.bookId, chapter: stop.chapter, textId: textId, intent: .currentTab)
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(stopLabel(stop)).fontWeight(editable ? .regular : .semibold)
@@ -993,7 +993,7 @@ private struct StudyTrailStopsView: View {
                     let textId = app.bookCatalog.first {
                         $0.book.id == book && $0.textId == translation
                     }?.textId ?? app.bookCatalog.first { $0.book.id == book }?.textId
-                    app.openScripture(bookId: book, chapter: chapter, verse: verse, endVerse: endVerse, textId: textId, reuseTab: false)
+                    app.openScripture(bookId: book, chapter: chapter, verse: verse, endVerse: endVerse, textId: textId, intent: .currentTab)
                 }
             case let .lexicon(id):
                 Button(id, systemImage: "character.book.closed") {

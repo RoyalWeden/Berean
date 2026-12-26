@@ -1,0 +1,147 @@
+// Integration fixture compiled into an isolated debug build only. Never in the app targets.
+#if DEBUG
+import Foundation
+import BereanWorkspace
+import BereanReference
+
+@MainActor
+enum StudyRouteCheck {
+    static func run(_ app: AppModel, log: (String) -> Void) -> String? {
+        #if os(macOS)
+        guard UserLibrary.directory.lastPathComponent == "BereanNativeQA-codex-study-73",
+              Bundle.main.bundleIdentifier == "com.berean.native.mac.dev" else { return nil }
+        #elseif targetEnvironment(simulator)
+        guard let device = ProcessInfo.processInfo.environment["SIMULATOR_UDID"],
+              ProcessInfo.processInfo.arguments.contains("--study-simulator=" + device),
+              Bundle.main.bundleIdentifier == "com.berean.native.ios.dev" else { return nil }
+        // The matrix tests visit state independently of rendered page previews.
+        let capture = app.navigationPageCapture
+        app.navigationPageCapture = nil
+        defer { app.navigationPageCapture = capture }
+        #else
+        return nil
+        #endif
+        guard ProcessInfo.processInfo.arguments.contains("--study-73") else { return nil }
+        app.completeOnboarding()
+        let initialTab = app.activeTab?.id
+        let passage = ResolvedPassage(textId: "kjva", bookId: "JHN", chapter: 1, verse: 1, endVerse: 3, verseGroups: [])
+        guard let note = app.newNote(title: "Creation and the Word",
+                                    content: "## Reading notes\n\nCompare **John 1:1** with Genesis 1:1.\n\n- G3056\n- H7225\n\n| Passage | Term |\n| --- | --- |\n| John 1:1 | G3056 |\n| Genesis 1:1 | H7225 |",
+                                    openEditor: false) else { log("FAIL new note"); return nil }
+        let routes: [(String, () -> Void)] = [
+            ("passage", { app.visitScripture(passage) }),
+            ("LXX", { app.openScripture(bookId:"PSA", chapter:3, verse:2, textId:"lxx") }),
+            ("search", { app.openSearch("faith") }),
+            ("filtered", { app.openBookSearch("hope", bookId:"ROM", textId:"kjva") }),
+            ("lexicon", { app.openLexicon("G3056") }),
+            ("words", { app.openLexiconSearch("love") }),
+            ("editor", { app.openNote(note) }),
+            ("notes", { app.openNotesHome() }),
+            ("note search", { app.openNotesSearch("Word") }),
+            ("history", { app.openHistory() }),
+            ("tags", { app.openTags() }),
+            ("calendar", { app.openCalendar() })
+        ]
+        app.visitScripture(passage, intent:.newTab)
+        guard let sibling = app.activeTab else { log("FAIL sibling"); return nil }
+        app.openSearch("seed", intent:.newTab)
+        guard let target = app.activeTab, target.id != sibling.id else { log("FAIL explicit creation"); return nil }
+        app.togglePin(target.id)
+        let count = app.session.allTabs.count
+        let order = app.orderedTabs.map(\.id)
+        var failures = 0, checks = 0
+        func expect(_ test: Bool, _ message: @autoclosure () -> String) {
+            checks += 1
+            if !test {
+                failures += 1
+                if failures < 20 { log("FAIL " + message()) }
+            }
+        }
+        func place() -> String {
+            guard let tab = app.activeTab else { return "none" }
+            var place = "\(tab.type) \(AppModel.location(tab))"
+            if tab.tabType == .note && tab.state["noteId"]?.stringValue == nil {
+                place += " " + (app.notesBrowseOptions[tab.id]?.query ?? "")
+            }
+            return place
+        }
+        for (a, first) in routes {
+            for (b, second) in routes where a != b {
+                first()
+                let start = place()
+                second()
+                let end = place()
+                let path = "\(a) → \(b)"
+                expect(start != end, "\(path) equal locations \(end)")
+                expect(app.activeTab?.id == target.id && app.session.allTabs.count == count, "\(path) left target")
+                expect(app.findTab(sibling.id) == sibling, "\(path) changed sibling")
+                expect(app.activeTab?.isPinned == true && app.orderedTabs.map(\.id) == order, "\(path) changed pin or order")
+                app.goBack()
+                expect(place() == start, "\(path) back \(place()) expected \(start)")
+                app.goForward()
+                expect(place() == end, "\(path) forward \(place()) expected \(end)")
+            }
+        }
+        app.openNote(note)
+        app.visitScripture(passage, fromNote:note, title:"Creation and the Word")
+        if let source = app.noteReturn {
+            app.returnToSourceNote(source)
+            expect(app.activeTab?.state["noteId"]?.stringValue?.string == note && app.canGoForward, "source note return")
+            app.goForward()
+            expect(app.noteReturn?.noteId == note, "source note on Forward")
+        } else { expect(false, "no return to note") }
+        app.openSearch("faith")
+        app.visitScripture(passage)
+        app.openLexicon("G3056")
+        app.openNote(note)
+        let choices = app.historyChoices(forward:false)
+        if choices.count >= 3 {
+            app.visitHistoryChoice(choices[2])
+            expect(app.activeTab?.tabType == .search, "jump three")
+            let old = place()
+            app.visitHistoryChoice(choices[1])
+            expect(place() == old, "stale menu click")
+            if let forward = app.historyChoices(forward:true).last {
+                app.visitHistoryChoice(forward)
+                expect(app.activeTab?.state["noteId"]?.stringValue?.string == note, "jump forward")
+            } else { expect(false, "missing forward choice") }
+        } else { expect(false, "history menu short") }
+        let gate = UUID()
+        app.paneDeparture[gate] = { false }
+        let frozen = place()
+        app.visitScripture(passage)
+        app.goBack()
+        app.openTags()
+        app.openSearch("please do not overwrite a draft")
+        app.openLexicon("G3056")
+        app.openNotesHome()
+        expect(place() == frozen && app.session.allTabs.count == count, "draft veto")
+        app.paneDeparture[gate] = nil
+        for kind in AppModel.TabKind.allCases {
+            let before = place()
+            app.switchTab(target.id, to:kind)
+            expect(app.activeTab?.id == target.id && app.activeTab?.isPinned == true, "switch \(kind)")
+            app.goBack()
+            expect(place() == before, "undo type \(kind)")
+        }
+        for (label, open) in routes {
+            open()
+            let origin = place()
+            app.visitScripture(passage, intent: .newTab)
+            guard let added = app.activeTab, added.id != target.id else { expect(false, "explicit new from \(label)"); continue }
+            expect(app.session.allTabs.count == count + 1 && !app.canGoBack, "new tab history \(label)")
+            app.close(added.id)
+            expect(app.activeTab?.id == target.id && place() == origin, "close returns to \(label)")
+        }
+        log("MATRIX \(routes.count * (routes.count - 1)) ordered routes \(checks) checks \(failures) failures")
+        app.togglePin(target.id)
+        app.select(target.id, in:app.findTab(target.id)?.spaceId ?? .notes)
+        app.close(sibling.id)
+        if let initialTab, let start = app.findTab(initialTab) {
+            app.select(start.id, in:start.spaceId)
+            app.close(target.id)
+        }
+        return note
+    }
+}
+#endif

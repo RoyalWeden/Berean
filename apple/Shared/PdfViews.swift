@@ -543,7 +543,7 @@ struct PdfReaderView: View {
             Divider().frame(height: 18)
             Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(selection.text); controller.clearSelection() }
             Button("Search Scripture", systemImage: "text.magnifyingglass") {
-                app.openSearch(selection.text, reuseTab: false); controller.clearSelection()
+                app.openSearch(selection.text, intent: .currentTab); controller.clearSelection()
             }
         }
         .labelStyle(.iconOnly).buttonStyle(.interactivePlain)
