@@ -111,10 +111,12 @@ struct RichNoteEditorIOS: UIViewRepresentable {
             }
         }
         if spellingSettingChanged { tv.spellCheckingType = spellCheck ? .yes : .no }
-        let contentChanged = tv.text != text && !coordinator.editing
+        let contentChanged = !coordinator.editing && !tv.textStorage.string.utf8.elementsEqual(text.utf8)
         if contentChanged {
+            let selection = NoteEditorPosition.equivalentSelection(tv.selectedRange, from: tv.textStorage.string, to: text)
             coordinator.pendingPosition = nil
             tv.text = text
+            if let selection { tv.selectedRange = selection }
         }
         if contentChanged || styleChanged { coordinator.needsStyleRefresh = true }
         coordinator.refreshStyleIfNeeded()

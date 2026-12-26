@@ -24,6 +24,18 @@ struct NoteEditorPosition: Equatable {
         min(offsetY, max(0, contentHeight + top + bottom - viewportHeight)) - top
     }
 
+    /// A clean editor can receive an equivalent spelling with different
+    /// UTF-16 offsets from another window. Keep only grapheme boundaries.
+    /// Ordinary document changes still invalidate the stored position.
+    static func equivalentSelection(_ selection: NSRange, from old: String, to new: String) -> NSRange? {
+        guard old == new, valid(selection, in: old), let range = Range(selection, in: old) else { return nil }
+        let start = old.distance(from: old.startIndex, to: range.lowerBound)
+        let length = old.distance(from: range.lowerBound, to: range.upperBound)
+        guard let lower = new.index(new.startIndex, offsetBy: start, limitedBy: new.endIndex),
+              let upper = new.index(lower, offsetBy: length, limitedBy: new.endIndex) else { return nil }
+        return NSRange(lower..<upper, in: new)
+    }
+
     private static func valid(_ selection: NSRange, in text: String) -> Bool {
         let units = text.utf16, count = units.count
         guard selection.location >= 0, selection.location <= count,

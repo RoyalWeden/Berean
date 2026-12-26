@@ -1563,7 +1563,7 @@ struct NoteDetailView: View {
             let source = content
             let target = noteId
             NoteImageInput.chooseImage { markdown in
-                guard let markdown, loadedId == target, content == source else { return }
+                guard let markdown, loadedId == target, content.utf8.elementsEqual(source.utf8) else { return }
                 formatRequest = NoteFormatRequest(action: .slash(slash, .image, image: markdown))
             }
         } else {
@@ -2064,7 +2064,13 @@ struct NoteDetailView: View {
         let fresh: Note?
         do { fresh = try service.one(noteId) }
         catch { return } // A transient read failure does not mean the note was removed.
-        guard fresh != note else { return }
+        // The service can replace a canonical spelling twice in one
+        // timestamp tick. Match the save gate's byte-level comparison.
+        if fresh == note {
+            guard let fresh, let note,
+                  !fresh.content.utf8.elementsEqual(note.content.utf8) ||
+                    !fresh.title.utf8.elementsEqual(note.title.utf8) else { return }
+        }
         if hasDirtyDraft {
             // Never replace an unsaved editor's baseline. If its other window
             // just removed the note, protect edits even before the debounce.

@@ -15,6 +15,19 @@ let tail = NSRange(location: body.utf16.count, length: 0)
 let caret = NoteEditorPosition(text: body, selection: tail, offsetY: 10)!
 precondition(caret.matches(body) && caret.selection == tail)
 precondition(!caret.matches(String(body.dropLast())))
+let decomposed = "👩🏽‍💻 Cafe\u{301} + שָׁלוֹם"
+let composed = "👩🏽‍💻 Caf\u{e9} + שָׁלוֹם"
+for (before, after) in [(decomposed, composed), (composed, decomposed)] {
+    let oldRange = (before as NSString).range(of: "שָׁלוֹם")
+    let newRange = (after as NSString).range(of: "שָׁלוֹם")
+    precondition(NoteEditorPosition.equivalentSelection(oldRange, from: before, to: after) == newRange)
+    let end = NSRange(location: before.utf16.count, length: 0)
+    precondition(NoteEditorPosition.equivalentSelection(end, from: before, to: after)
+        == NSRange(location: after.utf16.count, length: 0))
+    precondition(NoteEditorPosition.equivalentSelection(.init(location: 1, length: 0), from: before, to: after) == nil)
+    precondition(NoteEditorPosition.equivalentSelection(oldRange, from: before, to: after + "!") == nil)
+    precondition(NoteEditorPosition.equivalentSelection(.init(location: NSNotFound, length: 0), from: before, to: after) == nil)
+}
 let start = NSRange(location: 0, length: 0)
 let reordered = NoteEditorPosition(text: "a\u{323}\u{301}", selection: start, offsetY: 0)!
 precondition(!reordered.matches("a\u{301}\u{323}"))

@@ -162,11 +162,13 @@ struct RichNoteEditor: NSViewRepresentable {
         guard let tv = c.textView else { return }
         tv.referenceHover.resolve = onReferencePreview
         if spellingSettingChanged { tv.isContinuousSpellCheckingEnabled = spellCheck }
-        let contentChanged = tv.string != text && !c.editing
+        let contentChanged = !c.editing && !tv.string.utf8.elementsEqual(text.utf8)
         if contentChanged {
+            let selection = NoteEditorPosition.equivalentSelection(tv.selectedRange(), from: tv.string, to: text)
             c.pendingPosition = nil
             tv.string = text
-            if writing?.editor === tv { writing?.hasInsertionPoint = false }
+            if let selection { tv.setSelectedRange(selection) }
+            else if writing?.editor === tv { writing?.hasInsertionPoint = false }
         }
         if contentChanged || styleChanged { c.restyle() }
         if contentChanged { c.publishWikiLinkQuery() }
