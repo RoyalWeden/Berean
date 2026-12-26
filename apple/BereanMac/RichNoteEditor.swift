@@ -191,8 +191,12 @@ struct RichNoteEditor: NSViewRepresentable {
 
         func currentNotePosition() -> NoteEditorPosition? {
             guard let tv = textView, !tv.hasMarkedText(), let scroll = tv.enclosingScrollView else { return nil }
+            // TextKit can place the document above the clip view’s zero
+            // while the editor is sized. Store distance from the document,
+            // since first and secondary hosts can have different origins.
+            let distance = scroll.contentView.bounds.minY - tv.frame.minY
             return NoteEditorPosition(text: tv.string, selection: tv.selectedRange(),
-                                      offsetY: pendingPosition?.offsetY ?? scroll.contentView.bounds.minY)
+                                      offsetY: pendingPosition?.offsetY ?? distance)
         }
 
         func restoreSelection() {
@@ -212,7 +216,7 @@ struct RichNoteEditor: NSViewRepresentable {
             guard !tv.hasMarkedText(), tv.selectedRange() == position.selection else { return }
             if position.offsetY > 0 { tv.layoutManager?.ensureLayout(for: container) }
             let y = position.offset(contentHeight: tv.frame.height, viewportHeight: clip.bounds.height)
-            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: tv.frame.minY + y))
             scroll.reflectScrolledClipView(clip)
             scheduleScrollReport()
         }

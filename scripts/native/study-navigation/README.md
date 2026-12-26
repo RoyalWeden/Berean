@@ -23,6 +23,8 @@ The four launches run the route matrix, marker checks, an editor save test and a
 
 The split report should reach 182 ordered pairs from 14 real document views, rotating among the four edges. It checks that the two native views mount without overlapping, the intended tab has focus, only the active note editor accepts edits, and removing the split restores the original tab without changing the order. It exercises the split command directly. Also test dragging a tab from the sidebar, cancelling at the center, resizing the divider and changing focus by clicking the other document. The fixture excludes PDFs and network video.
 
+For an optional Mac scale check, run `"$mac" --study-73 --pane-scale-74`. Expect a `scale` report with 500 synthetic tabs, 300 validated previews and eight tab switches with unchanged order. Compare the same build configuration, viewport and machine across runs. Whole-process physical footprint and time spent evaluating previews are diagnostic samples. The timings exclude drag event delivery and painting.
+
 ## iPhone Simulator
 
 Use a checkout prepared with the dedicated simulator's exact UDID. With that simulator booted, build and install the copy.

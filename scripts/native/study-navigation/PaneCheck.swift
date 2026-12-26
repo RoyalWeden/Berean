@@ -53,6 +53,11 @@ enum StudyPaneCheck {
             guard let view = editors.first(where: { $0.string.contains(mark) }) else {
                 return "missing \(item.name) editor"
             }
+            // These short notes fit in the available editor. The enclosing
+            // clip view may have a nonzero document origin after a host swap.
+            guard view.visibleRect.height > 0, abs(view.visibleRect.minY - view.bounds.minY) < 1 else {
+                return "\(item.name) first line hidden at \(view.visibleRect.minY)"
+            }
             let focused = item.id == target.id
             if view.isEditable != focused || (!focused && (view.acceptsFirstResponder || window.firstResponder === view)) {
                 return "\(item.name) accepts input on wrong side"
@@ -61,9 +66,83 @@ enum StudyPaneCheck {
         return nil
     }
 
+    /// Compare like-for-like local runs. Physical footprint includes the entire
+    /// process. Timing includes host layout and is not a pass/fail budget.
+    private static func footprintKiB() -> String {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.stride)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS ? String(info.phys_footprint / 1024) : "unknown"
+    }
+
+    private static func scale(_ app: AppModel, panes: MacStudyPanes, window: NSWindow, workspace: String,
+                              log: @MainActor (String) -> Void) async {
+        app.openScripture(bookId: "PSA", chapter: 3, textId: "kjva", intent: .currentTab)
+        try? await Task.sleep(for: .milliseconds(950))
+        guard !Task.isCancelled, app.currentSessionId == workspace, let base = app.activeTab else {
+            log("FAIL missing scale workspace")
+            return
+        }
+        log("START footprintKiB=\(footprintKiB())")
+        let tabs = (1...500).map { index in
+            var copy = base
+            copy.id = UUID().uuidString
+            copy.title = "Study \(index)"
+            copy.isPinned = index <= 5
+            return copy
+        }
+        let order = tabs.map(\.id)
+        guard let lastID = order.last else { log("FAIL no tabs"); return }
+        let index = app.sessionIndex
+        app.sessions[index].tabs = [.scripture: tabs]
+        app.sessions[index].activeTabId = [.scripture: lastID]
+        app.displayOrders[workspace] = order
+        try? await Task.sleep(for: .milliseconds(850))
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard app.currentSessionId == workspace, app.activeTab?.id == tabs.last?.id,
+              let initial = panes.current(app), let source = tabs.first else {
+            log("FAIL loading tabs")
+            return
+        }
+        log("LOADED footprintKiB=\(footprintKiB())")
+        let payload = PaneTabDragPayload(windowID: panes.window, workspaceID: workspace, tabID: source.id)
+        let drag = PaneDropSession(payload: payload, layout: initial.layout)
+        var elapsed: [Duration] = []
+        for i in 0..<300 {
+            let start = ContinuousClock.now
+            guard let state = panes.current(app),
+                  let candidate = try? drag.hover(x: Double(7 + i % 13), y: panes.viewport.height / 2, history: state.history,
+                                                  context: state.context(window: panes.window, viewport: panes.viewport)),
+                  candidate.destination.tabID == source.id else {
+                log("FAIL hover \(i)")
+                return
+            }
+            elapsed.append(start.duration(to: .now))
+        }
+        drag.cancel()
+        log("HOVER count=\(elapsed.count) median=\(elapsed.sorted()[elapsed.count / 2])")
+        for tab in tabs.reversed().dropFirst().prefix(8) {
+            guard !Task.isCancelled, app.currentSessionId == workspace, app.requestTab(tab.id) else {
+                log("FAIL scale focus")
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(60))
+            window.contentView?.layoutSubtreeIfNeeded()
+            guard app.activeTab?.id == tab.id, app.orderedTabs.map(\.id) == order, panes.saved == nil else {
+                log("FAIL focus, order or stale split")
+                return
+            }
+        }
+        log("SCALE 500 tabs · 300 previews · 8 switches · footprintKiB=\(footprintKiB())")
+    }
+
     static func run(_ app: AppModel, panes: MacStudyPanes, log: @MainActor (String) -> Void) async {
         let args = ProcessInfo.processInfo.arguments
-        guard args.contains("--study-73"), args.contains("--panes-74"),
+        guard args.contains("--study-73"), args.contains("--panes-74") || args.contains("--pane-scale-74"),
               UserLibrary.directory.lastPathComponent == "BereanNativeQA-codex-study-73",
               Bundle.main.bundleIdentifier == "com.berean.native.mac.dev",
               let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 650 }) else {
@@ -86,6 +165,10 @@ enum StudyPaneCheck {
             window.setFrame(initialFrame, display: false)
         }
         window.setContentSize(.init(width: 1240, height: 780))
+        if args.contains("--pane-scale-74") {
+            await scale(app, panes: panes, window: window, workspace: workspace, log: log)
+            return
+        }
         let markA = UUID().uuidString, markB = UUID().uuidString
         guard let noteA = app.newNote(title: "Creation", content: markA + "\n\nJohn 1:1", openEditor: false),
               let noteB = app.newNote(title: "Wisdom", content: markB + "\n\nProverbs 8", openEditor: false) else {
