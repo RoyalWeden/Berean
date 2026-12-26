@@ -1318,7 +1318,7 @@ final class AppModel {
         lexiconOccurrenceReturns.removeValue(forKey: tabId)
         if compareHistoryRestore?.tabID == tabId { compareHistoryRestore = nil }
         studyVerseFocus.removeValue(forKey: tabId)
-        dailyTimelinePositions.removeValue(forKey: tabId)
+        dailyCalendarPages.removeValue(forKey: tabId)
         let wasActive = activeTab?.id == tabId
         let ordered = orderedTabs
         let recent = recentTabIDs(in: currentSessionId)
@@ -1552,7 +1552,7 @@ final class AppModel {
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.tab == rhs.tab && lhs.notesOptions == rhs.notesOptions && lhs.notesReturnTab == rhs.notesReturnTab
                 && lhs.compareSelection == rhs.compareSelection && lhs.compareViewport == rhs.compareViewport
-                && lhs.searchViewport == rhs.searchViewport
+                && lhs.searchViewport == rhs.searchViewport && lhs.calendarPage == rhs.calendarPage
         }
         #endif
         var tab: BereanWorkspace.Tab
@@ -1561,6 +1561,7 @@ final class AppModel {
         var compareSelection: CompareSelectionSnapshot?
         var compareViewport: CompareViewportSnapshot?
         var searchViewport: SearchViewportVisit?
+        var calendarPage: DailyNoteCalendar.Page?
     }
 
     private func historyLocation(_ tab: BereanWorkspace.Tab) -> TabHistoryLocation {
@@ -1623,7 +1624,8 @@ final class AppModel {
         }
         return TabHistoryLocation(tab: snapshot, notesOptions: notesBrowseOptions[tab.id],
                                   notesReturnTab: noteListReturnTabs[tab.id], compareSelection: compareSelection,
-                                  compareViewport: compareViewport, searchViewport: searchViewport)
+                                  compareViewport: compareViewport, searchViewport: searchViewport,
+                                  calendarPage: tab.tabType == .calendar ? dailyCalendarPages[tab.id] : nil)
     }
 
     /// Explicit location editing keeps this tab's identity, pin and sidebar position,
@@ -1671,6 +1673,7 @@ final class AppModel {
         recordHistoryLocation(previous, in: current.id, limit: tabNavMaxStack)
         noteListReturnTabs.removeValue(forKey: current.id)
         notesBrowseOptions.removeValue(forKey: current.id)
+        dailyCalendarPages.removeValue(forKey: current.id)
         lexiconSearches.removeValue(forKey: current.id)
         studyVerseFocus.removeValue(forKey: current.id)
         activeSpace = space
@@ -1766,6 +1769,7 @@ final class AppModel {
             }
         }
         notesBrowseOptions[id] = location.notesOptions
+        dailyCalendarPages[id] = location.calendarPage
         noteListReturnTabs[id] = location.notesReturnTab
         if !stagedVisit {
             clearCompareActiveVisit(for: id, state: destination.state)
@@ -2287,7 +2291,7 @@ final class AppModel {
     @ObservationIgnored var searchResultAnchors: [String: [ScriptureSearchScrollContext: String]] = [:]
     @ObservationIgnored var notesSearchOffsets: [String: [NotesHomeView.SearchPosition: CGFloat]] = [:]
     @ObservationIgnored var notesSearchReturnRows: [String: [NotesHomeView.SearchPosition: String]] = [:]
-    @ObservationIgnored var dailyTimelinePositions: [String: Date] = [:]
+    @ObservationIgnored var dailyCalendarPages: [String: DailyNoteCalendar.Page] = [:]
     @ObservationIgnored var notesBrowseOptions: [String: NotesHomeView.BrowseOptions] = [:]
     @ObservationIgnored var notesFolderPositions: [String: [NotesFolderScrollContext: String]] = [:]
     @ObservationIgnored var searchVisibleRows: [String: [ScriptureSearchScrollContext: String]] = [:]

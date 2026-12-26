@@ -29,6 +29,12 @@ import BereanStore
     }
 }
 
+for name in ["Calendar", "calendar", "daily notes", "Daily Calendar", "journal"] {
+    precondition(CommandSearch.isExact(name, title: "Calendar"))
+}
+precondition(!CommandSearch.isExact("cal", title: "Calendar"))
+precondition(CommandSearch.isPreferred("cal", title: "Calendar"))
+precondition(!CommandSearch.isExact("journal entry", title: "Calendar"))
 let title = "Journal — January 9, 2026"
 precondition(NotesService.dailyDateKey(title) == "2026-01-09")
 precondition(NotesService.dailyDateKey("Daily — February 29, 2024") == "2024-02-29")
@@ -58,6 +64,15 @@ for month in 1...12 {
 var local = cal
 local.timeZone = TimeZone(identifier: "America/Los_Angeles")!
 let morning = local.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 5))!
+for day in [(3, 10), (11, 4), (1, 5)] {
+    let start = local.date(from: DateComponents(year: 2026, month: day.0, day: day.1, hour: 21))!
+    let dates = DailyNotePreferences.timelineDays(from: start, calendar: local)
+    precondition(dates.count == 21 && dates.first == local.startOfDay(for: start))
+    precondition(Set(dates).count == dates.count)
+    for (a,b) in zip(dates, dates.dropFirst()) {
+        precondition(local.dateComponents([.day], from: b, to: a).day == 1)
+    }
+}
 let place = DailyNoteDay.Location(latitude: 37.77, longitude: -122.4)!
 let sunrise = DailyNoteDay.sunrise(on: morning, at: place, calendar: local)!
 precondition(DailyNoteDay.dateKey(DailyNoteDay.anchor(morning, location: nil, calendar: local), calendar: local) == "2026-03-08")
@@ -96,6 +111,16 @@ app.saveDraft = {
 }
 app.openDailyNote("2026-01-11")
 precondition(app.visits.last == "pending")
+
+let earlier = try notes.create(.init(type: "daily", title: "Daily — 2025-12-30")).note
+let invalidDay = try notes.create(.init(type: "daily", title: "Daily — 2026-02-30")).note
+precondition(DailyNotePreferences.orderedByDay([earlier, invalidDay, legacy, fallback]).map(\.id)
+             == [legacy.id, fallback.id, earlier.id, invalidDay.id])
+precondition(DailyNotePreferences.monthSection(legacy).0 == "entry-2026-01")
+precondition(DailyNotePreferences.monthSection(fallback).0 == "entry-2026-01")
+precondition(DailyNotePreferences.monthSection(invalidDay).0 == "undated")
+try notes.delete(earlier.id)
+try notes.delete(invalidDay.id)
 
 // Creating after trashing a day must leave the original recoverable.
 app.openDailyNote("2026-01-10")

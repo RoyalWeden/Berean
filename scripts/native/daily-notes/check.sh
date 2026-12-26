@@ -16,7 +16,7 @@ mkdir -p "$out"
 } > "$out/Routing.swift"
 xcrun swiftc -swift-version 6 -module-cache-path "$out/modules" -I "$modules/Modules" \
     "$modules"/Berean{Workspace,Core,Sync,Store,Text,Reference,SQLite,Bible,Notes}.build/*.swift.o \
-    -lsqlite3 -Xlinker -dead_strip apple/Shared/TabOpeningIntent.swift \
+    -lsqlite3 -Xlinker -dead_strip apple/Shared/TabOpeningIntent.swift apple/Shared/CommandSearch.swift \
     "$out/Routing.swift" scripts/native/daily-notes/main.swift -o "$out/check"
 TZ=Pacific/Honolulu "$out/check" -AppleLocale 'en_US'
 TZ=Europe/London "$out/check" -AppleLocale 'en_GB'

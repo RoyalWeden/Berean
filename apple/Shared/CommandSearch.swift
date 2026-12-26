@@ -6,6 +6,7 @@ enum CommandSearch {
     private static func names(for title: String) -> [String] {
         switch title {
         case "Messages": [title, "Berean Chat", "Chat", "Messaging", "Conversations"]
+        case "Calendar": [title, "Daily Notes", "Daily Calendar", "Journal"]
         case "Study Tools": [title, "Research Tools", "Toolbox"]
         case "Study Trail": [title, "Study Trails", "Trail", "Trails"]
         default: [title]
@@ -14,6 +15,10 @@ enum CommandSearch {
 
     static func matches(_ query: String, title: String) -> Bool {
         query.isEmpty || names(for: title).contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    static func isExact(_ query: String, title: String) -> Bool {
+        !query.isEmpty && names(for: title).contains { $0.localizedCaseInsensitiveCompare(query) == .orderedSame }
     }
 
     static func isPreferred(_ query: String, title: String) -> Bool {

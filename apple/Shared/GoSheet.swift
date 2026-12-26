@@ -192,10 +192,19 @@ struct GoSheet: View {
             ("PDFs", "doc.richtext", .secondary, { app.openPdfLibrary(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
             ("YouTube", "play.rectangle", .secondary, { app.openYouTube(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
         ]
+        // Keep the empty grid compact. Calendar is also available from
+        // Study Tools and the Notes menu when the user is not searching.
+        if !trimmed.isEmpty {
+            out.append(("Calendar", "calendar", .orange, openCalendar))
+        }
         #if os(iOS)
         out.insert(("Messages", "bubble.left.and.text.bubble.right", .blue, { presentAfterClose(.messages) }), at: 4)
         #endif
         return out
+    }
+
+    private func openCalendar() {
+        app.openCalendar(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent)
     }
 
     private var offersSticky: Bool {
@@ -439,6 +448,8 @@ struct GoSheet: View {
             finish { app.goToScripture(passage, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
         } else if let id = StrongsId.normalize(query) {
             finish { app.openLexicon(id, reuseTab: !newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
+        } else if CommandSearch.isExact(query, title: "Calendar") {
+            finish(openCalendar)
         } else if let note = noteMatches(query).first(where: {
             $0.displayTitle.caseInsensitiveCompare(query) == .orderedSame
         }) {

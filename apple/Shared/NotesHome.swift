@@ -139,7 +139,12 @@ struct NotesHomeView: View {
     @State private var localQueryEdit: SearchWork?
     @State private var searchResult: SearchResult?
     @State private var searchRetryRevision = 0
-    @AppStorage("notesHomeSort") private var sort = "modified"        // modified | created | name
+    @AppStorage("notesHomeSort") private var generalSort = "modified"
+    @AppStorage("nativeDailyNotesSort") private var dailySort = "entry"
+    private var sortsDailyEntries: Bool {
+        location == "sys:daily" && !(showsSearchList && browseOptions.searchEverywhere)
+    }
+    private var sort: String { sortsDailyEntries ? dailySort : generalSort }
     @AppStorage("nativeNotesHomeLayout") private var layout = "list"       // device-local list | gallery | board
     @State private var boardTarget: String?
     @AppStorage("nativeNotesCollapsedSections") private var collapsedSectionsData = Data()
@@ -182,6 +187,7 @@ struct NotesHomeView: View {
         var searchEverywhere = false
         var typeFilter = NoteTypeFilter.all
         var statusFilter = "all"
+        var dailyDate: Date?
     }
 
     struct SearchPosition: Hashable {
@@ -309,10 +315,15 @@ struct NotesHomeView: View {
 
     private func setBrowseOptions(_ options: BrowseOptions, fromQueryField: Bool = false) {
         guard ownsNotesHome, options != browseOptions else { return }
+        var previous = browseOptions
+        previous.dailyDate = options.dailyDate
         let previousRequest = searchRequest
         localBrowseOptions = options
         appliedSearchSeed = app.notesSearchSeed
         app.notesBrowseOptions[tabId] = options
+        // Flipping just the calendar page does not change the rows below it.
+        // Restoring an old folder scroll anchor here can hide the calendar.
+        guard previous != options else { return }
         browseVisitRevision &+= 1
         let request = searchRequest(for: options)
         if request != previousRequest {
@@ -732,6 +743,11 @@ struct NotesHomeView: View {
 
     private func openDay(_ date: Date) {
         guard ownsNotesHome, app.mayChangePane() else { return }
+        if location == "sys:daily" {
+            var options = browseOptions
+            options.dailyDate = DailyNotePreferences.calendar.startOfDay(for: date)
+            setBrowseOptions(options)
+        }
         app.openDailyNote(DailyNoteDay.dateKey(date), fromCalendar: tabId, intent: .currentTab)
     }
 
@@ -786,7 +802,7 @@ struct NotesHomeView: View {
                 if hasFilters || browseOptions.searchMode != .all || browseOptions.searchEverywhere {
                     Button("Reset Search Options") {
                         guard app.notesSearchSeed == seed, location == folder else { return }
-                        setBrowseOptions(BrowseOptions(query: browseOptions.query))
+                        setBrowseOptions(BrowseOptions(query: browseOptions.query, dailyDate: browseOptions.dailyDate))
                     }
                 }
             }
@@ -1426,6 +1442,7 @@ struct NotesHomeView: View {
 
     func sorted(_ ns: [Note]) -> [Note] {
         switch sort {
+        case "entry": return DailyNotePreferences.orderedByDay(ns)
         case "name": return ns.sorted { $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending }
         case "created": return ns.sorted { $0.createdAt > $1.createdAt }
         default: return ns.sorted { $0.updatedAt > $1.updatedAt }
@@ -1451,6 +1468,7 @@ struct NotesHomeView: View {
         case "type": bucket { n in NotesService.systemFolder(n) == "daily" ? ("daily", "Daily") : n.verseRef != nil ? ("verse", "Scripture") : ("topic", "Topic") }
         default:
             if sort == "name" { if !rest.isEmpty { out.append(NoteSection(id: "notes", title: "Notes", notes: sorted(rest))) } }
+            else if sort == "entry" { bucket(DailyNotePreferences.monthSection) }
             else { bucket { n in Self.recency(sort == "created" ? n.createdAt : n.updatedAt) } }
         }
         return out
@@ -1500,7 +1518,7 @@ struct NotesHomeView: View {
                         .font(.callout).foregroundStyle(.secondary)
                         .padding(.vertical, 8)
                     if location == "sys:daily" {
-                        DailyNotesMonth(noteDates: Set(notes.filter {
+                        DailyNotesMonth(displayedDate: browseBinding(\.dailyDate), noteDates: Set(notes.filter {
                             $0.type == "daily" || $0.type == "journal" || $0.title.hasPrefix("Daily — ") || $0.title.hasPrefix("Journal — ")
                         }
                             .compactMap { NotesService.dailyDateKey($0.title) }), chooseDate: { month in
@@ -1691,15 +1709,21 @@ struct NotesHomeView: View {
             Label("Board", systemImage: "rectangle.split.3x1").tag("board")
         }
         .pickerStyle(.menu)
-        Picker("Sort", selection: $sort) { Text("Date Edited").tag("modified"); Text("Date Created").tag("created"); Text("Title").tag("name") }
-            .pickerStyle(.menu)
+        Picker("Sort", selection: sortsDailyEntries ? $dailySort : $generalSort) {
+            if sortsDailyEntries { Text("Entry Date").tag("entry") }
+            Text("Date Edited").tag("modified")
+            Text("Date Created").tag("created")
+            Text("Title").tag("name")
+        }
+        .pickerStyle(.menu)
         Picker("Group", selection: $grouping) { Text("By Date").tag("none"); Text("By Status").tag("status"); Text("By Folder").tag("folder"); Text("By Type").tag("type") }
             .pickerStyle(.menu)
     }
 
     /// A daily note reads as its long date ("Sabbath, November 14, 2026"); others use their title.
     static func rowTitle(_ n: Note) -> String {
-        if n.type == "daily" || n.type == "journal", let key = NotesService.dailyDateKey(n.title),
+        if n.type == "daily" || n.type == "journal" || NotesService.systemFolder(n) == "daily",
+           let key = NotesService.dailyDateKey(n.title),
            let long = NotesService.dailyDisplayTitle(key) { return long }
         return n.displayTitle
     }
@@ -1876,8 +1900,10 @@ struct NotesHomeView: View {
                let folder = n.folderId.flatMap({ id in folders.first { $0.id == id } }) {
                 Label(folder.name, systemImage: "folder").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            Text(Self.dateLabel(sort == "created" ? n.createdAt : n.updatedAt))
-                .font(.caption).foregroundStyle(.secondary)
+            if sort != "entry" {
+                Text(Self.dateLabel(sort == "created" ? n.createdAt : n.updatedAt))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 210, alignment: .topLeading)
@@ -1929,10 +1955,13 @@ struct NotesHomeView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
                             if n.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.orange) }
-                            Self.noteTitle(n).font(.headline).lineLimit(1)
+                            Self.noteTitle(n).font(.headline).lineLimit(sort == "entry" ? 2 : 1)
                             Spacer(minLength: 4)
-                            Text(Self.dateLabel(n.updatedAt)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
+                            if sort != "entry" {
+                                Text(Self.dateLabel(sort == "created" ? n.createdAt : n.updatedAt))
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
                             if let st = Self.statuses.first(where: { $0.id == n.status }) {
                                 Text(st.label).font(.caption2.weight(.medium)).foregroundStyle(st.color).padding(.horizontal, 6).padding(.vertical, 1).background(st.color.opacity(0.15), in: .capsule)
                             }

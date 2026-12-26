@@ -361,7 +361,7 @@ extension AppModel {
         case .history:
             return historyBrowseOptions[a] == historyBrowseOptions[b] && historyReturnRows[a] == historyReturnRows[b]
         case .calendar:
-            return dailyTimelinePositions[a] == dailyTimelinePositions[b]
+            return dailyCalendarPages[a] == dailyCalendarPages[b]
         default:
             return true
         }

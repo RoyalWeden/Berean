@@ -17,6 +17,14 @@ struct DailyNoteCalendar: View {
     @State private var showLocation = false
     @State private var showMonthPicker = false
     @State private var retryIndex = 0
+    enum Page: Equatable {
+        case week(Date), timeline(Date)
+    }
+
+    private enum Display: String, CaseIterable, Identifiable {
+        case month = "Month", week = "Week", timeline = "Timeline"
+        var id: Self { self }
+    }
     @State private var timelineStart: Date?
     @State private var weekAnchor: Date?
     @AppStorage(DailyNotePreferences.locationKey) private var storedLocation = ""
@@ -66,15 +74,31 @@ struct DailyNoteCalendar: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let today = DailyNoteDay.anchor(context.date, location: DailyNotePreferences.location(storedLocation))
-            if let timelineStart {
-                dailyTimeline(start: timelineStart, today: today)
-            } else {
-                calendarContent(today: today)
+            VStack(spacing: 4) {
+                displayBar(today: today)
+                if let timelineStart {
+                    dailyTimeline(start: timelineStart, today: today)
+                } else {
+                    calendarContent(today: today)
+                }
             }
         }
-        .onAppear { timelineStart = app.dailyTimelinePositions[tabId] }
+        .onAppear {
+            switch app.dailyCalendarPages[tabId] {
+            case let .timeline(start): timelineStart = start
+            case let .week(day): weekAnchor = day
+            case nil: break
+            }
+        }
+        .onChange(of: weekAnchor) { _, day in
+            guard timelineStart == nil, app.findTab(tabId)?.tabType == .calendar else { return }
+            app.dailyCalendarPages[tabId] = day.map(Page.week)
+        }
         .sheet(isPresented: $showLocation) { DailyNoteLocationSettings(storedLocation: $storedLocation) }
         .navigationTitle("Calendar")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task(id: [app.notesRevision, retryIndex]) {
             do {
                 let dates = try app.notes?.dailyDates() ?? []
@@ -87,24 +111,115 @@ struct DailyNoteCalendar: View {
         }
     }
 
+    private var display: Display {
+        if timelineStart != nil { return .timeline }
+        return weekAnchor == nil ? .month : .week
+    }
+
+    /// Carry the day in view between presentations. Week mode should never
+    /// return to today just because it was entered from a different month.
+    private func changeDisplay(to next: Display, today: Date) {
+        guard next != display else { return }
+        let day: Date
+        if case let .timeline(visible) = app.dailyCalendarPages[tabId] {
+            day = visible
+        } else {
+            day = timelineDate(today: today, month: month(for: today))
+        }
+        if next == .timeline {
+            app.dailyCalendarPages[tabId] = .timeline(day)
+            timelineStart = day
+        } else {
+            app.dailyCalendarPages[tabId] = next == .week ? .week(day) : nil
+            timelineStart = nil
+            weekAnchor = next == .week ? day : nil
+            saveMonth(day)
+        }
+    }
+
+    private func displayBar(today: Date) -> some View {
+        HStack(spacing: 10) {
+            Picker("Calendar view", selection: Binding(get: { display }, set: { changeDisplay(to: $0, today: today) })) {
+                ForEach(Display.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 360)
+            Button { showLocation = true } label: {
+                Label("Sunrise Settings", systemImage: "sunrise")
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.interactivePlain)
+            .glassEffectCompat(interactive: true)
+            .help("Sunrise Settings")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+    }
+
+    private func arrow(_ delta: Int, period: String, month: Date) -> some View {
+        Button { step(delta, from: month) } label: {
+            Label(delta < 0 ? "Previous \(period)" : "Next \(period)", systemImage: delta < 0 ? "chevron.left" : "chevron.right")
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.medium))
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.interactivePlain)
+        .glassEffectCompat(interactive: true)
+    }
+
+    private func todayActions(today: Date, inPeriod: Bool) -> some View {
+        HStack(spacing: 12) {
+            if !inPeriod {
+                Button {
+                    if weekAnchor == nil { saveMonth(today) }
+                    else { weekAnchor = today }
+                } label: {
+                    Text("Today")
+                        .padding(.horizontal, 18).frame(minHeight: 44).contentShape(.capsule)
+                }
+                .buttonStyle(.interactivePlain)
+                .glassEffectCompat(interactive: true)
+            }
+            Button {
+                selectDate(today, key: DailyNoteDay.dateKey(today))
+            } label: {
+                Label("Today’s Note", systemImage: "square.and.pencil")
+                    .font(.body.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 18).frame(minHeight: 44).contentShape(.capsule)
+            }
+            .buttonStyle(.interactivePlain)
+            .glassEffectCompat(interactive: true)
+            .disabled(indexError)
+        }
+        .padding(.top, 4)
+    }
+
     private func calendarContent(today: Date) -> some View {
         let month = month(for: today)
         let week = weekAnchor.map { days(inWeekOf: $0) } ?? []
         let period = weekAnchor == nil ? "Month" : "Week"
+        let dates = week.isEmpty ? days(in: month) : week
+        let inPeriod = week.isEmpty ? Self.calendar.isDate(today, equalTo: month, toGranularity: .month)
+            : week.contains { Self.calendar.isDate(today, inSameDayAs: $0) }
         return ScrollView {
             VStack(spacing: 12) {
                 HStack {
-                    Button { step(-1, from: month) } label: { Label("Previous \(period)", systemImage: "chevron.left").labelStyle(.iconOnly) }
+                    arrow(-1, period: period, month: month)
                     Spacer()
                     periodHeader(month: month, week: week)
                     Spacer()
-                    Button { step(1, from: month) } label: { Label("Next \(period)", systemImage: "chevron.right").labelStyle(.iconOnly) }
+                    arrow(1, period: period, month: month)
                 }
                 LazyVGrid(columns: columns, spacing: 4) {
                     ForEach(Array(DailyNotePreferences.weekdays.enumerated()), id: \.offset) { _, symbol in
                         Text(symbol).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
                     }
-                    ForEach(week.isEmpty ? days(in: month) : week, id: \.self) { day in
+                    ForEach(dates, id: \.self) { day in
                         dayButton(day, isInPeriod: !week.isEmpty || Self.calendar.isDate(day, equalTo: month, toGranularity: .month),
                                   today: today)
                     }
@@ -115,42 +230,20 @@ struct DailyNoteCalendar: View {
                         Button("Try Again") { retryIndex += 1 }
                     }
                 }
-                HStack {
-                    Button("Current \(period)") {
-                        let today = DailyNotePreferences.today()
-                        if weekAnchor == nil { saveMonth(today) }
-                        else { weekAnchor = today }
+                todayActions(today: today, inPeriod: inPeriod)
+                if !week.isEmpty && !indexError {
+                    ForEach(week.filter { notes[DailyNoteDay.dateKey($0)] != nil }, id: \.self) { date in
+                        dailyRow(date: date, today: today, inTimeline: false)
                     }
-                    Button("Today’s Note") {
-                        let today = DailyNotePreferences.today()
-                        let key = DailyNoteDay.dateKey(today)
-                        selectDate(today, key: key)
-                    }
-                    Button(weekAnchor == nil ? "Show Week" : "Show Month",
-                           systemImage: weekAnchor == nil ? "calendar.day.timeline.leading" : "calendar") {
-                        weekAnchor = weekAnchor == nil ? today : nil
-                    }
-                    .labelStyle(.iconOnly)
-                    #if os(macOS)
-                    .help(weekAnchor == nil ? "Show Week" : "Show Month")
-                    #endif
-                    Button("Browse Daily Notes", systemImage: "list.bullet") {
-                        let start = timelineDate(today: today, month: month)
-                        app.dailyTimelinePositions[tabId] = start
-                        timelineStart = start
-                    }
-                    .labelStyle(.iconOnly)
-                    .help("Browse Daily Notes")
-                    Button("Sunrise Settings", systemImage: "sunrise") { showLocation = true }
-                        .labelStyle(.iconOnly)
-                        #if os(macOS)
-                        .help("Sunrise Settings")
-                        #endif
                 }
             }
             .frame(maxWidth: 420)
-            .padding()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity)
+            #if os(iOS)
+            .padding(.bottom, 80)
+            #endif
         }
     }
 
@@ -170,19 +263,24 @@ struct DailyNoteCalendar: View {
     }
 
     private func dailyTimeline(start: Date, today: Date) -> some View {
-        DailyNotesTimeline(start: start, today: today, calendar: Self.calendar, close: {
-            app.dailyTimelinePositions[tabId] = nil
-            timelineStart = nil
-        }, positionChanged: { app.dailyTimelinePositions[tabId] = $0 }) { date in
-            let key = DailyNoteDay.dateKey(date)
-            let entry = notes[key]
-            DailyTimelineRow(date: date, isToday: Self.calendar.isDate(date, inSameDayAs: today),
-                             noteId: entry?.noteId, indexError: indexError, calendarTabID: tabId,
-                             retry: { retryIndex += 1 }) {
-                app.dailyTimelinePositions[tabId] = date
-                saveMonth(nil, selected: key)
-                app.openDailyNote(key, fromCalendar: tabId)
-            }
+        DailyNotesTimeline(start: start, today: today, calendar: Self.calendar,
+                           positionChanged: { day in
+            guard timelineStart != nil, app.findTab(tabId)?.tabType == .calendar else { return }
+            app.dailyCalendarPages[tabId] = .timeline(day)
+        }) { date in
+            dailyRow(date: date, today: today, inTimeline: true)
+        }
+    }
+
+    private func dailyRow(date: Date, today: Date, inTimeline: Bool) -> some View {
+        let key = DailyNoteDay.dateKey(date)
+        let entry = notes[key]
+        return DailyTimelineRow(date: date, isToday: Self.calendar.isDate(date, inSameDayAs: today),
+                                noteId: entry?.noteId, indexError: indexError, calendarTabID: tabId, inTimeline: inTimeline,
+                                retry: { retryIndex += 1 }) {
+            app.dailyCalendarPages[tabId] = inTimeline ? .timeline(date) : .week(date)
+            saveMonth(date, selected: key)
+            app.openDailyNote(key, fromCalendar: tabId)
         }
     }
 
@@ -248,8 +346,11 @@ struct DailyNoteCalendar: View {
     }
 
     private func selectDate(_ date: Date, key: String) {
-        if weekAnchor != nil { weekAnchor = date }
-        saveMonth(weekAnchor == nil ? date : nil, selected: key)
+        if weekAnchor != nil {
+            weekAnchor = date
+            app.dailyCalendarPages[tabId] = .week(date)
+        }
+        saveMonth(date, selected: key)
         app.openDailyNote(key, fromCalendar: tabId)
     }
 
@@ -261,76 +362,92 @@ struct DailyNoteCalendar: View {
     }
 }
 
+/// Newer dates are an explicit action. A visibility callback at the top
+/// used to prepend a week before the starting date had even been laid out.
 private struct DailyNotesTimeline<Row: View>: View {
-    let start: Date
     let today: Date
     let calendar: Calendar
-    let close: () -> Void
     let positionChanged: (Date) -> Void
     @ViewBuilder let row: (Date) -> Row
-    @State private var visibleDay: Date?
-    @State private var earliest = -14
-    @State private var latest = 2
+    @State private var days: [Date]
+    @State private var position: ScrollPosition
 
-    init(start: Date, today: Date, calendar: Calendar, close: @escaping () -> Void,
+    init(start: Date, today: Date, calendar: Calendar,
          positionChanged: @escaping (Date) -> Void, @ViewBuilder row: @escaping (Date) -> Row) {
-        self.start = calendar.startOfDay(for: start)
         self.today = today
         self.calendar = calendar
-        self.close = close
         self.positionChanged = positionChanged
         self.row = row
-        _visibleDay = State(initialValue: calendar.startOfDay(for: start))
+        let first = calendar.startOfDay(for: start)
+        _days = State(initialValue: DailyNotePreferences.timelineDays(from: first, calendar: calendar))
+        _position = State(initialValue: ScrollPosition(id: first, anchor: .top))
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Show Calendar", systemImage: "calendar", action: close)
+                Button { showLaterDays() } label: {
+                    Label("Later Days", systemImage: "chevron.up").frame(minHeight: 44).contentShape(.rect)
+                }
+                .help("Show the following week")
                 Spacer()
-                Button("Today") { showToday() }
+                Button { jump(to: today) } label: {
+                    Text("Today").frame(minHeight: 44).contentShape(.rect)
+                }
+                .help("Return to today")
             }
+            .font(.body.weight(.medium))
+            .buttonStyle(.interactivePlain)
+            .foregroundStyle(Color.accentColor)
+            .frame(maxWidth: 608)
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
             Divider()
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    Button("Show Later Days") { latest += 7 }
-                        .frame(maxWidth: .infinity)
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    // Use one identity for ForEach, scroll targeting and return
+                    // navigation. An integer offset cannot restore a Date.
+                    ForEach(days, id: \.self) { date in row(date) }
+                    Button("Show Earlier Days") { earlier() }
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .onScrollVisibilityChange(threshold: 0.8) { visible in
-                            if visible { latest += 7 }
-                        }
-                    ForEach((earliest...latest).reversed(), id: \.self) { offset in
-                        if let day = calendar.date(byAdding: .day, value: offset, to: start) {
-                            row(day).id(day)
-                        }
-                    }
-                    Button("Show Earlier Days") { earliest -= 7 }
-                        .frame(maxWidth: .infinity)
-                        .onScrollVisibilityChange(threshold: 0.8) { visible in
-                            if visible { earliest -= 7 }
+                            if visible && days.count < 105 { earlier() }
                         }
                 }
                 .scrollTargetLayout()
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
+                #if os(iOS)
+                .padding(.bottom, 80)
+                #endif
             }
-            .scrollPosition(id: $visibleDay, anchor: .top)
-            .onChange(of: visibleDay) { _, day in
+            .scrollPosition($position, anchor: .top)
+            .onChange(of: position.viewID(type: Date.self)) { _, day in
                 if let day { positionChanged(day) }
             }
         }
     }
 
-    private func showToday() {
-        let day = calendar.startOfDay(for: today)
-        guard let offset = calendar.dateComponents([.day], from: start, to: day).day else { return }
-        if !(earliest...latest).contains(offset) {
-            earliest = offset - 14
-            latest = offset + 2
+    private func earlier() {
+        guard let last = days.last, let next = calendar.date(byAdding: .day, value: -1, to: last) else { return }
+        if days.count >= 105 {
+            jump(to: next)
+        } else {
+            days += DailyNotePreferences.timelineDays(from: next, calendar: calendar)
         }
-        visibleDay = day
+    }
+
+    private func showLaterDays() {
+        let current = position.viewID(type: Date.self) ?? days.first ?? today
+        if let date = calendar.date(byAdding: .day, value: 7, to: current) { jump(to: date) }
+    }
+
+    private func jump(to date: Date) {
+        let day = calendar.startOfDay(for: date)
+        days = DailyNotePreferences.timelineDays(from: day, calendar: calendar)
+        position.scrollTo(id: day, anchor: .top)
+        positionChanged(day)
     }
 }
 
@@ -341,6 +458,7 @@ private struct DailyTimelineRow: View {
     let noteId: String?
     let indexError: Bool
     let calendarTabID: String
+    let inTimeline: Bool
     let retry: () -> Void
     let open: () -> Void
     @State private var note: Note?
@@ -356,28 +474,35 @@ private struct DailyTimelineRow: View {
 
     var body: some View {
         let dateLabel = date.formatted(DailyNotePreferences.dateStyle.weekday(.wide).month(.wide).day().year())
+            .replacingOccurrences(of: "Saturday", with: "Sabbath")
         let request = Request(key: DailyNoteDay.dateKey(date), id: noteId,
                               revision: app.notesRevision, indexError: indexError)
         let action = noteId == nil ? "Create Daily Note" : "Open Daily Note"
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(dateLabel)
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityLabel(isToday ? "Today, \(dateLabel)" : dateLabel)
-                    .foregroundStyle(isToday ? Color.accentColor : Color.primary)
-                Spacer()
-                Button(action: open) {
-                    Label(action, systemImage: noteId == nil ? "plus" : "square.and.pencil")
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(.rect)
+            Button(action: open) {
+                HStack(spacing: 8) {
+                    if noteId != nil {
+                        Circle().fill(Color.accentColor).frame(width: 6, height: 6).accessibilityHidden(true)
+                    }
+                    Text(dateLabel)
+                        .font(noteId != nil || isToday ? .headline : .body)
+                        .foregroundStyle(isToday ? Color.accentColor : Color.primary)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: noteId == nil ? "plus" : "square.and.pencil")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, height: 44)
                 }
-                .buttonStyle(.interactivePlain)
-                .accessibilityLabel("\(action) for \(dateLabel)")
-                .help(action)
-                .disabled(indexError)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
             }
+            .buttonStyle(.interactivePlain)
+            .accessibilityLabel(isToday ? "Today, \(dateLabel)" : dateLabel)
+            .accessibilityValue(noteId == nil ? "No note" : "Daily note")
+            .accessibilityHint(Text(action))
+            .accessibilityAddTraits(.isHeader)
+            .help(action)
+            .disabled(indexError)
             if indexError || (loaded == request && failed) {
                 HStack {
                     Text("Couldn’t load this day.").foregroundStyle(.secondary)
@@ -386,21 +511,19 @@ private struct DailyTimelineRow: View {
                         loadNote(request)
                     }
                 }
-            } else if noteId == nil {
-                Text("No note for this day").foregroundStyle(.secondary)
-            } else if loaded != request {
+            } else if noteId != nil && loaded != request {
                 ProgressView().controlSize(.small)
-            } else if let note, !note.content.isEmpty {
+            } else if noteId != nil, let note, !note.content.isEmpty {
                 RichNotePreview(source: note.content, textId: note.textId, identity: note.id)
                     .textSelection(.enabled)
                     .environment(\.openURL, OpenURLAction { url in
                         let route = DeepLink.parse(url.absoluteString, hermas: app.hermasEdition)
                         guard route != nil || AppModel.isBereanLink(url) else { return .systemAction }
-                        app.dailyTimelinePositions[calendarTabID] = date
+                        app.dailyCalendarPages[calendarTabID] = inTimeline ? .timeline(date) : .week(date)
                         app.openBereanLink(route, returningTo: calendarTabID)
                         return .handled
                     })
-            } else {
+            } else if noteId != nil {
                 Text("Empty note").foregroundStyle(.secondary)
             }
             Divider()
@@ -510,6 +633,35 @@ enum DailyNotePreferences {
 
     static func weekOffset(_ date: Date, in calendar: Calendar) -> Int {
         (calendar.component(.weekday, from: date) - calendar.firstWeekday + 7) % 7
+    }
+
+    private static func entryKey(_ note: Note) -> String? {
+        guard let key = NotesService.dailyDateKey(note.title),
+              NotesService.isValidDailyDateKey(key) else { return nil }
+        return key
+    }
+
+    static func orderedByDay(_ notes: [Note]) -> [Note] {
+        // Parse legacy month names once per entry, never in the comparator.
+        notes.map { (key: entryKey($0) ?? "", note: $0) }.sorted {
+            if $0.key != $1.key { return $0.key > $1.key }
+            if $0.note.updatedAt != $1.note.updatedAt { return $0.note.updatedAt > $1.note.updatedAt }
+            return $0.note.id < $1.note.id
+        }.map(\.note)
+    }
+
+    static func monthSection(_ note: Note) -> (String, String) {
+        guard let key = entryKey(note),
+              let year = Int(key.prefix(4)), let month = Int(key.dropFirst(5).prefix(2)),
+              let day = calendar.date(from: DateComponents(year: year, month: month, day: 1)) else {
+            return ("undated", "Undated")
+        }
+        return ("entry-" + key.prefix(7), day.formatted(dateStyle.month(.wide).year()))
+    }
+
+    static func timelineDays(from start: Date, calendar: Calendar) -> [Date] {
+        let first = calendar.startOfDay(for: start)
+        return (0..<21).compactMap { calendar.date(byAdding: .day, value: -$0, to: first) }
     }
 
     static func location(_ stored: String) -> DailyNoteDay.Location? {
