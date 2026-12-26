@@ -2269,7 +2269,7 @@ struct ScriptureView: View {
                 guard !chapterFindFocused, !state.compareMode, app.activeTab?.id == tabId,
                       chapterSwipe.arrival?.visit == visit, app.navigationGestureVisit == visit,
                       app.navigationPageCapture?.beginChapter() != false else { return }
-                step(direction, feedbackOnCommit: false, capturePosition: navigationVisit == visit)
+                step(direction, via: .continuation(mounted: navigationVisit == visit))
             },
             positionReader: positionReader,
             onMount: { [weak app] reader in app?.liveScriptureReader = reader },
@@ -2337,16 +2337,18 @@ struct ScriptureView: View {
             onChapterSwipeCommit: { direction in
                 guard !chapterSwipe.completing else { return }
                 guard ownsSwipe(), chapterSwipe.cue?.direction == direction else { chapterSwipe.reset(); return }
-                chapterSwipe.finish(commit: true, reduceMotion: reduceMotion) { [selection] in
+                chapterSwipe.finish(commit: true, reduceMotion: reduceMotion, isCurrent: { frame in
+                    frame.visit == app.navigationGestureVisit && frame.position == positionReader.capture(nil)
+                }) { [selection] in
                     guard ownsSwipe(), selection == self.selection else { return }
-                    step(direction, feedbackOnCommit: false, swiping: true)
+                    step(direction, via: .swipe)
                 }
             },
             canPullChapter: { ownsSwipe() && pullDestination($0, from: st) != nil },
             onChapterPull: { pull in
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { chapterPull = pull }
             },
-            onChapterPullCommit: { step($0, fromPull: true) },
+            onChapterPullCommit: { step($0, via: .pull) },
             onPinchPreview: { pinchFontSize = $0 },
             onPinchCommit: { size in
                 if app.fontSize != size { app.fontSize = size }
@@ -2740,8 +2742,14 @@ struct ScriptureView: View {
 
     /// Previous / next chapter by the chapters the book really has (prologue chapter 0, gaps, Hermas numbering), then the
     /// neighbouring book — like bibleNav.ts getPrev/NextChapterRef, generalised from the actual chapter list.
-    func step(_ delta: Int, fromPull: Bool = false, feedbackOnCommit: Bool = true,
-              capturePosition: Bool = true, swiping: Bool = false) {
+    private enum ChapterStepSource: Equatable {
+        case control, pull, swipe, continuation(mounted: Bool)
+    }
+
+    private func step(_ delta: Int, via origin: ChapterStepSource = .control) {
+        let fromPull = origin == .pull
+        let feedbackOnCommit = origin == .control || fromPull
+        let capturePosition = origin != .continuation(mounted: false)
         chapterStepTask?.cancel()
         guard let source = app.findTab(tabId), app.activeTab?.id == tabId else { return }
         let reader = BibleState(source.state)
@@ -2751,7 +2759,7 @@ struct ScriptureView: View {
         let generation = app.navigationGestureGeneration
         let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: sourceEdition)
         #if os(iOS)
-        let frame = swiping ? chapterSwipe.sourceFrame : nil
+        let frame = origin == .swipe ? chapterSwipe.sourceFrame : nil
         #endif
         func arrive(_ target: ChapterEdition) {
             guard !Task.isCancelled, app.currentSessionId == workspaceID,
@@ -3687,7 +3695,7 @@ extension ScriptureView {
             onCopySelectedVerses: { confirmSelectionCopy(.verses) },
             canPullChapter: { pullDestination($0, from: st) != nil },
             onChapterPull: { pull in withAnimation(.easeOut(duration: 0.15)) { chapterPull = pull } },
-            onChapterPullCommit: { step($0, fromPull: true) },
+            onChapterPullCommit: { step($0, via: .pull) },
             onHighlightRange: { verse, a, b, color in highlightRange(verse, a, b, color, st, rv) },
             onSearchSelection: { app.openSearch($0, returningTo: tabId) },
             onBookSearch: { app.openBookSearch($0, bookId: st.bookId, textId: st.translation, returningTo: tabId) },

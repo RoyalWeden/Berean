@@ -156,6 +156,7 @@ enum IOSNavigationGestureDiagnostics {
     @ObservationIgnored private var began = 0.0
     private var retracting = false
     private var load: Task<Void, Never>?
+    @ObservationIgnored private var afterLoad: (() -> Void)?
 
     // After a memory warning the neighbor can be cold even though the
     // displayed chapter is still mounted. Don't require another finger move.
@@ -163,9 +164,18 @@ enum IOSNavigationGestureDiagnostics {
         guard page?.lines.isEmpty == true, load == nil else { return }
         let token = visit
         load = Task { [weak self] in
-            guard let result = await fetch(), !Task.isCancelled, let self,
-                  self.visit == token, !self.retracting else { return }
-            self.page = result
+            let result = await fetch()
+            guard !Task.isCancelled, let self, self.visit == token, !self.retracting else { return }
+            self.load = nil
+            guard let result else { self.reset(); return }
+            // A released gesture needs the actual reader, not a single frame
+            // of imitation text before the reader replaces it.
+            if let complete = self.afterLoad {
+                self.afterLoad = nil
+                complete()
+            } else {
+                self.page = result
+            }
         }
     }
 
@@ -173,6 +183,7 @@ enum IOSNavigationGestureDiagnostics {
         visit = UUID()
         load?.cancel()
         load = nil
+        afterLoad = nil
     }
 
     func update(_ next: NavigationSwipeProgress, capture: () -> SourceFrame?, page makePage: () -> Page) {
@@ -197,9 +208,33 @@ enum IOSNavigationGestureDiagnostics {
         completing = false
     }
 
-    func finish(commit: Bool, reduceMotion: Bool, action: @escaping () -> Void = {}) {
-        guard !completing else { return }
-        guard let cue else { return }
+    func finish(commit: Bool, reduceMotion: Bool, isCurrent: @escaping (SourceFrame) -> Bool = { _ in false },
+                action: @escaping () -> Void = {}) {
+        guard !completing, let cue else { return }
+        if commit, page?.lines.isEmpty == true, load != nil {
+            // Keep the destination label over the readable source until the
+            // coalesced read completes. Reset/background cancels just this intent.
+            completing = true
+            afterLoad = { [weak self] in
+                guard let self else { return }
+                if let frame = self.sourceFrame, isCurrent(frame) {
+                    action()
+                    self.reset()
+                } else {
+                    // Deceleration changed the page. Clear the overlay before
+                    // its replacement snapshot, without reviving a stale swipe.
+                    self.reset()
+                    let token = self.visit
+                    DispatchQueue.main.async {
+                        DispatchQueue.main.async {
+                            guard self.visit == token else { return }
+                            action()
+                        }
+                    }
+                }
+            }
+            return
+        }
         guard !reduceMotion, HorizontalNavigationIntent.needsSettlement(began: began, ended: CACurrentMediaTime()) else {
             // The warm path records history synchronously. Reuse the source
             // captured at finger-down instead of drawing the entire window twice.
@@ -238,39 +273,52 @@ struct ChapterSwipeCard: View {
             if let cue = deck.cue, let page = deck.page {
                 let fraction = cue.reveal
                 ZStack {
-                    Color.black.opacity(0.16 * fraction)
-                    VStack(alignment: .leading, spacing: 14) {
-                        // Reserve the same height as the floating label at every text size.
-                        destinationLabel(page.title, cue).hidden()
-                        GeometryReader { viewport in
-                            VStack(alignment: .leading, spacing: 12) {
-                                ForEach(page.lines) { line in
-                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                        if page.style.showVerseNumbers {
-                                            Text(line.label).font(.caption2.weight(.semibold)).foregroundStyle(.tint)
+                    if page.lines.isEmpty {
+                        // Loading should never cover the source with a blank page.
+                        HStack {
+                            if cue.direction > 0 { Spacer() }
+                            LinearGradient(colors: [.clear, .accentColor.opacity(0.14)],
+                                           startPoint: cue.direction > 0 ? .leading : .trailing,
+                                           endPoint: cue.direction > 0 ? .trailing : .leading)
+                                .frame(width: min(54, proxy.size.width * fraction))
+                            if cue.direction < 0 { Spacer() }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Color.black.opacity(0.16 * fraction)
+                        VStack(alignment: .leading, spacing: 14) {
+                            // Reserve the same height as the floating label at every text size.
+                            destinationLabel(page.title, cue).hidden()
+                            GeometryReader { viewport in
+                                VStack(alignment: .leading, spacing: 12) {
+                                    ForEach(page.lines) { line in
+                                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                            if page.style.showVerseNumbers {
+                                                Text(line.label).font(.caption2.weight(.semibold)).foregroundStyle(.tint)
+                                            }
+                                            Text(line.body).font(ScriptureFont.font(page.style.family, size: page.style.fontSize))
+                                                .lineSpacing(page.style.lineSpacing).fixedSize(horizontal: false, vertical: true)
                                         }
-                                        Text(line.body).font(ScriptureFont.font(page.style.family, size: page.style.fontSize))
-                                            .lineSpacing(page.style.lineSpacing).fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
+                                .frame(width: viewport.size.width, alignment: .topLeading)
                             }
-                            .frame(width: viewport.size.width, alignment: .topLeading)
+                            .clipped()
+                            .mask {
+                                LinearGradient(stops: [.init(color: .black, location: 0.89), .init(color: .clear, location: 1)],
+                                               startPoint: .top, endPoint: .bottom)
+                            }
                         }
-                        .clipped()
-                        .mask {
-                            LinearGradient(stops: [.init(color: .black, location: 0.89), .init(color: .clear, location: 1)],
-                                           startPoint: .top, endPoint: .bottom)
-                        }
+                        .padding(.horizontal, 18).padding(.top, 20)
+                        .padding(.bottom, ReaderFloatingControls.readerDockHeight + bottomInset)
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                        .foregroundStyle(page.style.themeText.map { ReaderTheme.color($0) } ?? .primary)
+                        .background(page.background)
+                        .clipShape(.rect(cornerRadius: 20))
+                        .shadow(color: .black.opacity(0.2), radius: 14)
+                        .offset(x: reduceMotion ? 0 : CGFloat(cue.direction) * proxy.size.width * (1 - fraction))
+                        .opacity(reduceMotion ? fraction : 1)
                     }
-                    .padding(.horizontal, 18).padding(.top, 20)
-                    .padding(.bottom, ReaderFloatingControls.readerDockHeight + bottomInset)
-                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-                    .foregroundStyle(page.style.themeText.map { ReaderTheme.color($0) } ?? .primary)
-                    .background(page.background)
-                    .clipShape(.rect(cornerRadius: 20))
-                    .shadow(color: .black.opacity(0.2), radius: 14)
-                    .offset(x: reduceMotion ? 0 : CGFloat(cue.direction) * proxy.size.width * (1 - fraction))
-                    .opacity(reduceMotion ? fraction : 1)
                 }
                 .overlay(alignment: .top) {
                     // The release threshold is much narrower than the chapter title.
@@ -294,7 +342,7 @@ struct ChapterSwipeCard: View {
                 Circle().trim(from: 0, to: cue.progress)
                     .stroke(.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Image(systemName: cue.ready ? "checkmark" : cue.direction < 0 ? "arrow.left" : "arrow.right")
+                Image(systemName: cue.ready || deck.completing ? "checkmark" : cue.direction < 0 ? "arrow.left" : "arrow.right")
                     .font(.caption.weight(.semibold)).foregroundStyle(.tint)
             }
             .frame(width: 26, height: 26)
@@ -302,8 +350,9 @@ struct ChapterSwipeCard: View {
                 Text(title).font(.headline).lineLimit(2).truncationMode(.middle)
                 // Reserve both translations so arming never changes the capsule width.
                 ZStack(alignment: .leading) {
-                    Text("Release to open").opacity(cue.ready ? 1 : 0)
-                    Text("Release to cancel").opacity(cue.ready ? 0 : 1)
+                    Text("Release to open").opacity(cue.ready && !deck.completing ? 1 : 0)
+                    Text("Release to cancel").opacity(!cue.ready && !deck.completing ? 1 : 0)
+                    Text("Opening…").opacity(deck.completing ? 1 : 0)
                 }
                 .font(.caption).foregroundStyle(.primary.opacity(0.78))
             }

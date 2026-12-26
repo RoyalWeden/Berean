@@ -125,6 +125,10 @@ enum LiveViewportCheck {
         current.parent.onChapterSwipe?(.init(direction: 1, progress: 1))
         let hadImage = app.chapterSwipePreview?.sourceFrame != nil
         current.parent.onChapterSwipeCommit?(1)
+        await pause(100)
+        if app.chapterSwipePreview?.cue?.direction != 1 || app.chapterSwipePreview?.completing != true {
+            log("FAIL lost destination cue during delayed read")
+        }
         guard await mounted(next) != nil else { log("FAIL cold chapter commit"); return }
         await pause(160)
         let snapshot = app.historyPagePreview(forward: false)
@@ -176,6 +180,24 @@ enum LiveViewportCheck {
            app.navigationGestureVisit == visit, app.historyPagePreview(forward: false)?.title == label,
            app.activeTab?.id == owner, app.session.allTabs.count == count { log("CANCEL released card") }
         else { log("FAIL cancelled card retained image or navigated") }
+
+        // The root view resets the deck on suspension and low memory.
+        // A delayed release must not navigate after that boundary.
+        app.trimReaderChapters(to: 0)
+        app.readerChapterLoads[next] = Task {
+            await pause(350)
+            return prepared
+        }
+        revisedReader.parent.onChapterSwipe?(.init(direction: 1, progress: 1))
+        revisedReader.parent.onChapterSwipeCommit?(1)
+        await pause(40)
+        guard app.chapterSwipePreview?.completing == true else { log("FAIL no delayed commit"); return }
+        app.chapterSwipePreview?.reset()
+        await pause(490)
+        if app.navigationGestureVisit == visit, deck?.sourceFrame == nil, deck?.cue == nil,
+           deck?.completing == false, app.activeTab?.id == owner, app.session.allTabs.count == count {
+            log("SUSPEND discarded delayed release")
+        } else { log("FAIL delayed navigation survived suspension") }
     }
 }
 #endif

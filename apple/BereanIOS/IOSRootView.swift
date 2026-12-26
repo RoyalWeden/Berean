@@ -300,6 +300,7 @@ struct IOSRootView: View {
             if phase == .background { historySnapshotSource.presentedSource = nil }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            app.chapterSwipePreview?.reset()
             historySnapshotSource.presentedSource = nil
         }
         .onDisappear {
