@@ -180,9 +180,7 @@ struct TabCleanupView: View {
                         .contextMenu {
                             if let original, !changed {
                                 Button("Show Tab Kept Open", systemImage: "square.on.square") {
-                                    guard app.findTab(original.id) != nil else { return }
-                                    app.select(original.id, in: original.spaceId)
-                                    dismiss()
+                                    if app.requestTab(original.id) { dismiss() }
                                 }
                             }
                         }

@@ -603,9 +603,64 @@ enum StudyRouteCheck {
                 expect(app.activeTab?.state["noteId"]?.stringValue?.string == note, "jump forward")
             } else { expect(false, "missing forward choice") }
         } else { expect(false, "history menu short") }
+        // A blocked save must leave the previous editor, tab order and
+        // workspace intact. Exercise keyboard, shelf, dock and batch actions.
+        let workspace = app.currentSessionId
+        app.newSession(named: "Navigation guard target")
+        let otherWorkspace = app.currentSessionId
+        guard workspace != otherWorkspace, let otherTab = app.activeTab else {
+            log("FAIL no independent workspace for blocked departures")
+            return nil
+        }
+        app.switchSession(workspace)
         let gate = UUID()
         app.paneDeparture[gate] = { false }
         let frozen = place()
+        let protectedID = app.activeTab?.id
+        let beforeGuard = app.orderedTabs.map(\.id)
+        let generation = app.navigationGestureGeneration
+        let archivedCount = app.archivedGroups.count
+        let activeSpace = app.activeSpace
+        let beforeSessions = app.sessions.map(\.id)
+        func unchangedAfter(_ operation: String) {
+            expect(app.currentSessionId == workspace && app.activeSpace == activeSpace &&
+                   app.activeTab?.id == protectedID && app.navigationGestureGeneration == generation &&
+                   app.orderedTabs.map(\.id) == beforeGuard && app.sessions.map(\.id) == beforeSessions &&
+                   app.archivedGroups.count == archivedCount && place() == frozen, "blocked departure changed \(operation)")
+        }
+        app.selectNextTab(1)
+        unchangedAfter("keyboard tab")
+        let delta = beforeGuard.first == protectedID ? 1 : -1
+        expect(!app.stepTab(delta), "dock reported a blocked move")
+        unchangedAfter("dock")
+        guard let neighbor = beforeGuard.first(where: { $0 != protectedID }) else { log("FAIL missing neighbor"); return nil }
+        expect(!app.requestTab(neighbor), "shelf reported a blocked move")
+        unchangedAfter("shelf")
+        app.requestSpace(activeSpace == .notes ? .scripture : .notes)
+        unchangedAfter("space")
+        expect(!app.openWorkspaceTab(.init(workspaceID: otherWorkspace, workspaceName: "other", tab: otherTab)),
+               "opened a blocked workspace match")
+        unchangedAfter("matched workspace tab")
+        app.newWorkspace()
+        unchangedAfter("new workspace")
+        if let item = app.currentWorkspace {
+            app.duplicate(item)
+            unchangedAfter("workspace duplicate")
+        }
+        if let active = protectedID {
+            app.duplicate(active)
+            unchangedAfter("duplicate")
+            expect(app.moveTabs([active, neighbor], toSession: otherWorkspace) == 0, "reported moving protected batch")
+            unchangedAfter("move")
+            expect(app.archive([neighbor, active]) == nil, "reported archiving protected batch")
+            unchangedAfter("archive")
+            app.closeOthers(neighbor)
+            unchangedAfter("close others")
+            app.close(active)
+            unchangedAfter("close")
+        }
+        expect(!app.deleteSession(workspace), "deleted protected workspace")
+        unchangedAfter("workspace removal")
         app.visitScripture(passage)
         app.goBack()
         app.openTags()
@@ -614,6 +669,13 @@ enum StudyRouteCheck {
         app.openNotesHome()
         expect(place() == frozen && app.session.allTabs.count == count, "draft veto")
         app.paneDeparture[gate] = nil
+        expect(app.stepTab(delta), "dock stayed blocked after successful save")
+        expect(app.requestTab(target.id), "shelf stayed blocked after successful save")
+        expect(app.switchSession(otherWorkspace), "workspace stayed blocked after successful save")
+        app.switchSession(workspace)
+        app.deleteSession(otherWorkspace)
+        expect(app.activeTab?.id == target.id && app.orderedTabs.map(\.id) == beforeGuard,
+               "approved departure and return lost source or order")
         for kind in AppModel.TabKind.allCases {
             let before = place()
             app.switchTab(target.id, to:kind)
@@ -718,7 +780,19 @@ enum StudyRouteCheck {
                 expect(app.matchingArchivedTabs("Mercy test").first?.tab.id == second &&
                        app.archivedGroups.first(where: { $0.id == group.id }) == group,
                        "archive ranking changed the stored group")
+                let restoreGate = UUID()
+                let activeBeforeRestore = app.activeTab?.id
+                app.paneDeparture[restoreGate] = { false }
                 app.restoreArchivedTab(second, from: group.id)
+                expect(app.archivedGroups.first(where: { $0.id == group.id }) == group &&
+                       app.findTab(second) == nil && app.activeTab?.id == activeBeforeRestore,
+                       "blocked restore consumed the archived tab")
+                app.paneDeparture.removeValue(forKey: restoreGate)
+                var saves = 0
+                app.paneDeparture[restoreGate] = { saves += 1; return true }
+                app.restoreArchivedTab(second, from: group.id)
+                app.paneDeparture.removeValue(forKey: restoreGate)
+                expect(saves == 1 && app.activeTab?.id == second, "restore needs one successful departure")
                 expect(displayed("")?.tabs.map(\.id) == [first] && app.findTab(second)?.tabType == .search,
                        "restoring one match lost the other tab")
                 app.restoreArchived(group.id)

@@ -286,8 +286,9 @@ struct WorkspaceTabsPage: View {
     }
 
     private func open(_ tab: BereanWorkspace.Tab, in sessionID: String) {
-        app.openWorkspaceTab(.init(workspaceID: sessionID, workspaceName: workspace.displayName, tab: tab))
-        onOpen()
+        if app.openWorkspaceTab(.init(workspaceID: sessionID, workspaceName: workspace.displayName, tab: tab)) {
+            onOpen()
+        }
     }
 }
 

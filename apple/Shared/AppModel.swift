@@ -842,7 +842,17 @@ final class AppModel {
         id == currentSessionId ? activeSpace : workspaceSpaces[id].flatMap(SpaceId.init(rawValue:))
     }
 
-    func switchSession(_ id: String, preferredSpace: SpaceId? = nil, rememberPrevious: Bool = true) {
+    @discardableResult
+    func switchSession(_ id: String, preferredSpace: SpaceId? = nil, rememberPrevious: Bool = true) -> Bool {
+        if id == currentSessionId { return true }
+        guard sessions.contains(where: { $0.id == id }), mayChangePane() else { return false }
+        activateSession(id, preferredSpace: preferredSpace, rememberPrevious: rememberPrevious)
+        return true
+    }
+
+    /// Internal commit step. Compound operations check the outgoing editor
+    /// before modifying the set of workspaces, while it still owns its draft.
+    func activateSession(_ id: String, preferredSpace: SpaceId? = nil, rememberPrevious: Bool = true) {
         guard id != currentSessionId, let destination = sessions.first(where: { $0.id == id }) else { return }
         if rememberPrevious { rememberActiveTab() }
         scriptureHistoryRestore = nil
@@ -861,10 +871,14 @@ final class AppModel {
         rememberWorkspaceSpace()
         scheduleSave()
     }
-    func newSession(named name: String = "New Workspace") {
+    @discardableResult
+    func newSession(named name: String = "New Workspace") -> Bool {
+        guard mayChangePane() else { return false }
         let s = Session(id: Self.newId(), name: name)
-        sessions.append(s); switchSession(s.id)
+        sessions.append(s)
+        activateSession(s.id)
         openTab(.bible, in: .scripture, title: "Genesis 1", state: BibleState(bookId: "GEN", chapter: 1).object)
+        return true
     }
     /// Runs a user-initiated change and reports a failure instead of swallowing it (audit: silent `try?`).
     func attempt(_ failure: String, _ body: () throws -> Void) {
@@ -897,8 +911,10 @@ final class AppModel {
         guard let i = sessions.firstIndex(where: { $0.id == id }), !name.isEmpty else { return }
         sessions[i].name = name; scheduleSave()
     }
-    func deleteSession(_ id: String) {
-        guard sessions.count > 1, let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+    @discardableResult
+    func deleteSession(_ id: String) -> Bool {
+        guard sessions.count > 1, let i = sessions.firstIndex(where: { $0.id == id }),
+              currentSessionId != id || mayChangePane() else { return false }
         let deleted = sessions.remove(at: i)
         // A workspace removal bypasses close(_:). Imported workspaces can
         // share legacy IDs, so keep all visits still owned by a live tab.
@@ -915,9 +931,10 @@ final class AppModel {
         UserLibrary.defaults.set(workspaceRecentTabIDs, forKey: "nativeWorkspaceRecentTabIDs")
         UserLibrary.defaults.set(workspaceSpaces, forKey: "nativeWorkspaceSpaces")
         if currentSessionId == id {
-            switchSession(sessions[0].id, rememberPrevious: false)
+            activateSession(sessions[0].id, rememberPrevious: false)
         }
         scheduleSave()
+        return true
     }
 
     // MARK: Markdown files
@@ -1224,17 +1241,19 @@ final class AppModel {
 
     /// Opens (or switches to) the workspace's session `ws:<id>`, as `openWorkspaceSession` does:
     /// tab ids already open in another session get fresh ids so per-session tab rows stay distinct.
-    func openWorkspace(_ id: String) {
+    @discardableResult
+    func openWorkspace(_ id: String) -> Bool {
         let sid = WorkspaceSnapshot.sessionId(id)
-        if sessions.contains(where: { $0.id == sid }) { switchSession(sid); return }
-        guard let ws = try? workspaces?.load(id) else { return }
+        if sessions.contains(where: { $0.id == sid }) { return switchSession(sid) }
+        guard let ws = try? workspaces?.load(id), mayChangePane() else { return false }
         let parsed = WorkspaceSnapshot.parse(ws.stateJSON)
         let restored = parsed.restoreSession(id: sid, name: ws.name,
                                              reservedIDs: Set(sessions.flatMap { $0.allTabs.map(\.id) }),
                                              makeID: Self.newId)
         sessions.append(restored.session)
         displayOrders[sid] = restored.displayOrder
-        switchSession(sid, preferredSpace: parsed.preferredSpace)
+        activateSession(sid, preferredSpace: parsed.preferredSpace)
+        return true
     }
 
     func renameWorkspace(_ id: String, to name: String) {
@@ -1284,6 +1303,23 @@ final class AppModel {
         let previous = workspaceRecentTabIDs[currentSessionId, default: []]
         workspaceRecentTabIDs[currentSessionId] = Array(([id] + previous.filter { $0 != id && open.contains($0) }).prefix(10))
         UserLibrary.defaults.set(workspaceRecentTabIDs, forKey: "nativeWorkspaceRecentTabIDs")
+    }
+
+    /// User-initiated switches must succeed before a sheet closes or a
+    /// gesture commits. Structural updates use select only after preflight.
+    @discardableResult
+    func requestTab(_ tabId: String) -> Bool {
+        guard let tab = findTab(tabId) else { return false }
+        if activeTab?.id == tab.id, activeSpace == tab.spaceId { return true }
+        guard mayChangePane() else { return false }
+        select(tab.id, in: tab.spaceId)
+        return true
+    }
+
+    func requestSpace(_ space: SpaceId) {
+        guard space != activeSpace, mayChangePane() else { return }
+        rememberActiveTab()
+        activeSpace = space
     }
 
     func select(_ tabId: String, in space: SpaceId, rememberPrevious: Bool = true) {
@@ -1342,8 +1378,9 @@ final class AppModel {
 
     /// Closes every unpinned tab in the current workspace except `tabId` (pinned tabs stay, as in the original).
     func closeOthers(_ tabId: String) {
-        for t in orderedTabs where t.id != tabId && !t.isPinned { close(t.id) }
-        if let keep = findTab(tabId) { select(keep.id, in: keep.spaceId) }
+        guard let keep = findTab(tabId), activeTab?.id == tabId || mayChangePane() else { return }
+        for t in orderedTabs where t.id != tabId && !t.isPinned { closeAfterPreflight(t.id) }
+        select(keep.id, in: keep.spaceId)
     }
 
     /// Drop only disposable UI state once a tab has no owner. Navigation
@@ -1390,6 +1427,13 @@ final class AppModel {
     }
 
     func close(_ tabId: String) {
+        guard activeTab?.id != tabId || mayChangePane() else { return }
+        closeAfterPreflight(tabId)
+    }
+
+    /// Archive and Close Others must finish one editor preflight for the
+    /// entire batch before recording or removing even the first sibling.
+    func closeAfterPreflight(_ tabId: String) {
         guard findTab(tabId) != nil else { return }
         let wasActive = activeTab?.id == tabId
         let ordered = orderedTabs
@@ -1426,7 +1470,7 @@ final class AppModel {
     func closeActiveTab() { if let t = activeTab { close(t.id) } }
 
     func duplicate(_ tabId: String) {
-        guard var copy = findTab(tabId) else { return }
+        guard mayChangePane(), var copy = findTab(tabId) else { return }
         copy.id = Self.newId()
         copy.isPinned = false
         insertTab(copy, after: tabId, inSpaceAfter: tabId)
@@ -1449,6 +1493,9 @@ final class AppModel {
     func moveTabs(_ ids: [String], toSession target: String) -> Int {
         let sourceID = currentSessionId
         guard target != sourceID, let targetIndex = sessions.firstIndex(where: { $0.id == target }) else { return 0 }
+        if let active = activeTab, ids.contains(active.id),
+           !sessions[targetIndex].allTabs.contains(where: { $0.id == active.id }),
+           !mayChangePane() { return 0 }
         let sourceIndex = sessionIndex
         var source = sessions[sourceIndex]
         var destination = sessions[targetIndex]
@@ -2673,7 +2720,7 @@ final class AppModel {
         guard !list.isEmpty else { return }
         let cur = list.firstIndex { $0.id == activeTab?.id } ?? 0
         let t = list[(cur + delta + list.count) % list.count]
-        select(t.id, in: t.spaceId)
+        requestTab(t.id)
     }
 
     // MARK: opening content
@@ -3177,9 +3224,9 @@ final class AppModel {
 
     func returnToNotesList() {
         if canGoBack { goBack(); return }
-        if let editor = activeTab, let source = noteListReturnTabs.removeValue(forKey: editor.id),
+        if let editor = activeTab, let source = noteListReturnTabs[editor.id],
            let tab = findTab(source), tab.id != editor.id {
-            select(source, in: tab.spaceId)
+            if requestTab(source) { noteListReturnTabs.removeValue(forKey: editor.id) }
             return
         }
         openNote(nil)

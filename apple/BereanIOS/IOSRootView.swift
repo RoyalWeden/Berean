@@ -1161,8 +1161,7 @@ struct TabCardsSheet: View {
         if isSelecting {
             guard eligible else { return }
             if !selectedTabIDs.insert(tab.id).inserted { selectedTabIDs.remove(tab.id) }
-        } else {
-            app.select(tab.id, in: tab.spaceId)
+        } else if app.requestTab(tab.id) {
             dismiss()
         }
     }
@@ -1878,8 +1877,7 @@ private struct WorkspaceTabResults: View {
             Section(title) {
                 ForEach(matches) { match in
                     Button {
-                        app.openWorkspaceTab(match)
-                        onOpen()
+                        if app.openWorkspaceTab(match) { onOpen() }
                     } label: {
                         Label {
                             VStack(alignment: .leading) {
@@ -1946,7 +1944,7 @@ struct SessionsPage: View {
             if search.isEmpty || !workspaces.isEmpty {
                 Section {
                     ForEach(workspaces) { w in
-                        Button { app.open(w); closeTabs() } label: {
+                        Button { if app.open(w) { closeTabs() } } label: {
                             HStack {
                                 Image(systemName: w.icon.map { WorkspaceIcon.symbol($0) } ?? (w.isSaved ? "square.stack.3d.up" : "square.stack")).foregroundStyle(.secondary).frame(width: 24)
                                 VStack(alignment: .leading) {
@@ -2000,8 +1998,8 @@ struct SessionsPage: View {
         .overlay(alignment: .bottom) {
             IOSModalSearchDock(prompt: "Workspace, passage, or tab title", query: $query, metrics: dockMetrics) {
                 switch submit {
-                case .workspace(let workspace): app.open(workspace)
-                case .tab(let tab): app.openWorkspaceTab(tab)
+                case .workspace(let workspace): guard app.open(workspace) else { return }
+                case .tab(let tab): guard app.openWorkspaceTab(tab) else { return }
                 case .chooseWorkspace, .chooseTab, .noMatch: return
                 }
                 closeTabs()
@@ -2022,8 +2020,7 @@ struct SessionsPage: View {
                     .accessibilityHint("Rename the workspace you are using.")
                 }
                 Button("New Workspace", systemImage: "plus") {
-                    app.newWorkspace()
-                    closeTabs()
+                    if app.newWorkspace() { closeTabs() }
                 }
             }
         }

@@ -218,7 +218,7 @@ struct BereanMacApp: App {
                     .disabled(!app.canGoBack && !app.canGoForward)
                     Divider()
                     ForEach(Array(SpaceId.allCases.enumerated()), id: \.offset) { i, space in
-                        Button(space.title) { app.activeSpace = space }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                        Button(space.title) { app.requestSpace(space) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
                     }
                     Divider()
                     Button("Next Tab") { app.selectNextTab(1) }.keyboardShortcut(.tab, modifiers: .control)

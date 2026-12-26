@@ -459,13 +459,11 @@ struct BereanSidebar: View {
     }
 
     private func openWorkspaceSearchResult(_ workspace: WorkspaceItem) {
-        app.open(workspace)
-        showsWorkspaceSearch = false
+        if app.open(workspace) { showsWorkspaceSearch = false }
     }
 
     private func openWorkspaceTab(_ match: AppModel.WorkspaceTabMatch) {
-        app.openWorkspaceTab(match)
-        showsWorkspaceSearch = false
+        if app.openWorkspaceTab(match) { showsWorkspaceSearch = false }
     }
 
     /// Real rows own their context menus; native NSMenu items cannot host reliable right-click actions.
@@ -492,8 +490,7 @@ struct BereanSidebar: View {
                     let title = previous.tab.navigationLabel
                     let label = previous.workspaceID == app.currentSessionId ? title : "\(title) · \(previous.workspaceName)"
                     Button("Return to \(label)", systemImage: "arrow.uturn.backward") {
-                        showsWorkspaceSwitcher = false
-                        app.openWorkspaceTab(previous)
+                        if app.openWorkspaceTab(previous) { showsWorkspaceSwitcher = false }
                     }
                     .lineLimit(1)
                 }
@@ -507,8 +504,7 @@ struct BereanSidebar: View {
                     LazyVStack(spacing: 2) {
                         ForEach(app.workspaceItems) { workspace in
                             Button {
-                                showsWorkspaceSwitcher = false
-                                app.open(workspace)
+                                if app.open(workspace) { showsWorkspaceSwitcher = false }
                             } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: app.isCurrent(workspace) ? "checkmark" : WorkspaceIcon.symbol(workspace.icon))
@@ -542,8 +538,7 @@ struct BereanSidebar: View {
                 .frame(maxHeight: 330)
                 Divider()
                 Button("New Workspace", systemImage: "plus") {
-                    showsWorkspaceSwitcher = false
-                    app.newWorkspace()
+                    if app.newWorkspace() { showsWorkspaceSwitcher = false }
                 }
                 Button("Review Tabs & Duplicates…", systemImage: "square.on.square") {
                     showsWorkspaceSwitcher = false
@@ -665,7 +660,7 @@ struct BereanSidebar: View {
 
     @ViewBuilder func row(_ tab: BereanWorkspace.Tab, sameTitleIndex: Int?) -> some View {
         let row = SidebarTabRow(tab: tab, isActive: app.activeTab?.id == tab.id, isDragging: dragging?.payload.tabID == tab.id,
-                               onSelect: { if app.mayChangePane() { app.select(tab.id, in: tab.spaceId) } }, onClose: { app.close(tab.id) },
+                               onSelect: { app.requestTab(tab.id) }, onClose: { app.close(tab.id) },
                                onUnpin: { app.togglePin(tab.id) },
                                sameTitleIndex: sameTitleIndex)
             .contextMenu { tabMenu(tab) }

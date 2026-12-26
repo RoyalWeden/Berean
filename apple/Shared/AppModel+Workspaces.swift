@@ -220,8 +220,12 @@ extension AppModel {
 
     func isCurrent(_ item: WorkspaceItem) -> Bool { if case .live(let s) = item.kind { return s == currentSessionId }; return false }
 
-    func open(_ item: WorkspaceItem) {
-        switch item.kind { case .live(let s): switchSession(s); case .saved(let w): openWorkspace(w) }
+    @discardableResult
+    func open(_ item: WorkspaceItem) -> Bool {
+        switch item.kind {
+        case .live(let s): return switchSession(s)
+        case .saved(let w): return openWorkspace(w)
+        }
     }
 
     /// The saved snapshot linked to a live workspace (session id `ws:<snapshotId>`), if any.
@@ -231,10 +235,11 @@ extension AppModel {
         return savedWorkspaces.contains { $0.id == id } ? id : nil
     }
 
-    func newWorkspace() {
+    @discardableResult
+    func newWorkspace() -> Bool {
         var n = sessions.count + 1
         while sessions.contains(where: { $0.name == "Workspace \(n)" }) { n += 1 }
-        newSession(named: "Workspace \(n)")
+        return newSession(named: "Workspace \(n)")
     }
 
     func rename(_ item: WorkspaceItem, to name: String) {
@@ -250,6 +255,7 @@ extension AppModel {
 
     /// A copy of the workspace's tabs (fresh ids, same states and order) as a new live workspace.
     func duplicate(_ item: WorkspaceItem, openCopy: Bool = true) {
+        guard !openCopy || mayChangePane() else { return }
         let source: Session
         let order: [String]
         let preferredSpace: SpaceId?
@@ -280,7 +286,7 @@ extension AppModel {
         sessions.append(copy)
         displayOrders[copy.id] = order.compactMap { idMap[$0] }
         if openCopy {
-            switchSession(copy.id, preferredSpace: preferredSpace)
+            activateSession(copy.id, preferredSpace: preferredSpace)
         } else {
             if let preferredSpace { rememberWorkspaceSpace(copy.id, space: preferredSpace) }
             scheduleSave()
@@ -310,7 +316,7 @@ extension AppModel {
         case .live(let s):
             guard sessions.count > 1 else { return }
             let linked = linkedSnapshotId(s)
-            deleteSession(s)
+            guard deleteSession(s) else { return }
             if let w = linked { deleteWorkspace(w) }
         case .saved(let w): deleteWorkspace(w)
         }

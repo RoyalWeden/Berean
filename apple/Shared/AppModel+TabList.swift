@@ -42,9 +42,7 @@ extension AppModel {
         let list = orderedTabs
         guard let current = activeTab, let i = list.firstIndex(where: { $0.id == current.id }),
               list.indices.contains(i + delta) else { return false }
-        let target = list[i + delta]
-        select(target.id, in: target.spaceId)
-        return true
+        return requestTab(list[i + delta].id)
     }
 
     var orderedTabs: [BereanWorkspace.Tab] { orderedTabs(in: session) }
@@ -199,21 +197,22 @@ extension AppModel {
             userMessage = "That passage is no longer open in the selected workspace."
             return
         }
-        openWorkspaceTab(destination, workspaceID: workspace.id)
+        guard openWorkspaceTab(destination, workspaceID: workspace.id) else { return }
         recordRecent(textId: passage.textId, bookId: passage.bookId, chapter: passage.chapter,
                      verse: passage.verse, endVerse: passage.endVerse, verseGroups: passage.verseGroups)
     }
 
-    func openWorkspaceTab(_ match: WorkspaceTabMatch) {
-        guard let tab = sessions.first(where: { $0.id == match.workspaceID })?.allTabs.first(where: { $0.id == match.tab.id }) else { return }
-        openWorkspaceTab(tab, workspaceID: match.workspaceID)
+    @discardableResult
+    func openWorkspaceTab(_ match: WorkspaceTabMatch) -> Bool {
+        guard let tab = sessions.first(where: { $0.id == match.workspaceID })?.allTabs.first(where: { $0.id == match.tab.id }) else { return false }
+        return openWorkspaceTab(tab, workspaceID: match.workspaceID)
     }
 
-    private func openWorkspaceTab(_ tab: Tab, workspaceID: String) {
-        let sourceWorkspace = currentSessionId
-        let sameWorkspace = workspaceID == sourceWorkspace
-        switchSession(workspaceID)
-        select(tab.id, in: tab.spaceId, rememberPrevious: sameWorkspace)
+    private func openWorkspaceTab(_ tab: Tab, workspaceID: String) -> Bool {
+        if workspaceID == currentSessionId { return requestTab(tab.id) }
+        guard switchSession(workspaceID) else { return false }
+        select(tab.id, in: tab.spaceId, rememberPrevious: false)
+        return true
     }
 
     func insertInDisplayOrder(_ id: String, after anchor: String?) {
@@ -248,6 +247,7 @@ extension AppModel {
 
     @discardableResult
     func archive(_ tabIds: [String]) -> ArchivedGroup? {
+        if let active = activeTab, tabIds.contains(active.id), !mayChangePane() { return nil }
         let tabs = tabIds.compactMap { findTab($0) }.map(tabIncludingPendingPdfPage)
         guard let first = tabs.first else { return nil }
         let label = tabs.count == 1 ? first.title : "\(first.title) and \(tabs.count - 1) more"
@@ -264,7 +264,7 @@ extension AppModel {
         archivedGroups.insert(group, at: 0)
         let recentGroups = Set(archivedGroups.prefix(50).map(\.id))
         archivePlacements = placements.filter { recentGroups.contains($0.key) }
-        for t in tabs { close(t.id) }
+        for t in tabs { closeAfterPreflight(t.id) }
         scheduleSave()
         return group
     }
@@ -547,19 +547,25 @@ extension AppModel {
 
         if let workspace = sessions.first(where: { $0.allTabs.contains(where: { $0.id == tabID }) }),
            let liveTab = workspace.allTabs.first(where: { $0.id == tabID }) {
+            guard openWorkspaceTab(liveTab, workspaceID: workspace.id) else { return }
             if let remaining = archivedGroups[index].afterRestoring(tabID: tabID) {
                 archivedGroups[index] = remaining
             } else {
                 archivedGroups.remove(at: index)
                 archivePlacements.removeValue(forKey: groupID)
             }
-            openWorkspaceTab(liveTab, workspaceID: workspace.id)
+            scheduleSave()
             return
         }
-        guard let destination = toSource ? archivePlacements[groupID]?.workspace : currentSessionId else { return }
-        restoreArchived(groupID, toSource: toSource, only: tabID)
+        // Unlike a background group restore, this command also visits the
+        // result. Keep the archived record intact if the editor can't leave.
+        guard let destination = toSource ? archivePlacements[groupID]?.workspace : currentSessionId,
+              sessions.contains(where: { $0.id == destination }), mayChangePane() else { return }
+        restoreArchived(groupID, workspaceID: destination, only: tabID)
         guard sessions.first(where: { $0.id == destination })?.allTabs.contains(where: { $0.id == tabID }) == true else { return }
-        openWorkspaceTab(tab, workspaceID: destination)
+        let sameWorkspace = destination == currentSessionId
+        if !sameWorkspace { activateSession(destination) }
+        select(tab.id, in: tab.spaceId, rememberPrevious: sameWorkspace)
     }
 
     func dismissArchived(_ groupId: String) {
