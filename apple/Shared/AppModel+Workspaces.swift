@@ -167,19 +167,35 @@ struct WorkspaceItem: Identifiable, Hashable {
 }
 
 extension WorkspaceItem {
-    /// A destination label never needs full previews. Most named workspaces
-    /// can supply it without formatting even one Scripture reference.
-    init(session: Session, preferredSpace: SpaceId? = nil, includeTabTitles: Bool = true) {
+    /// Search needs every tab. The closed switcher only shows a two-title
+    /// preview in its help, and destination labels don't show a preview.
+    enum Titles { case search, menu, destination }
+
+    init(session: Session, preferredSpace: SpaceId? = nil, titles: Titles = .search) {
         self.init(kind: .live(session.id), name: session.name, tabCount: 0, icon: session.icon, tabTitles: [])
-        guard includeTabTitles || hasGeneratedName else {
+        guard titles != .destination || hasGeneratedName else {
             // Match previewTabs even for an older workspace with repeated IDs.
             tabCount = Set(session.tabs.values.lazy.flatMap { $0.lazy.map(\.id) }).count
             return
         }
         let tabs = session.previewTabs(preferredSpace: preferredSpace)
         tabCount = tabs.count
-        if includeTabTitles { tabTitles = tabs.map(\.workspacePreviewLabel) }
         if hasGeneratedName { suggestedTitle = WorkspaceStudy.suggestion(tabs) }
+        switch titles {
+        case .search:
+            tabTitles = tabs.map(\.workspacePreviewLabel)
+        case .menu:
+            // Generated labels already include the subject and companion.
+            // Otherwise match previewLabels() including duplicate titles.
+            guard displayName == name else { return }
+            for tab in tabs {
+                let label = tab.workspacePreviewLabel
+                guard !label.isEmpty, !tabTitles.contains(label) else { continue }
+                tabTitles.append(label)
+                if tabTitles.count == 2 { break }
+            }
+        case .destination: break
+        }
     }
 }
 
@@ -205,7 +221,8 @@ extension AppModel {
 
     func workspaceLabels(includeTabTitles: Bool) -> [WorkspaceItem] {
         WorkspaceItem.distinguishingMatchingNames(sessions.map {
-            WorkspaceItem(session: $0, preferredSpace: workspaceReadingSpace($0.id), includeTabTitles: includeTabTitles)
+            WorkspaceItem(session: $0, preferredSpace: workspaceReadingSpace($0.id),
+                          titles: includeTabTitles ? .search : .destination)
         })
     }
 
@@ -324,9 +341,10 @@ extension AppModel {
 
     func canDelete(_ item: WorkspaceItem) -> Bool { item.isSaved || sessions.count > 1 }
 
+    /// For the header and actions on the current session. Searches use workspaceItems.
     var currentWorkspace: WorkspaceItem? {
         sessions.first(where: { $0.id == currentSessionId }).map {
-            WorkspaceItem(session: $0, preferredSpace: workspaceReadingSpace($0.id))
+            WorkspaceItem(session: $0, preferredSpace: workspaceReadingSpace($0.id), titles: .menu)
         }
     }
 }

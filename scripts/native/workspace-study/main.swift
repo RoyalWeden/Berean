@@ -42,15 +42,35 @@ var repeated = named
 repeated.tabs[.scripture, default: []].append(scripture)
 for space in SpaceId.allCases {
     let workspaces = [session, named, session, named, repeated]
+    for workspace in workspaces {
+        let item = WorkspaceItem(session: workspace, preferredSpace: space)
+        let summary = WorkspaceItem(session: workspace, preferredSpace: space, titles: .menu)
+        precondition(summary.tabTitles.count <= 2)
+        precondition(summary.menuLabel == item.menuLabel)
+        precondition(summary.displayName == item.displayName && summary.displayDetail == item.displayDetail)
+        precondition(summary.tabCount == item.tabCount && summary.id == item.id)
+    }
     let full = WorkspaceItem.distinguishingMatchingNames(workspaces.map { WorkspaceItem(session: $0, preferredSpace: space) })
     let labels = WorkspaceItem.distinguishingMatchingNames(workspaces.map {
-        WorkspaceItem(session: $0, preferredSpace: space, includeTabTitles: false)
+        WorkspaceItem(session: $0, preferredSpace: space, titles: .destination)
     })
     precondition(labels.allSatisfy { $0.tabTitles.isEmpty })
     precondition(full.map(\.displayName) == labels.map(\.displayName))
     precondition(full.map(\.tabDestinationName) == labels.map(\.tabDestinationName))
     precondition(full.map(\.tabCount) == labels.map(\.tabCount))
 }
+// The first two rows can be different tabs with the same label. Hidden tabs
+// are searchable even though the closed workspace button never needs them.
+var secondReader = scripture
+secondReader.id = "another-reader"
+let many = Session(id: "many", name: "Reading", tabs: [.scripture: [scripture, secondReader, search, settings]],
+                   activeTabId: [.scripture: scripture.id])
+let summary = WorkspaceItem(session: many, titles: .menu)
+let searchable = WorkspaceItem(session: many)
+precondition(summary.tabTitles == searchable.previewLabels())
+precondition(summary.tabTitles.count == 2 && summary.menuLabel == searchable.menuLabel)
+precondition(searchable.matches("Settings") && searchable.tabTitles.count == 4)
+precondition(WorkspaceItem(session: session, titles: .menu).tabTitles.isEmpty)
 let sameNames = WorkspaceItem.distinguishingMatchingNames([live, live])
 precondition(sameNames.map(\.matchingNameLabel) == ["1 of 2", "2 of 2"])
 precondition(WorkspaceItem.exactMatches(for: "session 8", in: [live]) == [live])
