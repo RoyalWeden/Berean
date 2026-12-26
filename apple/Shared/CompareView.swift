@@ -4882,7 +4882,8 @@ private struct CompareWheelRegion: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 guard let self, event.window === window else { return event }
                 if event.phase.contains(.began) { gesture = ComparePresenterWheel() }
-                guard visibleRect.contains(convert(event.locationInWindow, from: nil)) else { return event }
+                let point = convert(event.locationInWindow, from: nil)
+                guard ComparePresenterWheel.contains(point, in: bounds, visible: visibleRect) else { return event }
                 if sendToAudience(event) { return nil }
                 onWheel?()
                 return event

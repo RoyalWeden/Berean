@@ -99,6 +99,12 @@ struct ComparePresenterMotionScope: Equatable {
 struct ComparePresenterWheel {
     enum Packet { case wheel, began, changed, finished }
 
+    /// Non-clipping AppKit hosts can report the entire window as visibleRect.
+    /// A monitor must only act on the visible part of its own column.
+    static func contains(_ point: CGPoint, in bounds: CGRect, visible: CGRect) -> Bool {
+        bounds.contains(point) && visible.contains(point)
+    }
+
     private var origin: ComparePresenterMotionScope?
     private var consumed = false
 

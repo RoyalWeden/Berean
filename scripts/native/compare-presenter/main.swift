@@ -220,6 +220,21 @@ print("Compare Presenter passed 602 short-source samples, stacked sections, miss
 
 // A wheel roll has no lifetime. Trackpad packets do, even across momentum,
 // layout transfers and an intervening navigation back to the same passage.
+// Measured in a 1190 x 800 Mac window with a 240 pt sidebar. The
+// NSView's visibleRect includes both columns even when bounds does not.
+let columnBounds = CGRect(x: 0, y: 0, width: 469, height: 748)
+func hits(_ windowX: CGFloat, origin: CGFloat) -> Bool {
+    ComparePresenterWheel.contains(.init(x: windowX - origin, y: 417), in: columnBounds,
+                                   visible: CGRect(x: -origin, y: 0, width: 1190, height: 800))
+}
+for (x, left, right) in [(228, false, false), (460, true, false), (714, false, false),
+                         (951, false, true), (1191, false, false)] {
+    precondition(hits(CGFloat(x), origin: 240) == left)
+    precondition(hits(CGFloat(x), origin: 721) == right)
+}
+precondition(!ComparePresenterWheel.contains(.init(x: 120, y: 32), in: columnBounds,
+                                             visible: columnBounds.insetBy(dx: 0, dy: 50)))
+
 var wheel = ComparePresenterWheel()
 let independent = scope(layout: "independent")
 var deliveries = 0
