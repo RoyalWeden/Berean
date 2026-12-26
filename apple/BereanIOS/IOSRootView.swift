@@ -1965,100 +1965,82 @@ struct ArchivedTabsPage: View {
         self.onOpen = onOpen
     }
 
-    private var searchTerms: [Substring] { query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace) }
-
-    private func matches(_ tab: BereanWorkspace.Tab, title: String) -> Bool {
-        let text = "\(tab.navigationSearchText) \(title)"
-        return searchTerms.allSatisfy { text.localizedStandardContains(String($0)) }
-    }
-
     var body: some View {
-        let titles = app.archiveTitles()
-        let searchTitles = app.archiveTitles(includeAliases: true)
-        let sourceNames = app.archiveSourceNames()
-        let destinations = app.tabMoveDestinations
-        let hasArchivedGroups = !app.archivedGroups.isEmpty
+        let archive = app.archivedTabsDisplay(query: query)
         List {
-            ForEach(app.archivedGroups) { group in
-                let tabs = app.archivedTabs(group)
-                let title = titles[group.id] ?? group.label
-                let matches = tabs.filter { self.matches($0, title: searchTitles[group.id] ?? title) }
-                if !matches.isEmpty || (tabs.isEmpty && searchTerms.isEmpty) {
-                    Section(title) {
-                        ForEach(matches) { tab in
-                            Button {
+            ForEach(archive.groups) { group in
+                Section(group.title) {
+                    ForEach(group.tabs) { tab in
+                        Button {
+                            app.restoreArchivedTab(tab.id, from: group.id)
+                            onOpen()
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading) {
+                                    Text(tab.navigationLabel)
+                                    Text(tab.navigationDetail).font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: tab.symbol).foregroundStyle(tab.tint)
+                            }
+                            .accessibilityHint("Restore and open this tab")
+                        }
+                        .contextMenu {
+                            Button("Restore and Open Here", systemImage: "archivebox") {
                                 app.restoreArchivedTab(tab.id, from: group.id)
                                 onOpen()
-                            } label: {
-                                Label {
-                                    VStack(alignment: .leading) {
-                                        Text(tab.navigationLabel)
-                                        Text(tab.navigationDetail).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                } icon: {
-                                    Image(systemName: tab.symbol).foregroundStyle(tab.tint)
-                                }
-                                .accessibilityHint("Restore and open this tab")
                             }
-                            .contextMenu {
-                                Button("Restore and Open Here", systemImage: "archivebox") {
-                                    app.restoreArchivedTab(tab.id, from: group.id)
+                            if let source = group.sourceName {
+                                Button("Restore and Open in \(source)", systemImage: "square.stack") {
+                                    app.restoreArchivedTab(tab.id, from: group.id, toSource: true)
                                     onOpen()
-                                }
-                                if let source = sourceNames[group.id] {
-                                    Button("Restore and Open in \(source)", systemImage: "square.stack") {
-                                        app.restoreArchivedTab(tab.id, from: group.id, toSource: true)
-                                        onOpen()
-                                    }
-                                }
-                            }
-                            .swipeActions(allowsFullSwipe: false) {
-                                if let source = sourceNames[group.id] {
-                                    Button("Restore to \(source)", systemImage: "square.stack") {
-                                        app.restoreArchived(group.id, toSource: true, only: tab.id)
-                                    }
-                                    .tint(.indigo)
                                 }
                             }
                         }
-                        if searchTerms.isEmpty {
-                            Menu("Group Actions", systemImage: "ellipsis.circle") {
-                                if !tabs.isEmpty, let source = sourceNames[group.id] {
-                                    Button("Restore to \(source)", systemImage: "square.stack") {
-                                        app.restoreArchived(group.id, toSource: true)
+                        .swipeActions(allowsFullSwipe: false) {
+                            if let source = group.sourceName {
+                                Button("Restore to \(source)", systemImage: "square.stack") {
+                                    app.restoreArchived(group.id, toSource: true, only: tab.id)
+                                }
+                                .tint(.indigo)
+                            }
+                        }
+                    }
+                    if !archive.isSearching {
+                        Menu("Group Actions", systemImage: "ellipsis.circle") {
+                            if group.restorableCount > 0, let source = group.sourceName {
+                                Button("Restore to \(source)", systemImage: "square.stack") {
+                                    app.restoreArchived(group.id, toSource: true)
+                                }
+                            }
+                            if group.restorableCount > 1 {
+                                Button("Restore All \(group.restorableCount) Tabs", systemImage: "archivebox") {
+                                    app.restoreArchived(group.id)
+                                }
+                            }
+                            if group.restorableCount > 0 && !archive.destinations.isEmpty {
+                                Menu("Restore All to Workspace", systemImage: "square.stack") {
+                                    ForEach(archive.destinations) { workspace in
+                                        Button(workspace.moveMenuLabel) { app.restoreArchived(group.id, to: workspace) }
                                     }
                                 }
-                                if tabs.count > 1 {
-                                    Button("Restore All \(tabs.count) Tabs", systemImage: "archivebox") {
-                                        app.restoreArchived(group.id)
-                                    }
-                                }
-                                if !tabs.isEmpty && !destinations.isEmpty {
-                                    Menu("Restore All to Workspace", systemImage: "square.stack") {
-                                        ForEach(destinations) { workspace in
-                                            Button(workspace.moveMenuLabel) { app.restoreArchived(group.id, to: workspace) }
-                                        }
-                                    }
-                                }
-                                Button("Remove from Archive", systemImage: "trash", role: .destructive) {
-                                    app.dismissArchived(group.id)
-                                }
+                            }
+                            Button("Remove from Archive", systemImage: "trash", role: .destructive) {
+                                app.dismissArchived(group.id)
                             }
                         }
                     }
                 }
             }
-            if !hasArchivedGroups {
+            if !archive.hasArchivedGroups {
                 ContentUnavailableView("No Archived Tabs", systemImage: "archivebox")
-            } else if !searchTerms.isEmpty && !app.archivedGroups.contains(where: { group in
-                app.archivedTabs(group).contains { matches($0, title: searchTitles[group.id] ?? group.label) }
-             }) {
+            } else if archive.isSearching && archive.groups.isEmpty {
                 ContentUnavailableView.search(text: query)
             }
         }
-        .contentMargins(.bottom, hasArchivedGroups ? dockMetrics.clearance : nil, for: .scrollContent)
+        .contentMargins(.bottom, archive.hasArchivedGroups ? dockMetrics.clearance : nil, for: .scrollContent)
         .overlay(alignment: .bottom) {
-            if hasArchivedGroups {
+            if archive.hasArchivedGroups {
                 IOSModalSearchDock(prompt: "Search archived tabs", query: $query, metrics: dockMetrics)
             }
         }
@@ -2066,7 +2048,6 @@ struct ArchivedTabsPage: View {
         .scrollDismissesKeyboard(.interactively)
     }
 }
-
 
 /// Preview text is limited to the tab being viewed. An updated note, a
 /// different reading location or a recycled row invalidates its prior content.

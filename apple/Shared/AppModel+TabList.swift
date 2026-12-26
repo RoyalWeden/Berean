@@ -10,6 +10,21 @@ struct ArchivedTabMatch: Identifiable {
     var id: String { "\(groupID)/\(tab.id)" }
 }
 
+struct ArchivedTabsDisplay {
+    struct Group: Identifiable {
+        let id: String
+        let title: String
+        let sourceName: String?
+        let tabs: [BereanWorkspace.Tab]
+        let restorableCount: Int
+    }
+
+    let groups: [Group]
+    let isSearching: Bool
+    let hasArchivedGroups: Bool
+    let destinations: [WorkspaceItem]
+}
+
 /// The sidebar's tab list, as the existing desktop shows it (TabBar.tsx): ONE list per session in the
 /// user's own order (`sessionDisplayOrders` ⇄ the synced `display_order_key`), pinned tabs first, every
 /// tab type mixed; plus tab archiving (ArchivedGroup rows, `tabs_json` = the archived tabs as JS objects).
@@ -238,31 +253,58 @@ extension AppModel {
         let activeBySpace: [String: String]?
     }
 
-    func archiveTitles(includeAliases: Bool = false) -> [String: String] {
-        let placements = archivePlacements
-        let live = liveArchiveSources(for: placements)
-        return Dictionary(uniqueKeysWithValues: archivedGroups.map { group in
+    private struct DecodedArchiveGroup {
+        let tabs: [BereanWorkspace.Tab]
+        let title: String
+        let searchTitle: String
+        let sourceName: String?
+
+        init(_ group: ArchivedGroup, placement: ArchivePlacement?, source: WorkspaceItem?, currentWorkspaceID: String) {
+            tabs = group.tabs
             let storedLabel = group.label.isEmpty ? "Archived tabs" : group.label
-            let label = archiveDisplayLabel(group, fallback: storedLabel)
-            let placement = placements[group.id]
-            let source = placement.flatMap { live[$0.workspace] }
-            let name = source?.tabDestinationName ?? placement?.workspaceLabel ?? placement?.workspaceName
-            if includeAliases {
-                let aliases = [name, source?.name, placement?.workspaceLabel, placement?.workspaceName].compactMap { $0 }
-                let labels = label == storedLabel ? [label] : [label, storedLabel]
-                return (group.id, (labels + aliases).joined(separator: " ").replacingOccurrences(of: "–", with: "-"))
-            }
-            return (group.id, name.map { "\(label) · \($0)" } ?? label)
-        })
+            let label = Self.displayLabel(group.label, tabs: tabs, fallback: storedLabel)
+            let liveName = source?.tabDestinationName
+            let name = liveName ?? placement?.workspaceLabel ?? placement?.workspaceName
+            title = name.map { "\(label) · \($0)" } ?? label
+            let labels = label == storedLabel ? [label] : [label, storedLabel]
+            let aliases = [name, source?.name, placement?.workspaceLabel, placement?.workspaceName].compactMap { $0 }
+            searchTitle = (labels + aliases).joined(separator: " ").replacingOccurrences(of: "–", with: "-")
+            sourceName = placement?.workspace == currentWorkspaceID ? nil : liveName
+        }
+
+        private static func displayLabel(_ stored: String, tabs: [BereanWorkspace.Tab], fallback: String) -> String {
+            guard let first = tabs.first, first.tabType == .bible else { return fallback }
+            let suffix = tabs.count == 1 ? "" : " and \(tabs.count - 1) more"
+            // Only replace the generated label. Keep imported labels and groups with unreadable records intact.
+            guard stored == first.title + suffix else { return fallback }
+            return first.navigationLabel + suffix
+        }
     }
 
-    private func archiveDisplayLabel(_ group: ArchivedGroup, fallback: String) -> String {
-        let tabs = group.tabs
-        guard let first = tabs.first, first.tabType == .bible else { return fallback }
-        let suffix = tabs.count == 1 ? "" : " and \(tabs.count - 1) more"
-        // Only replace the generated label. Keep imported labels and groups with unreadable records intact.
-        guard group.label == first.title + suffix else { return fallback }
-        return first.navigationLabel + suffix
+    func archivedTabsDisplay(query: String = "") -> ArchivedTabsDisplay {
+        let terms = query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace).map(String.init)
+        let archived = archivedGroups
+        guard !archived.isEmpty else {
+            return ArchivedTabsDisplay(groups: [], isSearching: !terms.isEmpty, hasArchivedGroups: false, destinations: [])
+        }
+
+        let placements = archivePlacements
+        let workspaces = liveWorkspaceItems
+        let sources = archiveSources(in: workspaces)
+        let groups = archived.compactMap { group -> ArchivedTabsDisplay.Group? in
+            let placement = placements[group.id]
+            let decoded = DecodedArchiveGroup(group, placement: placement, source: placement.flatMap { sources[$0.workspace] },
+                                              currentWorkspaceID: currentSessionId)
+            let tabs = terms.isEmpty ? decoded.tabs : decoded.tabs.filter { tab in
+                let text = "\(tab.navigationSearchText) \(decoded.searchTitle)"
+                return terms.allSatisfy { text.localizedStandardContains($0) }
+            }
+            guard terms.isEmpty || !tabs.isEmpty else { return nil }
+            return ArchivedTabsDisplay.Group(id: group.id, title: decoded.title, sourceName: decoded.sourceName,
+                                             tabs: tabs, restorableCount: decoded.tabs.count)
+        }
+        return ArchivedTabsDisplay(groups: groups, isSearching: !terms.isEmpty, hasArchivedGroups: true,
+                                   destinations: terms.isEmpty ? workspaces.filter { !isCurrent($0) } : [])
     }
 
     private var archivePlacements: [String: ArchivePlacement] {
@@ -280,20 +322,10 @@ extension AppModel {
         return sessions.contains { $0.id == workspaceID }
     }
 
-    func archiveSourceNames() -> [String: String] {
-        let placements = archivePlacements
-        let sources = liveArchiveSources(for: placements)
-        return placements.compactMapValues { placement in
-            guard placement.workspace != currentSessionId else { return nil }
-            return sources[placement.workspace]?.tabDestinationName
-        }
-    }
-
-    private func liveArchiveSources(for placements: [String: ArchivePlacement]) -> [String: WorkspaceItem] {
-        let sourceIDs = Set(placements.values.map(\.workspace))
-        guard !sourceIDs.isEmpty else { return [:] }
-        return Dictionary(uniqueKeysWithValues: zip(sessions, liveWorkspaceItems).compactMap { workspace, item in
-            sourceIDs.contains(workspace.id) ? (workspace.id, item) : nil
+    private func archiveSources(in workspaces: [WorkspaceItem]) -> [String: WorkspaceItem] {
+        Dictionary(uniqueKeysWithValues: workspaces.compactMap { item in
+            guard case .live(let id) = item.kind else { return nil }
+            return (id, item)
         })
     }
 
@@ -387,36 +419,35 @@ extension AppModel {
 
     func archiveAllTabs() { archive(orderedTabs.map(\.id)) }
 
-    func archivedTabs(_ g: ArchivedGroup) -> [BereanWorkspace.Tab] {
-        g.tabs
-    }
-
     func matchingArchivedTabs(_ query: String, limit: Int = 6) -> [ArchivedTabMatch] {
         let normalized = query.replacingOccurrences(of: "–", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let terms = normalized.split(whereSeparator: \.isWhitespace)
+        let terms = normalized.split(whereSeparator: \.isWhitespace).map(String.init)
         guard limit > 0, !terms.isEmpty else { return [] }
 
-        let titles = archiveTitles()
-        let searchTitles = archiveTitles(includeAliases: true)
-        let sourceNames = archiveSourceNames()
+        let groups = archivedGroups
+        guard !groups.isEmpty else { return [] }
+        let placements = archivePlacements
+        let sources = placements.isEmpty ? [:] : archiveSources(in: liveWorkspaceItems)
         var exact: [ArchivedTabMatch] = []
         var direct: [ArchivedTabMatch] = []
         var contextual: [ArchivedTabMatch] = []
-        for group in archivedGroups {
-            let title = titles[group.id] ?? group.label
-            for tab in archivedTabs(group) {
-                let match = ArchivedTabMatch(groupID: group.id, groupTitle: title, sourceName: sourceNames[group.id], tab: tab)
+        for group in groups {
+            let placement = placements[group.id]
+            let decoded = DecodedArchiveGroup(group, placement: placement, source: placement.flatMap { sources[$0.workspace] },
+                                              currentWorkspaceID: currentSessionId)
+            for tab in decoded.tabs {
+                let match = ArchivedTabMatch(groupID: group.id, groupTitle: decoded.title, sourceName: decoded.sourceName, tab: tab)
                 let tabTitle = tab.navigationLabel.replacingOccurrences(of: "–", with: "-")
                 let tabText = tab.navigationSearchText
                 if tabTitle.localizedStandardCompare(normalized) == .orderedSame {
                     exact.append(match)
                     if exact.count == limit { return exact }
-                } else if direct.count < limit, terms.allSatisfy({ tabText.localizedStandardContains(String($0)) }) {
+                } else if direct.count < limit, terms.allSatisfy({ tabText.localizedStandardContains($0) }) {
                     direct.append(match)
                 } else if contextual.count < limit {
-                    let text = "\(tabText) \(searchTitles[group.id] ?? title)"
-                    if terms.allSatisfy({ text.localizedStandardContains(String($0)) }) { contextual.append(match) }
+                    let text = "\(tabText) \(decoded.searchTitle)"
+                    if terms.allSatisfy({ text.localizedStandardContains($0) }) { contextual.append(match) }
                 }
             }
         }

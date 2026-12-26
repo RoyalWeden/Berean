@@ -667,6 +667,33 @@ enum StudyRouteCheck {
             warmVisits(scratch.id, count: 128)
             expect(app.tabNavEntryCount > beforeScratchWorkspace && visitCount(scratch.id) == 900,
                    "fixture did not warm detached workspace")
+            // Exercise archive projection, search aliases, stable identity and
+            // partial restore on real app records in the disposable workspace.
+            let first = app.openTab(.bible, in: .scripture, title: "Micah 7", state: BibleState(bookId: "MIC", chapter: 7).object)
+            var searchState = JSObject()
+            searchState["query"] = "Mercy test"
+            let second = app.openTab(.search, in: .search, title: "Mercy test", state: searchState)
+            app.select(scratch.id, in: .lexicon)
+            if let group = app.archive([first, second]) {
+                func displayed(_ query: String) -> ArchivedTabsDisplay.Group? {
+                    app.archivedTabsDisplay(query: query).groups.first { $0.id == group.id }
+                }
+                expect(displayed("")?.tabs.map(\.id) == [first, second] && displayed(" ")?.sourceName == nil,
+                       "archive lost original identity/order or offered restore to the current workspace")
+                expect(displayed("mercy")?.tabs.map(\.id) == [second] && displayed("mercy")?.restorableCount == 2,
+                       "archive search changed the restore count")
+                expect(displayed("QA disposable")?.tabs.count == 2 && displayed("no_such_match") == nil,
+                       "archive search ignored the source name or showed unrelated rows")
+                expect(app.matchingArchivedTabs("Mercy test").first?.tab.id == second &&
+                       app.archivedGroups.first(where: { $0.id == group.id }) == group,
+                       "archive ranking changed the stored group")
+                app.restoreArchivedTab(second, from: group.id)
+                expect(displayed("")?.tabs.map(\.id) == [first] && app.findTab(second)?.tabType == .search,
+                       "restoring one match lost the other tab")
+                app.restoreArchived(group.id)
+                expect(displayed("") == nil && app.findTab(first)?.tabType == .bible,
+                       "restore all left stale archive contents")
+            } else { expect(false, "missing QA archive") }
             app.switchSession(originalWorkspace)
             expect(visitCount(scratch.id) == 900, "switching workspace released open tabs")
             app.deleteSession(disposable)
