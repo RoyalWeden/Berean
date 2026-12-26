@@ -43,3 +43,16 @@ The lexicon now installs the first 40 marked previews before building the rest o
 - Footprint / RSS in MiB at the first completed G3588 on Mac was 143.1 / 273.4 and on simulator 70.9 / 480.9. At repeat, 122.3 / 275.4 and 54.2 / 482.3. At idle, 125.7 / 277.3 and 58.8 / 486.5. Mac idle footprint was higher than the baseline. The smaller large-entry samples do not prove a general reduction or a peak limit.
 - The 87 navigation calls took 1.2 ms median and 2.2 ms p95 on Mac, 56.1 and 75.6 ms on simulator. Both kept the same tab count, identity and destinations. All 40 simulator Back targets had previews. Cleanup left one image. A layer-only capture experiment dropped floating controls, so keep the existing full hierarchy until a replacement preserves the scene.
 - Raw local evidence is under build/apple/cc73/{mac,iphone}-stress-2.txt and iphone-pair-fix1.txt. The runners in scripts/native/lexicon-occurrence and scripts/native/reader-word-lookup use installed read-only texts. Do not time tests against personal notes, the owner’s live library or a production app.
+
+## CC73e · Where the time goes
+
+Instrumented a third simulator pass with the measured margin. This run ends after navigation, cleanup and idle, skipping the separate lexicon phase. The debug build retained the same 25 tabs, all 40 history target images and a single preview after cleanup. The first Strong’s toggle placed the last line at 719.18 with viewport bottom at 727.33. All three toggles kept the selected range visible. Clearing it kept y at 27.0.
+
+| 87 calls in milliseconds | Median | p95 |
+|---|---:|---:|
+| Navigation | 76.245 | 85.499 |
+| Capture the foreground | 68.203 | 75.844 |
+| JPEG | 5.665 | 6.286 |
+| Retain compressed data | 0.037 | 0.067 |
+
+Do not add independent percentiles to estimate frame time. The timings cover synchronous navigation only. At Genesis 48 the app retained 41 compressed frames using 9,763,312 bytes. Branching released abandoned forward frames, leaving two. After cleanup one image used 230,929 bytes. At 30 seconds footprint was 54.3 MiB and RSS 427.5 MiB. See ignored build/apple/cc73/iphone-stress-3.txt. The full hierarchy includes controls that a layer-only render lost. Benchmark any replacement with those controls and a selection visible. Capture only the active application scene and keep images in memory.

@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC73e.** Codex owns the preview timing experiment, iPhone discovery recheck, date correctness and Presenter follow. Claude should independently check the iPhone marker and copy → Back on real hardware, 50 ms reversals, software keyboard rotation, dual-display following, VoiceOver and narrow Mac splits. Coordinate before parallel edits. Keep all owner data and input intact. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73d.** Codex owns native search and annotation alignment, versions safeguards, simulated rapid returns and Presenter retesting. Claude should reproduce device Copy → Back, keyboard rotation, word lookup, unsent drafts and external monitor short-chapter Presenter when available. Coordinate ownership before touching a shared file. Keep the running owner app open and never change input capture. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73c.** Codex owns active guided setup, on-demand word lookup, Study Tools, selection recovery, long-entry latency and preview memory. Claude next owns a separate real iPhone copy → Back and rotate with keyboard check, an external display Presenter run and compact Mac open-beside QA. Coordinate files first. Never replace the running Applications copy. [Evidence and scope](DESIGN-DELIVERY.md).

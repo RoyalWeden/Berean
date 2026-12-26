@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC73e.** Measure the chapter margin from actual attributed labels. Keep personal markers separate from verse numbers and copying. Persist the displayed page at the tap with the new selection, subject to visit and jump checks. Restore notes only if the reviewed body and version still match byte for byte and a verified recovery copy survives retention. Preserve the full reader image while measuring preview alternatives. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73d.** Keep an exact word-to-code association. Do not substitute an unrelated Strong’s number. Install a first page immediately, then finish counts and grouping off the UI thread. Opening Messages only stages a reference offer. Insert populates an unsent local draft and requests focus after layout. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73c.** Never guess the displayed word for an unmarked or ambiguous Strong’s occurrence. A same-device retry may recover a lost build destination. Never silently choose a different paired phone. Preserve unsaved positions during cleanup. [Evidence and scope](DESIGN-DELIVERY.md).

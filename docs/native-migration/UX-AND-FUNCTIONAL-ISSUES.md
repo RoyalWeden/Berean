@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC73e.** Fixed iOS restore recentering on the last of several selected verses, duplicate smart quotes in Mac palette actions and the older Xcode Study Tools compile error. Window drawing remains the largest iPhone gesture cost. Keep hardware and projection checks open. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73d.** First cold Strong’s toggle preserved both selected lines and the final offset in the repeated run. iPhone Insert in local messages hung before the focus change and passed afterward. Full-size swipe capture remains a significant cost. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73c.** CC73c regression. A cold inline-code toggle left both selected verses partly behind the phone dock, though repeats passed. Large G3588 entries also took 8.7–16.6 s on these debug builds. Track [run evidence](READER-STRESS-2026-12-26.md). [Evidence and scope](DESIGN-DELIVERY.md).

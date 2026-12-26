@@ -1,6 +1,19 @@
 # Berean design audit · native surface inventory
 
-**Source evidence only · December 26, 2026 · 43680548.** This is a map for testing. Every entry starts unverified on both platforms. See [HANDOFF](HANDOFF.md) and [the completion checklist](COMPLETION-CHECKLIST.md) for context. No live interaction, appearance or performance claims are made in this file. Preserve the distinction between a route declared in Swift and a control someone can find and operate. Keep user data, sync, signing, keyboard capture and production environments untouched. Only use isolated disposable fixtures. No substantial redesign before owner review.
+**Original inventory · December 26, 2026 · 43680548.** Entries describe what to test. The four groups have since been approved. Keep the distinction between a route declared in Swift and a control someone can find and operate. Keep user data, sync, signing, keyboard capture and production environments untouched. Use isolated fixtures only. [Handoff](HANDOFF.md) · [Completion checklist](COMPLETION-CHECKLIST.md).
+
+## Recent coverage by platform
+
+See [delivery log](DESIGN-DELIVERY.md) for exact routes, commits and repeatable fixtures. Each row covers just the named examples. No whole section is accepted by association.
+
+| IDs | Mac | iPhone simulator |
+|---|---|---|
+| A01–02, S01–02, S07 | Operated checklist, Read, Back, theme preview cancel, shortcut search and Word Replacer | Setup model covered, control states open |
+| A08–09, R08–11 | Round trip with “faith”, LXX, smart quotes, Tab browse and full search | Operated Go, previews, Greek lookup, Back to selected Psalm 120 |
+| A13, N03–05 | Round trip holding a source, inserting and undoing links and blocks | Inspected ordinary same-tab return and selection, pairing with an active draft open |
+| R02–04, R06–07 | Operated H7225 lookup, personal reference mark beside Genesis 1:1 | Round trip LXX Psalm 3, Genesis 50 to Exodus, multiple selected groups at two restart positions |
+| N06–07 | Operated Save Version, displayed table headings, changed paragraph, Restore and Undo twice | Shared transaction tests only for this pass |
+| R12–14 | Synthetic audience timing checks. Multi-display, rapid reversal and final selection focus open | No new audience interaction in this pass |
 
 ## How to record coverage
 

@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC73e.** Back, Forward, selection and two relaunch positions exercised on the iOS simulator. Mac tested quoted inline search, personal references, note restore and undo. Earlier CI found a toolchain-specific Study Tools failure fixed in cbd58d58. Check bf2454e7 separately. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73d.** All three products through 1efca275 verified. The development app in Applications remains open on the earlier build. Fixed a real simulator freeze and measured complete large-entry results. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73c.** Both GitHub checks passed for e37bdbac. Measured long history and large entries through 39484033. Keep the cold Strong’s display and large-entry latency issues open. [Evidence and scope](DESIGN-DELIVERY.md).

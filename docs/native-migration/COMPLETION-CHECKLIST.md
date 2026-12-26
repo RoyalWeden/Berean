@@ -2,6 +2,13 @@
 
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
 
+## December 26 · CC73e
+
+- [x] Verify same-tab route identity in the two isolated application hosts, source holding, rich restore and undo on Mac, and restarting with selected verses at two positions on iOS.
+- [x] Measure long-entry initial and full times, inactive cleanup and history image costs. See [reader measurements](READER-STRESS-2026-12-26.md).
+- [ ] Recheck hosted compiler, gesture frame time and repeated taps with the keyboard open. Verify dates, iOS marker targets, large type, accessibility, real device copy/back and dual displays.
+- [ ] Continue the [surface inventory](DESIGN-SURFACES.md) and [design delivery](DESIGN-DELIVERY.md). Signed development builds and owner review are separate from the release checklist below.
+
 ## December 26 · CC72
 
 - [x] [design review](DESIGN-REVIEW-2026-12-26.md) and [surface inventory](DESIGN-SURFACES.md) distinguish live, captured and source-only coverage. No major redesign shipped.
