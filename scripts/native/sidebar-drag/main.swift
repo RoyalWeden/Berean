@@ -67,6 +67,21 @@ precondition(geometry.row(at: CGPoint(x: 120, y: 124)) == "two")
 precondition(geometry.row(at: CGPoint(x: 120, y: 631)) == nil) // clipped bottom
 precondition(geometry.row(at: CGPoint(x: 280, y: 130)) == nil) // page
 
+precondition(geometry.fullyVisible("two"))
+precondition(!geometry.fullyVisible("one") && !geometry.fullyVisible("offscreen"))
+precondition(!geometry.fullyVisible("not-mounted"))
+geometry.rows["bottom"] = CGRect(x: 8, y: 596, width: 224, height: 34)
+precondition(geometry.fullyVisible("bottom"))
+geometry.rows["bottom"]?.origin.y += 0.25
+precondition(geometry.fullyVisible("bottom"))
+geometry.rows["bottom"]?.origin.y += 0.75
+precondition(!geometry.fullyVisible("bottom"))
+geometry.rows["bottom"] = .zero
+precondition(!geometry.fullyVisible("bottom"))
+let initial = SidebarDragMap()
+initial.rows = geometry.rows
+precondition(!initial.fullyVisible("two"))
+
 geometry.lastY = 1000
 precondition(geometry.edge(at: CGPoint(x: 80, y: 100)) == -1 && geometry.nextOffset(toward: -1) == nil)
 precondition(geometry.edge(at: CGPoint(x: 80, y: 613)) == 1 && geometry.nextOffset(toward: 1) == 36)

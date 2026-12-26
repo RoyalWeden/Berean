@@ -69,6 +69,14 @@ final class SidebarDragMap {
     var scrollY: CGFloat = 0
     var lastY: CGFloat = 0
 
+    /// The same window-space frames power row dragging and reveal. A missing
+    /// lazy row or a row clipped at either end still needs to be scrolled to.
+    func fullyVisible(_ id: String) -> Bool {
+        guard !bounds.isEmpty, let frame = rows[id], !frame.isEmpty else { return false }
+        // Estimated lazy row heights can leave a subpixel at the boundary.
+        return bounds.insetBy(dx: 0, dy: -0.5).contains(frame)
+    }
+
     func edge(at point: CGPoint) -> Int {
         guard bounds.contains(point), bounds.height >= 66 else { return 0 }
         if point.y < bounds.minY + 22 { return -1 }

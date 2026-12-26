@@ -58,15 +58,17 @@ struct BereanSidebar: View {
         let duplicates = filtering ? AppModel.sameTitleTabIndices(ordered) : [:]
         let matches = matchingTabs(ordered, filtering: filtering, duplicates: duplicates)
         let active = app.activeTabId(in: app.activeSpace)
-        let displayed = TabRows(tabs: matches, active: active, duplicates: duplicates, filtering: filtering)
+        let displayed = TabRows(workspace: app.currentSessionId, tabs: matches, active: active,
+                                duplicates: duplicates, filtering: filtering)
         return GeometryReader { geo in
             tabList(displayed, height: geo.size.height)
         }
         .onChange(of: active, initial: true) { _, id in
-            guard let id, dragging == nil, matches.contains(where: { $0.id == id }) else { return }
+            guard let id, dragging == nil, !dragMap.fullyVisible(id),
+                  matches.contains(where: { $0.id == id }) else { return }
             // Reveal offscreen selections after keyboard navigation, Go or a
             // workspace change. Never follow scrolling, hovering or a drag.
-            tabPosition.scrollTo(id: id)
+            tabPosition.scrollTo(id: id, anchor: .center)
         }
     }
 
@@ -76,6 +78,7 @@ struct BereanSidebar: View {
     }
 
     private struct TabRows {
+        let workspace: String
         let tabs: [BereanWorkspace.Tab]
         let active: String?
         let duplicates: [String: Int]
@@ -766,30 +769,13 @@ struct BereanSidebar: View {
     }
 
     @ViewBuilder private func row(_ tab: BereanWorkspace.Tab, in displayed: TabRows) -> some View {
-        let row = SidebarTabRow(tab: tab, isActive: displayed.active == tab.id, isDragging: dragging?.payload.tabID == tab.id,
-                               onSelect: { app.requestTab(tab.id) }, onClose: { app.close(tab.id) },
-                               onUnpin: { app.togglePin(tab.id) },
-                               sameTitleIndex: displayed.duplicates[tab.id])
-            .contextMenu { tabMenu(tab, isActive: displayed.active == tab.id) }
-        row
+        SidebarDocumentRow(tab: tab, workspace: displayed.workspace, isActive: displayed.active == tab.id,
+                           isDragging: dragging?.payload.tabID == tab.id, sameTitleIndex: displayed.duplicates[tab.id],
+                           panes: panes, undoArchiveID: $undoArchiveID)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
                 dragMap.rows[tab.id] = rect
             }
             .onDisappear { dragMap.rows.removeValue(forKey: tab.id) }
-    }
-
-    @ViewBuilder private func tabMenu(_ tab: BereanWorkspace.Tab, isActive: Bool) -> some View {
-        if !isActive { TabSplitCommands(id: tab.id, panes: panes) }
-        Button("Duplicate Tab") { app.duplicate(tab.id) }
-        Button("Close Other Tabs") { app.closeOthers(tab.id) }
-        Menu("Change Tab To") {
-            ForEach(AppModel.TabKind.allCases, id: \.self) { kind in Button(kind.rawValue) { app.switchTab(tab.id, to: kind) } }
-        }
-        Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { app.togglePin(tab.id) }
-        TabMoveMenu(source: app.currentSessionId, tabID: tab.id)
-        Button("Archive Tab") { archiveWithUndo([tab.id]) }
-        Divider()
-        Button("Close Tab", role: .destructive) { app.close(tab.id) }
     }
 
     // MARK: archive
@@ -875,6 +861,43 @@ struct BereanSidebar: View {
 private extension Array where Element == BereanWorkspace.Tab {
     func sidebarRows(grouped: Bool) -> [SidebarReorder.Row] {
         map { .init(id: $0.id, pinned: $0.isPinned, group: grouped ? $0.spaceId.rawValue : "") }
+    }
+}
+
+/// Only changes to this document, its badge, selection or drag state should
+/// rebuild its controls. Capturing the sidebar in every action also captured
+/// the full selection and filter state for every visible row.
+private struct SidebarDocumentRow: View {
+    @Environment(AppModel.self) private var app
+    let tab: BereanWorkspace.Tab
+    let workspace: String
+    let isActive: Bool
+    let isDragging: Bool
+    let sameTitleIndex: Int?
+    let panes: MacStudyPanes
+    @Binding var undoArchiveID: String?
+
+    var body: some View {
+        SidebarTabRow(tab: tab, isActive: isActive, isDragging: isDragging,
+                      onSelect: { app.requestTab(tab.id) }, onClose: { app.close(tab.id) },
+                      onUnpin: { app.togglePin(tab.id) }, sameTitleIndex: sameTitleIndex)
+            .contextMenu { tabMenu }
+    }
+
+    @ViewBuilder private var tabMenu: some View {
+        if !isActive { TabSplitCommands(id: tab.id, panes: panes) }
+        Button("Duplicate Tab") { app.duplicate(tab.id) }
+        Button("Close Other Tabs") { app.closeOthers(tab.id) }
+        Menu("Change Tab To") {
+            ForEach(AppModel.TabKind.allCases, id: \.self) { kind in Button(kind.rawValue) { app.switchTab(tab.id, to: kind) } }
+        }
+        Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { app.togglePin(tab.id) }
+        TabMoveMenu(source: workspace, tabID: tab.id)
+        Button("Archive Tab") {
+            if let group = app.archive([tab.id]) { undoArchiveID = group.id }
+        }
+        Divider()
+        Button("Close Tab", role: .destructive) { app.close(tab.id) }
     }
 }
 
@@ -972,7 +995,6 @@ struct SidebarTabRow: View {
         .clickableCursor()
         .help(([tab.navigationLabel, tab.navigationDetail] + [tabNumber].compactMap { $0 }).joined(separator: " · "))
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .animation(.easeOut(duration: 0.15), value: isActive)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityLabel(([tab.navigationLabel, tab.navigationDetail] + [tabNumber, tab.isPinned ? "Pinned" : nil].compactMap { $0 }).joined(separator: ", "))
