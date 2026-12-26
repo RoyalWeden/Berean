@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC73h.** Codex owns inspector history, centering a hit after paging and edit, gesture verification, device reliability review and the next signed build. Claude can independently check long Hebrew and Greek searches, held inspector and adjacent tab isolation on Mac and iPhone. Use separate QA profiles. Record evidence here and in both headers before changing owner. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73g.** Codex owns iPhone preview queue, Notes inspector scope and result paging, plus another signed build. Claude can independently check two live editors through workspace switch and restore, phone copy and rapid Back, rotation, and Presenter with an external screen. No external dispatch. Check both headers before starting. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73f.** Codex is checking the calendar controls, incorrect future opening, efficient thumbnail sizes and full iPhone gesture previews. Claude should independently verify physical phone copy → Back, repeated rapid gestures, large text, display handoff, long projected rows and voice playback with no unsupported voice fallback. Coordinate before parallel edits. [Evidence and scope](DESIGN-DELIVERY.md).

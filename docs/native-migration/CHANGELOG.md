@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC73h.** Go To avoids unnecessary screenshots, and history shows the right page on quick changes. Scripture Notes can find old entries anywhere in the library. One menu controls verse, chapter and library search and date ordering. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73g.** Calendar Week and Timeline preserve their place. Daily Notes groups entries by month. Presenter captions scale with the text and previews use smaller bitmaps. A second editor now offers Restore for a trashed note and protects outstanding draft edits. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73f.** Improve wireless iPhone discovery and the explanation when Xcode cannot list devices. Keep daily notes attached to the intended day and prevent two different pictures from sharing a preview. Presenter now follows the last selected verse or word when resuming. [Evidence and scope](DESIGN-DELIVERY.md).
