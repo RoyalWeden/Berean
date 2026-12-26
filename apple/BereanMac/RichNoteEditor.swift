@@ -31,6 +31,7 @@ struct RichNoteEditor: NSViewRepresentable {
     var onScrollFraction: (Double) -> Void = { _ in }
     var referenceContext = ""
     var onReferencePreview: @MainActor (URL) async -> NoteReferencePreview? = { _ in nil }
+    var positionAnchor: NoteEditorPositions.Anchor? = nil
 
     var editorLabel = "Note text"
 
@@ -67,7 +68,7 @@ struct RichNoteEditor: NSViewRepresentable {
         tv.string = text
         context.coordinator.textView = tv
         context.coordinator.restyle()
-        let scroll = NSScrollView()
+        let scroll = NoteEditorScrollView()
         scroll.documentView = tv
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
@@ -85,11 +86,13 @@ struct RichNoteEditor: NSViewRepresentable {
                 coordinator.scheduleScrollReport()
             }
         }
+        context.coordinator.restoreSelection()
         context.coordinator.scheduleScrollReport()
         return scroll
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        coordinator.positionAnchor?.detach(coordinator)
         (scroll.documentView as? NoteTextView)?.referenceHover.stop()
         if let token = coordinator.scrollObserver { NotificationCenter.default.removeObserver(token) }
         coordinator.scrollObserver = nil
@@ -157,17 +160,49 @@ struct RichNoteEditor: NSViewRepresentable {
         tv.referenceHover.resolve = onReferencePreview
         if spellingSettingChanged { tv.isContinuousSpellCheckingEnabled = spellCheck }
         let contentChanged = tv.string != text && !c.editing
-        if contentChanged { tv.string = text }
+        if contentChanged {
+            c.pendingPosition = nil
+            tv.string = text
+        }
         if contentChanged || styleChanged { c.restyle() }
         if contentChanged { c.publishWikiLinkQuery() }
         if startedFollowing || referenceContextChanged { c.scheduleScrollReport() }
     }
 
-    @MainActor final class Coordinator: NSObject, NSTextViewDelegate, @preconcurrency NSLayoutManagerDelegate {
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate, @preconcurrency NSLayoutManagerDelegate, NoteEditorPositionSource {
         var parent: RichNoteEditor
         weak var textView: NoteTextView?
+        let positionAnchor: NoteEditorPositions.Anchor?
+        var pendingPosition: NoteEditorPosition?
         var scrollObserver: NSObjectProtocol?
         private var scrollReportScheduled = false
+
+        func currentNotePosition() -> NoteEditorPosition? {
+            guard let tv = textView, !tv.hasMarkedText(), let scroll = tv.enclosingScrollView else { return nil }
+            return NoteEditorPosition(text: tv.string, selection: tv.selectedRange(),
+                                      offsetY: pendingPosition?.offsetY ?? scroll.contentView.bounds.minY)
+        }
+
+        func restoreSelection() {
+            guard let tv = textView, let position = positionAnchor?.attach(self, text: tv.string) else { return }
+            tv.setSelectedRange(position.selection)
+            pendingPosition = position
+        }
+
+        /// The document is still zero-width in makeNSView. Restore once, after
+        /// wrapping, without making an inactive pane the first responder.
+        func restoreScrollIfReady(in scroll: NSScrollView) {
+            let clip = scroll.contentView
+            guard let position = pendingPosition, let tv = textView, let container = tv.textContainer,
+                  scroll.window != nil, clip.bounds.width > 0, clip.bounds.height > 0, container.size.width > 0 else { return }
+            pendingPosition = nil
+            guard !tv.hasMarkedText(), tv.selectedRange() == position.selection else { return }
+            if position.offsetY > 0 { tv.layoutManager?.ensureLayout(for: container) }
+            let y = position.offset(contentHeight: tv.frame.height, viewportHeight: clip.bounds.height)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+            scroll.reflectScrolledClipView(clip)
+            scheduleScrollReport()
+        }
 
         func scheduleScrollReport() {
             guard parent.reportsScrollFraction, !scrollReportScheduled else { return }
@@ -201,6 +236,7 @@ struct RichNoteEditor: NSViewRepresentable {
 
         init(_ p: RichNoteEditor) {
             parent = p
+            positionAnchor = p.positionAnchor
             super.init()
             remoteImageObserver = NotificationCenter.default.addObserver(forName: NoteTableLayout.remoteImageLoaded, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.restyle() }
@@ -375,6 +411,7 @@ struct RichNoteEditor: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
+            pendingPosition = nil
             editing = true
             parent.text = tv.string
             restyle()
@@ -488,6 +525,13 @@ struct RichNoteEditor: NSViewRepresentable {
     }
 }
 
+private final class NoteEditorScrollView: NSScrollView {
+    override func layout() {
+        super.layout()
+        (documentView as? NoteTextView)?.coordinator?.restoreScrollIfReady(in: self)
+    }
+}
+
 /// The editor's text view: Markdown-aware formatting commands, copy/paste and drawing of multi-character labels.
 final class NoteTextView: ReferenceCursorTextView {
     weak var coordinator: RichNoteEditor.Coordinator?
@@ -531,6 +575,7 @@ final class NoteTextView: ReferenceCursorTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         referenceHover.observeWindow(window)
+        if window != nil, coordinator?.pendingPosition != nil { enclosingScrollView?.needsLayout = true }
     }
     override func keyDown(with event: NSEvent) { referenceHover.cancel(); super.keyDown(with: event) }
 

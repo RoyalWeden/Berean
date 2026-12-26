@@ -733,6 +733,7 @@ struct NoteDetailView: View {
     @State private var editorToken = UUID()
     @State private var draftID = UUID()
     @State private var mountedNoteId: String?
+    @State private var editorPosition: NoteEditorPositions.Anchor?
     @State private var showingHistory = false
     #if os(macOS)
     @State private var shareRequest: NativeShareRequest?
@@ -873,6 +874,7 @@ struct NoteDetailView: View {
                         }
                     }
                     noteEditor
+                        .id(note.id)
                         .overlay(alignment: .topLeading) { wikiLinkSuggestions }
                         .overlay(alignment: .topLeading) { referenceSuggestion }
                         .overlay(alignment: .topLeading) { slashSuggestions }
@@ -1272,6 +1274,10 @@ struct NoteDetailView: View {
         app.mountNoteEditor(noteId, editor: editorToken)
         app.noteSaveHandlers[editorToken] = preserveDraftBeforeTermination
         if stickyOnTop == nil {
+            // Bind at mount, not departure. The destination workspace can already
+            // be active when SwiftUI tears down the outgoing native editor.
+            editorPosition = app.noteEditorPositions.anchor(workspaceID: app.currentSessionId,
+                                                            tabID: sourceTabID, noteID: noteId)
             app.paneDeparture[editorToken] = { !ownsEditorCommands || saveDraftBeforeNavigation() }
         }
     }
@@ -1361,7 +1367,7 @@ struct NoteDetailView: View {
                            let next = PresenterNoteViewport(noteId: noteId, fraction: (fraction * 1000).rounded() / 1000)
                            if app.presenterNoteViewport != next { app.presenterNoteViewport = next }
                        },
-                       referenceContext: noteId, onReferencePreview: referencePreview)
+                       referenceContext: noteId, onReferencePreview: referencePreview, positionAnchor: editorPosition)
             .focused($focus, equals: .body)
         #else
         RichNoteEditorIOS(text: $content, fontFamily: app.notesFontFamily, detectVerseReferences: app.noteVerseRefsEnabled,
@@ -1373,7 +1379,7 @@ struct NoteDetailView: View {
                           onSlashCompletion: receiveSlashCompletion,
                        onTableContext: { editingTable = $0 },
                           onWikiLinkCommand: handleCompletionCommand,
-                          onInsertLink: { showLinkPrompt(selection: $0) }, onLink: openLink)
+                          onInsertLink: { showLinkPrompt(selection: $0) }, onLink: openLink, positionAnchor: editorPosition)
             .focused($focus, equals: .body)
         #endif
     }

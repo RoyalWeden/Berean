@@ -1,0 +1,101 @@
+import CryptoKit
+import Foundation
+
+/// A transient location in the editor's actual TextKit storage. Never put the note
+/// or its selection in tab history, defaults, or the synchronized workspace.
+struct NoteEditorPosition {
+    let selection: NSRange
+    let offsetY: CGFloat
+    private let fingerprint: SHA256.Digest
+
+    init?(text: String, selection: NSRange, offsetY: CGFloat) {
+        guard offsetY.isFinite, Self.valid(selection, in: text) else { return nil }
+        self.selection = selection
+        self.offsetY = max(0, offsetY)
+        fingerprint = Self.fingerprint(text)
+    }
+
+    func matches(_ text: String) -> Bool {
+        Self.valid(selection, in: text) && fingerprint == Self.fingerprint(text)
+    }
+
+    /// Store distance from the top, independent of iOS safe-area insets.
+    func offset(contentHeight: CGFloat, viewportHeight: CGFloat, top: CGFloat = 0, bottom: CGFloat = 0) -> CGFloat {
+        min(offsetY, max(0, contentHeight + top + bottom - viewportHeight)) - top
+    }
+
+    private static func valid(_ selection: NSRange, in text: String) -> Bool {
+        let units = text.utf16, count = units.count
+        guard selection.location >= 0, selection.location <= count,
+              selection.length >= 0, selection.length <= count - selection.location else { return false }
+        // Range(_:in:) can accept the middle of a surrogate pair on Darwin.
+        func boundary(_ index: Int) -> Bool {
+            index == count || !(0xDC00...0xDFFF).contains(units[units.index(units.startIndex, offsetBy: index)])
+        }
+        return boundary(selection.location) && boundary(NSMaxRange(selection))
+    }
+
+    // Swift string equality normalizes canonically equivalent Unicode, which can
+    // change TextKit offsets. Hash the bytes only on departure and return.
+    private static func fingerprint(_ text: String) -> SHA256.Digest {
+        var source = text
+        var hash = SHA256()
+        source.withUTF8 { hash.update(bufferPointer: UnsafeRawBufferPointer($0)) }
+        return hash.finalize()
+    }
+}
+
+@MainActor protocol NoteEditorPositionSource: AnyObject {
+    func currentNotePosition() -> NoteEditorPosition?
+}
+
+/// Each AppModel owns its own bounded set of positions. Even where a note is
+/// open in multiple panes, each tab may be reading a different paragraph.
+@MainActor final class NoteEditorPositions {
+    private struct Key: Hashable {
+        let workspaceID: String
+        let tabID: String
+        let noteID: String
+    }
+
+    @MainActor final class Anchor {
+        private weak var owner: (any NoteEditorPositionSource)?
+        private var position: NoteEditorPosition?
+
+        func attach(_ editor: any NoteEditorPositionSource, text: String) -> NoteEditorPosition? {
+            // SwiftUI can mount the returning view before dismantling the old one.
+            if let owner { position = owner.currentNotePosition() }
+            owner = editor
+            guard position?.matches(text) == true else { position = nil; return nil }
+            return position
+        }
+
+        func detach(_ editor: any NoteEditorPositionSource) {
+            guard owner === editor else { return }
+            position = editor.currentNotePosition()
+            owner = nil
+        }
+    }
+
+    private let capacity: Int
+    private var anchors: [Key: Anchor] = [:]
+    private var order: [Key] = []
+
+    init(capacity: Int = 64) { self.capacity = max(1, capacity) }
+
+    func anchor(workspaceID: String, tabID: String, noteID: String) -> Anchor? {
+        guard !workspaceID.isEmpty, !tabID.isEmpty, !noteID.isEmpty else { return nil }
+        let key = Key(workspaceID: workspaceID, tabID: tabID, noteID: noteID)
+        let anchor = anchors[key] ?? Anchor()
+        anchors[key] = anchor
+        order.removeAll { $0 == key }
+        order.append(key)
+        if order.count > capacity { anchors.removeValue(forKey: order.removeFirst()) }
+        return anchor
+    }
+
+    func clear() {
+        anchors.removeAll()
+        order.removeAll()
+    }
+}

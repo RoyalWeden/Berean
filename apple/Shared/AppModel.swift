@@ -318,6 +318,7 @@ final class AppModel {
     @ObservationIgnored var noteDraftStore: NoteDraftRecoveryStore?
     @ObservationIgnored var durableNoteDraftRevisions: [UUID: UUID] = [:]
     @ObservationIgnored var paneDeparture: [UUID: () -> Bool] = [:]
+    @ObservationIgnored let noteEditorPositions = NoteEditorPositions()
     func mayChangePane() -> Bool { Array(paneDeparture.values).allSatisfy { $0() } }
 
     @ObservationIgnored var noteSaveHandlers: [UUID: () -> Bool] = [:]
@@ -478,6 +479,7 @@ final class AppModel {
         strongsNotesIndex = nil
         preparedStrongsNotes = nil
         NoteTableLayout.releaseCachedImages()
+        noteEditorPositions.clear()
         #if os(iOS)
         // Keep at most the active tab's two reachable neighbors. Recency
         // alone can retain unrelated tabs and discard the next Forward page.

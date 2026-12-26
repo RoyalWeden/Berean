@@ -23,6 +23,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
     var onWikiLinkCommand: (NoteWikiLinkCommand) -> Bool = { _ in false }
     var onInsertLink: (NSRange) -> Void = { _ in }
     var onLink: (URL) -> Void = { _ in }
+    var positionAnchor: NoteEditorPositions.Anchor? = nil
 
     var editorLabel = "Note text"
 
@@ -59,6 +60,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         context.coordinator.textView = tv
         tv.inputAccessoryView = context.coordinator.formatBar()
         context.coordinator.restyle()
+        context.coordinator.restoreSelection()
         return tv
     }
 
@@ -110,13 +112,17 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         }
         if spellingSettingChanged { tv.spellCheckingType = spellCheck ? .yes : .no }
         let contentChanged = tv.text != text && !coordinator.editing
-        if contentChanged { tv.text = text }
+        if contentChanged {
+            coordinator.pendingPosition = nil
+            tv.text = text
+        }
         if contentChanged || styleChanged { coordinator.needsStyleRefresh = true }
         coordinator.refreshStyleIfNeeded()
         coordinator.scheduleWikiLinkQuery()
     }
 
     static func dismantleUIView(_ textView: NoteUITextView, coordinator: Coordinator) {
+        coordinator.positionAnchor?.detach(coordinator)
         // UIKit does not guarantee didEndEditing when SwiftUI removes a focused
         // editor (for example, Trash). Finish this owner's signal after teardown.
         textView.delegate = nil
@@ -126,11 +132,39 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         textView.coordinator = nil
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate, @preconcurrency NSLayoutManagerDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate, @preconcurrency NSLayoutManagerDelegate, NoteEditorPositionSource {
         var parent: RichNoteEditorIOS
         weak var textView: NoteUITextView?
+        let positionAnchor: NoteEditorPositions.Anchor?
+        var pendingPosition: NoteEditorPosition?
         var editing = false
         var needsStyleRefresh = false
+
+        func currentNotePosition() -> NoteEditorPosition? {
+            guard let tv = textView, tv.markedTextRange == nil else { return nil }
+            return NoteEditorPosition(text: tv.textStorage.string, selection: tv.selectedRange,
+                                      offsetY: pendingPosition?.offsetY ?? (tv.contentOffset.y + tv.adjustedContentInset.top))
+        }
+
+        func restoreSelection() {
+            guard let tv = textView, let position = positionAnchor?.attach(self, text: tv.textStorage.string) else { return }
+            tv.selectedRange = position.selection
+            pendingPosition = position
+        }
+
+        /// Wait for the real width, keyboard insets and content size. Do not
+        /// summon the keyboard or try to scroll a second time after a user edit.
+        func restoreScrollIfReady() {
+            guard let position = pendingPosition, let tv = textView, tv.window != nil,
+                  tv.bounds.width > 0, tv.bounds.height > 0, tv.contentSize.height > 0 else { return }
+            pendingPosition = nil
+            guard tv.markedTextRange == nil, tv.selectedRange == position.selection,
+                  !tv.isTracking, !tv.isDragging, !tv.isDecelerating else { return }
+            let inset = tv.adjustedContentInset
+            let y = position.offset(contentHeight: tv.contentSize.height, viewportHeight: tv.bounds.height,
+                                    top: inset.top, bottom: inset.bottom)
+            tv.setContentOffset(CGPoint(x: tv.contentOffset.x, y: y), animated: false)
+        }
 
         func refreshStyleIfNeeded() {
             guard needsStyleRefresh, textView?.markedTextRange == nil else { return }
@@ -385,6 +419,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
 
         init(_ p: RichNoteEditorIOS) {
             parent = p
+            positionAnchor = p.positionAnchor
             super.init()
             // A remote (https) image finished downloading: reserve its space and draw it.
             remoteImageObserver = NotificationCenter.default.addObserver(forName: NoteTableLayout.remoteImageLoaded, object: nil, queue: .main) { [weak self] _ in
@@ -606,6 +641,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            pendingPosition = nil
             editing = true
             parent.text = textView.text
             if textView.markedTextRange == nil { restyle() }
@@ -723,9 +759,15 @@ final class NoteUITextView: UITextView {
     static let markdownType = "com.berean.note-markdown"
     private var imageRestylePending = false
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, coordinator?.pendingPosition != nil { setNeedsLayout() }
+    }
+
     /// Images reserve height for the width they were sized at; re-fit them after rotation or resizing.
     override func layoutSubviews() {
         super.layoutSubviews()
+        coordinator?.restoreScrollIfReady()
         guard let layout = layoutManager as? NoteTableLayout, markedTextRange == nil else { return }
         let available = textContainer.size.width - 2 * textContainer.lineFragmentPadding
         guard !imageRestylePending, layout.imagesNeedRestyle(forAvailable: available) else { return }
