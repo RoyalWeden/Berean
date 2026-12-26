@@ -80,3 +80,33 @@ precondition(PresenterPreviewLabel.verses(first: 1...1, last: 4...5) == "vv. 1�
 precondition(PresenterPreviewLabel.verses(first: 4...5, last: 4...5) == "vv. 4–5")
 precondition(PresenterPreviewLabel.verses(first: 4...5, last: 8...8) == "vv. 4–8")
 print("Presenter preview passed displayed numbering and combined LXX rows")
+
+var tray = PresenterTrayPointer.outside
+func visible(_ pointer: PresenterTrayPointer, quiet: Bool = true, intro: Bool = false,
+             focused: Bool = false, voiceOver: Bool = false) -> Bool {
+    pointer.revealsControls(quiet: quiet, introductory: intro, focused: focused, voiceOver: voiceOver)
+}
+precondition(!visible(tray, intro: true))
+precondition(visible(tray, quiet: false, intro: true))
+precondition(!visible(tray, quiet: false))
+tray.hover(true)
+precondition(visible(tray))
+tray.blankChanged(true)
+precondition(!visible(tray), "Blank suppresses the audience tray under the stationary cursor")
+tray.hover(true)
+precondition(!visible(tray), "A duplicate hover event cannot reveal Show Screen")
+precondition(visible(tray, focused: true))
+precondition(visible(tray, voiceOver: true))
+tray.hover(false)
+precondition(!visible(tray))
+tray.hover(true)
+precondition(visible(tray), "Re-entering the corner must reveal Show Screen")
+tray.blankChanged(true)
+tray.blankChanged(false)
+precondition(visible(tray, quiet: false), "An operator can also restore output from the main window")
+tray.hover(false)
+tray.blankChanged(true)
+precondition(!visible(tray))
+tray.hover(true)
+precondition(visible(tray), "Blanking from the main window must keep the audience corner accessible")
+print("Presenter tray passed Blank, operator restore, hover re-entry, keyboard focus and VoiceOver state")

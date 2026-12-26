@@ -82,3 +82,23 @@ enum PresenterPreviewLabel {
         return start == end ? "v. \(start)" : "vv. \(start)–\(end)"
     }
 }
+
+/// A click on Blank leaves the pointer exactly over Show Screen. Wait for a
+/// fresh approach before making those audience controls visible and clickable.
+enum PresenterTrayPointer {
+    case outside, inside, awaitingExit
+
+    mutating func hover(_ active: Bool) {
+        if !active { self = .outside }
+        else if self == .outside { self = .inside }
+    }
+
+    mutating func blankChanged(_ blank: Bool) {
+        guard self != .outside else { return }
+        self = blank ? .awaitingExit : .inside
+    }
+
+    func revealsControls(quiet: Bool, introductory: Bool, focused: Bool, voiceOver: Bool) -> Bool {
+        (introductory && !quiet) || self == .inside || focused || voiceOver
+    }
+}

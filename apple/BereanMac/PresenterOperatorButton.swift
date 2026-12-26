@@ -125,6 +125,16 @@ private struct PresenterOperatorPanel: View {
     @AppStorage("presenter.scale") private var scale = PresenterZoom.standard
     private let session = PresenterSession.shared
 
+    private var blankNotice: String {
+        if session.held { return "Show Screen returns to the held view." }
+        if let target = PresenterSession.noteTarget(app) {
+            return session.approved?.matches(target) == true
+                ? "Show Screen reveals the saved copy. Later edits stay private."
+                : "This note stays hidden until you choose Show Saved Note."
+        }
+        return "Show Screen follows the current tab."
+    }
+
     private func pageStep(_ pages: PresenterPageControl, title: String, forward: Bool) -> some View {
         let label = (forward ? "Next" : "Previous") + " audience page · " + title
         return Button {
@@ -147,7 +157,11 @@ private struct PresenterOperatorPanel: View {
                 Spacer()
                 Text(session.status(in: app)).font(.callout.weight(.medium)).foregroundStyle(.secondary)
             }
-            if !session.blank {
+            if session.blank {
+                Text(blankNotice)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
                 if let target = PresenterSession.noteTarget(app), !session.held {
                     let shared = session.approved?.matches(target) == true
                     Text(session.noteUnavailable(for: target) ? "The saved note is unavailable."
@@ -223,20 +237,29 @@ struct PresenterControlTray<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var introductory = true
-    @State private var hovering = false
+    @State private var pointer = PresenterTrayPointer.outside
     @FocusState private var focused: Bool
     let quiet: Bool
     @ViewBuilder let content: Content
 
     var body: some View {
-        let visible = (introductory && !quiet) || hovering || focused || voiceOver
+        let visible = pointer.revealsControls(quiet: quiet, introductory: introductory,
+                                              focused: focused, voiceOver: voiceOver)
         content
             .focused($focused)
             .opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible)
             .animation(reduceMotion || quiet ? nil : .easeOut(duration: 0.16), value: visible)
             .padding(16)
+            // Keep the corner receptive even when its buttons are hidden.
+            // Re-entering it, keyboard focus or VoiceOver reveals the tray.
+            .background(Color.clear)
             .contentShape(.rect)
-            .onHover { hovering = $0 }
+            .onHover { pointer.hover($0) }
+            .onChange(of: PresenterSession.shared.blank) { _, blank in
+                pointer.blankChanged(blank)
+                if blank && !voiceOver { focused = false }
+            }
             .task {
                 try? await Task.sleep(for: .seconds(2.5))
                 if !Task.isCancelled { introductory = false }
