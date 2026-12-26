@@ -90,8 +90,22 @@ struct NoteEditorPosition: Equatable {
         anchors[key] = anchor
         order.removeAll { $0 == key }
         order.append(key)
-        if order.count > capacity { anchors.removeValue(forKey: order.removeFirst()) }
+        // Never drop an older editor that is still mounted beside the
+        // current one. A simultaneous mount may temporarily exceed capacity
+        // by the number of live panes, none of which we retain strongly.
+        while order.count > capacity,
+              let index = order.firstIndex(where: { $0 != key && anchors[$0]?.owner == nil }) {
+            anchors.removeValue(forKey: order.remove(at: index))
+        }
         return anchor
+    }
+
+    func pruneVacant() {
+        order.removeAll { key in
+            guard anchors[key]?.owner == nil, anchors[key]?.position == nil else { return false }
+            anchors.removeValue(forKey: key)
+            return true
+        }
     }
 
     func clear() {

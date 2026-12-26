@@ -485,7 +485,10 @@ final class AppModel {
         strongsNotesIndex = nil
         preparedStrongsNotes = nil
         NoteTableLayout.releaseCachedImages()
-        noteEditorPositions.clear()
+        // Preserve bounded, content-free bookmarks. Dropping them when the
+        // phone backgrounds loses the return point and can make distinct
+        // notes look interchangeable during duplicate review.
+        noteEditorPositions.pruneVacant()
         #if os(iOS)
         // Keep at most the active tab's two reachable neighbors. Recency
         // alone can retain unrelated tabs and discard the next Forward page.
