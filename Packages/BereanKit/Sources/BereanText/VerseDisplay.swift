@@ -17,27 +17,26 @@ public enum VerseDisplay {
 
     /// Tokens after replacement with suppressed "the"s removed (shared by text and token builders).
     static func processed(_ tokens: [TaggedToken], replace: Bool, rules: [WordReplacerRule]) -> [TaggedToken] {
+        let compiled = replace && !tokens.isEmpty ? WordReplacer.compiled(rules) : nil
+        let active = replace ? rules.filter { $0.enabled && $0.strongsNum != nil } : []
         var p = tokens.map { t -> TaggedToken in
-            guard replace, !t.isParenthetical, !t.isStrongsBracket else { return t }
+            guard let compiled, !t.isParenthetical, !t.isStrongsBracket else { return t }
             var t = t
-            t.word = WordReplacer.applyStrongs(WordReplacer.apply(t.word, rules: rules), strongs: t.strongs, rules: rules)
+            t.word = WordReplacer.applyStrongs(WordReplacer.apply(t.word, compiled: compiled), strongs: t.strongs, rules: active)
             return t
         }
         var suppressed = Set<Int>()
-        if replace {
-            let active = rules.filter { $0.enabled && $0.strongsNum != nil }
-            if !active.isEmpty {
-                for (i, t) in p.enumerated() {
-                    if t.isParenthetical || t.isStrongsBracket || t.strongs == nil { continue }
-                    let n = nums(t.strongs)
-                    if !active.contains(where: { n.contains($0.strongsNum!) }) { continue }
-                    var j = i - 1
-                    while j >= 0 {
-                        let prev = p[j]
-                        if prev.isParenthetical || prev.isStrongsBracket { j -= 1; continue }
-                        if JSText.lower(stripTrailingPunct(prev.word)) == "the" { suppressed.insert(j) }
-                        break
-                    }
+        if !active.isEmpty {
+            for (i, t) in p.enumerated() {
+                if t.isParenthetical || t.isStrongsBracket || t.strongs == nil { continue }
+                let n = nums(t.strongs)
+                if !active.contains(where: { n.contains($0.strongsNum!) }) { continue }
+                var j = i - 1
+                while j >= 0 {
+                    let prev = p[j]
+                    if prev.isParenthetical || prev.isStrongsBracket { j -= 1; continue }
+                    if JSText.lower(stripTrailingPunct(prev.word)) == "the" { suppressed.insert(j) }
+                    break
                 }
             }
         }
@@ -100,6 +99,8 @@ public enum VerseDisplay {
         let replace = replacerEnabled && !rules.isEmpty
         let tokens = (tagged ?? "").isEmpty ? [] : TaggedText.parse(tagged!)
         if tokens.isEmpty { return [StudyToken(word: replace ? WordReplacer.apply(text, rules: rules) : text, strongs: [], isRedLetter: false, isItalic: false)] }
+        let compiled = replace ? WordReplacer.compiled(rules) : nil
+        let active = replace ? rules.filter { $0.enabled && $0.strongsNum != nil } : []
         var out: [StudyToken] = []
         for t in tokens {
             if t.isStrongsBracket { continue }
@@ -109,7 +110,7 @@ public enum VerseDisplay {
                 continue
             }
             var w = t.word
-            if replace { w = WordReplacer.applyStrongs(WordReplacer.apply(w, rules: rules), strongs: t.strongs, rules: rules) }
+            if let compiled { w = WordReplacer.applyStrongs(WordReplacer.apply(w, compiled: compiled), strongs: t.strongs, rules: active) }
             if w.isEmpty { continue }
             out.append(StudyToken(word: w, strongs: n, isRedLetter: t.isRedLetter, isItalic: t.isItalic))
         }

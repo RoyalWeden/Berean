@@ -118,7 +118,12 @@ public enum WordReplacer {
 
     /// `applyWordReplacer` — longest phrases first, keeping a leading capital.
     public static func apply(_ text: String, rules: [WordReplacerRule]) -> String {
-        let c = compiled(rules)
+        guard !text.isEmpty else { return text }
+        return apply(text, compiled: compiled(rules))
+    }
+
+    /// Reuse a single compilation across the tokens of a verse.
+    static func apply(_ text: String, compiled c: Compiled) -> String {
         if c.rules.isEmpty || text.isEmpty { return text }
         var t = Array(text.utf16)
         var ct = t.map(canon)
