@@ -1415,6 +1415,12 @@ struct ScriptureView: View {
                         iosReader(st, actionClearance: bottomClearance)
                             .frame(width: viewport.size.width,
                                    height: viewport.size.height + viewport.safeAreaInsets.top + viewport.safeAreaInsets.bottom)
+                            .overlay(alignment: .top) {
+                                ReaderStatusEdge(page: app.activeReaderTheme?.palette(dark: colorScheme == .dark).bg)
+                                    .frame(height: 96)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
                             .offset(y: -viewport.safeAreaInsets.top)
                             .background { readingThemeBackground.ignoresSafeArea() }
                     }
@@ -1555,7 +1561,18 @@ struct ScriptureView: View {
             destination = SelectionDestination(verse: selectedVerse, endVerse: nil)
         }
         let disjoint = destination.endVerse == nil && selection.count > 1 ? selection.sorted() : []
+        // The native text view still has its preceding selection until the next
+        // render. Save where the tap happened with the *new* set. Otherwise
+        // relaunch before a scroll checkpoint treats the last tap as a jump.
+        let edition = ChapterEdition(state)
+        let epoch = app.scripturePositionEpoch(for: tabId, edition: edition)
+        var position = positionReader.capture(nil)
+        position?.selectedVerses = selection
         writeLocalSelectionDestination(destination, disjoint: disjoint)
+        if let position, app.activeTab?.id == tabId, !state.compareMode,
+           ChapterEdition(state) == edition, app.scriptureJumpRequest?.tabID != tabId {
+            app.saveScripturePosition(tabId: tabId, edition: edition, position: position, expectedEpoch: epoch)
+        }
         app.focusStudyVerse(selectedVerse, in: tabId, selectedVerses: selection.sorted())
         publishPresenterSelection(requestsFocus: true)
     }

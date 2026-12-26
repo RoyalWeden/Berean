@@ -1069,10 +1069,13 @@ struct IOSChapterTextView: UIViewRepresentable {
         var renderedSelection: Set<Int> = []
         var outlineRanges: [NSRange] = []
         private var markerRanges: [Int: NSRange] = [:]
+        private var marginWidth: CGFloat = 0
 
         private func markerColor(_ verse: Int) -> UIColor {
             let accent = parent.style.themeAccent.map { UIColor(ReaderTheme.color($0)) } ?? .tintColor   // reading theme
-            return parent.selectedVerses.contains(verse) ? accent : accent.withAlphaComponent(0.82)
+            if parent.selectedVerses.contains(verse) { return accent }
+            return parent.style.themeText.map { UIColor(ReaderTheme.color($0)).withAlphaComponent(0.68) }
+                ?? .secondaryLabel
         }
 
         func updateMarkerColors(in storage: NSTextStorage, changed: Set<Int>) {
@@ -1102,15 +1105,10 @@ struct IOSChapterTextView: UIViewRepresentable {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = parent.style.lineSpacing
             paragraph.paragraphSpacing = size * 0.55
-            let hasAnnotations = parent.verses.contains { $0.noteCount > 0 || !$0.tags.isEmpty || $0.citationCount > 0 || $0.mentionCount > 0 }
-            if parent.style.showVerseNumbers {
-                paragraph.tabStops = [NSTextTab(textAlignment: .right, location: size * 1.25),
-                                      NSTextTab(textAlignment: .left, location: size * 1.8)]
-                paragraph.headIndent = size * 1.8
-            } else if hasAnnotations {
-                paragraph.tabStops = [NSTextTab(textAlignment: .left, location: size * 0.8)]
-                paragraph.headIndent = size * 0.8
-            }
+            let margin = ReaderMargin(verses: parent.verses, size: size, showsNumbers: parent.style.showVerseNumbers, skip: Self.skip)
+            marginWidth = margin.width
+            paragraph.tabStops = margin.stops
+            paragraph.headIndent = margin.width
             let bodyColor = parent.style.themeText.map { UIColor(ReaderTheme.color($0)) } ?? UIColor.label   // reading theme
             let base: [NSAttributedString.Key: Any] = [.font: regular, .foregroundColor: bodyColor, .paragraphStyle: paragraph]
             if let header = parent.header {
@@ -1157,31 +1155,8 @@ struct IOSChapterTextView: UIViewRepresentable {
                     out.append(NSAttributedString(string: title + "\n", attributes: titleAttributes))
                     if verse.numberBeforeTitle { psalmTitleRanges[verse.verse] = NSRange(location: titleStart, length: out.length - titleStart - 1) }
                 }
-                if verse.noteCount > 0 || !verse.tags.isEmpty || verse.citationCount > 0 || verse.mentionCount > 0 {
-                    let attachment = NSTextAttachment()
-                    attachment.image = UIImage(systemName: verse.studySymbol,
-                        withConfiguration: UIImage.SymbolConfiguration(pointSize: max(12, size * 0.65)))?
-                        .withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
-                    let marker = NSMutableAttributedString(attachment: attachment)
-                    marker.addAttributes(base.merging([
-                        .paragraphStyle: numberedTitle ? titleParagraph : paragraph,
-                        .link: URL(string: "\(verse.studyOpensCrossReferences ? "berean-verse-citations" : "berean-verse-notes"):\(verse.verse)")!, Self.skip: true,
-                    ]) { _, new in new }, range: NSRange(location: 0, length: marker.length))
-                    out.append(marker)
-                }
-                if parent.style.showVerseNumbers {
-                    let number = base.merging([
-                        .font: UIFont.monospacedDigitSystemFont(ofSize: max(13, size * 0.75), weight: .semibold),
-                        .foregroundColor: markerColor(verse.verse),
-                        .paragraphStyle: numberedTitle ? titleParagraph : paragraph,
-                        .link: URL(string: "berean-verse:\(verse.verse)")!, Self.skip: true,
-                    ]) { _, new in new }
-                    let markerStart = out.length
-                    out.append(NSAttributedString(string: "\t\(verse.readerVerseLabel)\t", attributes: number))
-                    markerRanges[verse.verse] = NSRange(location: markerStart, length: out.length - markerStart)
-                } else if hasAnnotations {
-                    out.append(NSAttributedString(string: "\t", attributes: base.merging([Self.skip: true]) { _, new in new }))
-                }
+                markerRanges[verse.verse] = margin.append(verse, to: out, paragraph: numberedTitle ? titleParagraph : paragraph,
+                                                          skip: Self.skip, color: markerColor(verse.verse))
                 if numberedTitle, let title = verse.title {
                     let titleStart = out.length
                     out.append(NSAttributedString(string: title.replacingOccurrences(of: "\n", with: " ") + "\u{2028}", attributes: titleAttributes))
@@ -1269,12 +1244,12 @@ struct IOSChapterTextView: UIViewRepresentable {
                 }
             case "berean-verse-notes":
                 guard let verse = Int(url.absoluteString.dropFirst("berean-verse-notes:".count)) else { return nil }
-                let number = parent.verses.first { $0.verse == verse }?.readerVerseLabel ?? String(verse)
-                return UIAction(title: "Study Details for Verse \(number)") { [weak self] _ in self?.parent.onNotes(verse) }
+                let label = parent.verses.first { $0.verse == verse }?.studyAccessibilityLabel
+                return UIAction(title: label ?? "Study Details for Verse \(verse)") { [weak self] _ in self?.parent.onNotes(verse) }
             case "berean-verse-citations":
                 guard let verse = Int(url.absoluteString.dropFirst("berean-verse-citations:".count)) else { return nil }
-                let number = parent.verses.first { $0.verse == verse }?.readerVerseLabel ?? String(verse)
-                return UIAction(title: "Note Cross References for Verse \(number)") { [weak self] _ in
+                let label = parent.verses.first { $0.verse == verse }?.studyAccessibilityLabel
+                return UIAction(title: label ?? "Note Cross References for Verse \(verse)") { [weak self] _ in
                     self?.parent.onCitations(verse)
                 }
             case "strongs":
@@ -1453,7 +1428,7 @@ struct IOSChapterTextView: UIViewRepresentable {
         }
 
         private func verseInGutter(_ point: CGPoint, in view: UITextView) -> Int? {
-            let gutterLimit = view.textContainerInset.left + view.textContainer.lineFragmentPadding + CGFloat(parent.style.fontSize) * 1.8
+            let gutterLimit = view.textContainerInset.left + view.textContainer.lineFragmentPadding + marginWidth
             guard parent.style.showVerseNumbers, point.x >= 0, point.x < gutterLimit,
                   let position = view.closestPosition(to: point) else { return nil }
             let offset = view.offset(from: view.beginningOfDocument, to: position)
@@ -1857,5 +1832,66 @@ final class VerseAccessibilityElement: UIAccessibilityElement {
         guard let reader = textView?.reader else { return false }
         reader.parent.onVerseTap(verse)
         return true
+    }
+}
+
+/// The clock and signal indicators need a still backdrop even on a page that
+/// scrolls to the glass. The shade ends at the status area, before the floating
+/// passage controls. No material, blur, per-scroll callbacks or content insets.
+struct ReaderStatusEdge: UIViewRepresentable {
+    let page: String?
+
+    func makeUIView(context: Context) -> Edge {
+        let view = Edge()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        view.isOpaque = false
+        // The layer stores resolved colors, which need refreshing even when
+        // system appearance changes without a change to the selected theme.
+        view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) {
+            (view: Edge, _: UITraitCollection) in view.setNeedsLayout()
+        }
+        return view
+    }
+
+    func updateUIView(_ view: Edge, context: Context) {
+        view.page = page.map { UIColor(ReaderTheme.color($0)) } ?? .systemBackground
+    }
+
+    final class Edge: UIView {
+        private let shade = CAGradientLayer()
+        var page = UIColor.systemBackground {
+            didSet { if page != oldValue { setNeedsLayout() } }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if shade.superlayer == nil { layer.addSublayer(shade) }
+            setNeedsLayout()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            setNeedsLayout()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let window, window.windowScene?.statusBarManager?.isStatusBarHidden != true else {
+                shade.isHidden = true
+                return
+            }
+            let top = window.safeAreaInsets.top - convert(bounds, to: window).minY
+            guard top > 0, bounds.width > 0 else { shade.isHidden = true; return }
+            let height = min(bounds.height, top + 6)
+            let ink = page.resolvedColor(with: traitCollection)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            shade.isHidden = false
+            shade.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+            shade.colors = [ink.cgColor, ink.withAlphaComponent(0.96).cgColor, ink.withAlphaComponent(0).cgColor]
+            shade.locations = [0, 0.68, 1]
+            CATransaction.commit()
+        }
     }
 }

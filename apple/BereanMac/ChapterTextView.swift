@@ -765,7 +765,9 @@ struct ChapterTextView: NSViewRepresentable {
 
         private func markerColor(_ verse: Int, _ reader: ChapterTextView) -> NSColor {
             let accent = reader.style.themeAccent.map { NSColor(ReaderTheme.color($0)) } ?? .controlAccentColor   // reading theme
-            return reader.selectedVerses.contains(verse) ? accent : accent.withAlphaComponent(0.82)
+            if reader.selectedVerses.contains(verse) { return accent }
+            return reader.style.themeText.map { NSColor(ReaderTheme.color($0)).withAlphaComponent(0.68) }
+                ?? .secondaryLabelColor
         }
 
         private var findQuery = ""
@@ -874,7 +876,7 @@ struct ChapterTextView: NSViewRepresentable {
             return italic ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         }
 
-        func build(_ p: ChapterTextView) -> NSAttributedString {
+        @MainActor func build(_ p: ChapterTextView) -> NSAttributedString {
             let out = NSMutableAttributedString()
             verseRanges = [:]; verseTextStarts = [:]
             markerRanges.removeAll(keepingCapacity: true)
@@ -882,15 +884,10 @@ struct ChapterTextView: NSViewRepresentable {
             let para = NSMutableParagraphStyle()
             para.lineSpacing = p.style.lineSpacing
             para.paragraphSpacing = size * 0.55
-            let hasAnnotations = p.verses.contains { $0.noteCount > 0 || !$0.tags.isEmpty || $0.citationCount > 0 || $0.mentionCount > 0 }
-            let gutterWidth: CGFloat = p.style.showVerseNumbers ? 34 : hasAnnotations ? 16 : 0
-            if p.style.showVerseNumbers {
-                para.tabStops = [NSTextTab(textAlignment: .right, location: 26), NSTextTab(textAlignment: .left, location: gutterWidth)]
-                para.headIndent = gutterWidth
-            } else if hasAnnotations {
-                para.tabStops = [NSTextTab(textAlignment: .left, location: gutterWidth)]
-                para.headIndent = gutterWidth
-            }
+            let margin = ReaderMargin(verses: p.verses, size: size, showsNumbers: p.style.showVerseNumbers, skip: Self.skipKey)
+            let gutterWidth = margin.width
+            para.tabStops = margin.stops
+            para.headIndent = gutterWidth
             let bodyColor = p.style.themeText.map { NSColor(ReaderTheme.color($0)) } ?? NSColor.labelColor   // reading theme
             let base: [NSAttributedString.Key: Any] = [.font: font(size), .foregroundColor: bodyColor, .paragraphStyle: para]
 
@@ -928,38 +925,8 @@ struct ChapterTextView: NSViewRepresentable {
                 if let title = v.title, !title.isEmpty, !numberedTitle {
                     out.append(NSAttributedString(string: title + "\n", attributes: titleAttributes))
                 }
-                // Personal study material belongs in the margin, not in the
-                // reading/copying run. Keep the number's separate click target.
-                if v.noteCount > 0 || !v.tags.isEmpty || v.citationCount > 0 || v.mentionCount > 0 {
-                    let attachment = NSTextAttachment()
-                    attachment.image = NSImage(systemSymbolName: v.studySymbol, accessibilityDescription: v.studySummary)?
-                        .withSymbolConfiguration(.init(pointSize: max(10, size * 0.65), weight: .medium))
-                    let marker = NSMutableAttributedString(attachment: attachment)
-                    marker.addAttributes([
-                        .foregroundColor: NSColor.secondaryLabelColor,
-                        .paragraphStyle: numberedTitle ? titlePara : para, Self.skipKey: true,
-                        .link: URL(string: "\(v.studyOpensCrossReferences ? "berean-verse-citations" : "berean-verse-notes"):\(v.verse)")!,
-                    ], range: NSRange(location: 0, length: marker.length))
-                    out.append(marker)
-                }
-                if p.style.showVerseNumbers {
-                    // Gutter: right-aligned verse number (a link → verse actions), note dot.
-                    let numAttrs: [NSAttributedString.Key: Any] = [
-                        .font: NSFont.monospacedDigitSystemFont(ofSize: max(10, size * 0.62), weight: .semibold),
-                        .foregroundColor: markerColor(v.verse, p),
-                        .link: URL(string: "berean-verse:\(v.verse)")!, .paragraphStyle: numberedTitle ? titlePara : para, Self.skipKey: true,
-                        .toolTip: "Verse \(v.readerVerseLabel) — click to select (⇧-click for a range); right-click for highlight, tag, note, copy…",
-                    ]
-                    // The whole gutter (both tabs and the number) is the verse-number target, so single digits are easy to hit.
-                    let gutterTab = numAttrs.merging([.font: NSFont.systemFont(ofSize: CGFloat(size))]) { $1 }
-                    let markerStart = out.length
-                    out.append(NSAttributedString(string: "\t", attributes: gutterTab))
-                    out.append(NSAttributedString(string: "\(v.readerVerseLabel)", attributes: numAttrs))
-                    out.append(NSAttributedString(string: "\t", attributes: gutterTab))
-                    markerRanges[v.verse] = NSRange(location: markerStart, length: out.length - markerStart)
-                } else if hasAnnotations {
-                    out.append(NSAttributedString(string: "\t", attributes: base.merging([Self.skipKey: true]) { $1 }))
-                }
+                markerRanges[v.verse] = margin.append(v, to: out, paragraph: numberedTitle ? titlePara : para,
+                                                      skip: Self.skipKey, color: markerColor(v.verse, p))
                 if numberedTitle, let title = v.title {
                     // A line break, not a new paragraph: title + body form one
                     // verse, with no paragraph gap or second gutter to select.

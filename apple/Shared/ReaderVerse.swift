@@ -549,6 +549,21 @@ struct ReaderVerse: Equatable {
     var citationCount = 0
     var mentionCount = 0
     var citationPreview: String?
+    var hasPersonalStudy: Bool {
+        noteCount > 0 || !tags.isEmpty || citationCount > 0 || mentionCount > 0
+    }
+    /// Count only the primary destination. One note can also own a tag and a
+    /// citation, so a sum across all kinds would misstate how many notes exist.
+    var studyBadge: String? {
+        let count = studyOpensCrossReferences
+            ? citationCount + mentionCount
+            : (noteCount > 0 ? noteCount : tags.count)
+        return count <= 1 ? nil : count > 9 ? "9+" : String(count)
+    }
+    var studyAccessibilityLabel: String {
+        let action = studyOpensCrossReferences ? "Open related passages" : "Open study details"
+        return "\(action) for verse \(readerVerseLabel). \(studySummary)"
+    }
     /// One quiet margin target; the symbol identifies its primary study material.
     var studyOpensCrossReferences: Bool { citationCount > 0 || mentionCount > 0 }
     var studySymbol: String {
