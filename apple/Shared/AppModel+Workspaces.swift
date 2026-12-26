@@ -167,10 +167,18 @@ struct WorkspaceItem: Identifiable, Hashable {
 }
 
 extension WorkspaceItem {
-    init(session: Session, preferredSpace: SpaceId? = nil) {
+    /// A destination label never needs full previews. Most named workspaces
+    /// can supply it without formatting even one Scripture reference.
+    init(session: Session, preferredSpace: SpaceId? = nil, includeTabTitles: Bool = true) {
+        self.init(kind: .live(session.id), name: session.name, tabCount: 0, icon: session.icon, tabTitles: [])
+        guard includeTabTitles || hasGeneratedName else {
+            // Match previewTabs even for an older workspace with repeated IDs.
+            tabCount = Set(session.tabs.values.lazy.flatMap { $0.lazy.map(\.id) }).count
+            return
+        }
         let tabs = session.previewTabs(preferredSpace: preferredSpace)
-        self.init(kind: .live(session.id), name: session.name, tabCount: tabs.count,
-                  icon: session.icon, tabTitles: tabs.map(\.workspacePreviewLabel))
+        tabCount = tabs.count
+        if includeTabTitles { tabTitles = tabs.map(\.workspacePreviewLabel) }
         if hasGeneratedName { suggestedTitle = WorkspaceStudy.suggestion(tabs) }
     }
 }
@@ -193,9 +201,11 @@ extension AppModel {
         return WorkspaceItem.distinguishingMatchingNames(live + saved)
     }
 
-    var liveWorkspaceItems: [WorkspaceItem] {
+    var liveWorkspaceItems: [WorkspaceItem] { workspaceLabels(includeTabTitles: true) }
+
+    func workspaceLabels(includeTabTitles: Bool) -> [WorkspaceItem] {
         WorkspaceItem.distinguishingMatchingNames(sessions.map {
-            WorkspaceItem(session: $0, preferredSpace: workspaceReadingSpace($0.id))
+            WorkspaceItem(session: $0, preferredSpace: workspaceReadingSpace($0.id), includeTabTitles: includeTabTitles)
         })
     }
 

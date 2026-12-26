@@ -716,6 +716,18 @@ enum StudyRouteCheck {
             expect(app.matchingWorkspaceTabs("Micah 7:19", excludingCurrent: true).contains {
                 $0.workspaceID == disposable && $0.tab.id == first && !$0.isCurrent
             }, "restoring or switching workspaces lost the saved address")
+            let live = Array(zip(app.sessions, app.liveWorkspaceItems))
+            let activeID = app.activeTab?.id
+            let expected: [String] = app.recentTabIDs.filter { $0 != activeID }.compactMap { id in
+                guard let (workspace, item) = live.first(where: { $0.0.allTabs.contains(where: { $0.id == id }) })
+                else { return nil }
+                return "\(workspace.id)/\(id) · \(item.tabDestinationName)"
+            }
+            let actual = app.recentWorkspaceTabs().map { $0.id + " · " + $0.workspaceName }
+            expect(!expected.isEmpty && actual == expected, "lightweight recent labels lost order or workspace identity")
+            let other = app.recentWorkspaceTabs(excludingCurrent: true, limit: 3)
+            expect(other.map(\.id) == app.recentWorkspaceTabs().filter { $0.workspaceID != originalWorkspace }
+                .prefix(3).map(\.id), "shelf limit changed the three recent tabs outside the workspace")
             expect(visitCount(scratch.id) == 900, "switching workspace released open tabs")
             app.deleteSession(disposable)
             expect(visitCount(scratch.id) == 0 && app.tabNavEntryCount == beforeScratchWorkspace,

@@ -1144,7 +1144,8 @@ struct TabCardsSheet: View {
     }
 
     private func selectableIDs(in tabs: [BereanWorkspace.Tab]) -> Set<String> {
-        Set(app.inactiveTabs.map(\.id)).intersection(tabs.map(\.id))
+        let protected = Set(app.session.activeTabId.values.compactMap { $0 })
+        return Set(tabs.lazy.filter { !$0.isPinned && !protected.contains($0.id) }.map(\.id))
     }
 
     private func finishSelection() {
@@ -1225,8 +1226,8 @@ struct TabCardsSheet: View {
             }
             if !isSelecting { WorkspaceTabResults(matches: otherMatches, onOpen: { dismiss() }) }
             if !isSelecting, !hasQuery, !isFiltering, !shelfEditMode.isEditing {
-                let elsewhere = app.recentWorkspaceTabs.filter { $0.workspaceID != app.currentSessionId }
-                WorkspaceTabResults(title: "Recent in Other Workspaces", matches: Array(elsewhere.prefix(3)),
+                let elsewhere = app.recentWorkspaceTabs(excludingCurrent: true, limit: 3)
+                WorkspaceTabResults(title: "Recent in Other Workspaces", matches: elsewhere,
                                     onOpen: { dismiss() })
             }
         }
@@ -1317,7 +1318,7 @@ struct TabCardsSheet: View {
     }
 
     private func workspaceTitle(total: Int, visible: Int) -> some View {
-        let title = app.currentWorkspace?.displayName ?? app.session.name
+        let title = WorkspaceItem(session: app.session, preferredSpace: app.activeSpace, includeTabTitles: false).displayName
         let count = isFiltering || hasQuery ? "\(visible) of \(total) tabs" : "\(total) tab\(total == 1 ? "" : "s")"
         return Button {
             searchFocused = false

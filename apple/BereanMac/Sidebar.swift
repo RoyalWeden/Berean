@@ -488,7 +488,7 @@ struct BereanSidebar: View {
         .accessibilityLabel("Workspace \(currentLabel), \(current?.displayDetail ?? "")")
         .popover(isPresented: $showsWorkspaceSwitcher, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 8) {
-                if let previous = app.recentWorkspaceTabs.first {
+                if let previous = app.recentWorkspaceTabs(limit: 1).first {
                     let title = previous.tab.navigationLabel
                     let label = previous.workspaceID == app.currentSessionId ? title : "\(title) · \(previous.workspaceName)"
                     Button("Return to \(label)", systemImage: "arrow.uturn.backward") {

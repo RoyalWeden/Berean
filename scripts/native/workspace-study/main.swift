@@ -38,6 +38,19 @@ precondition(WorkspaceItem(session: named).matches("Genesis 1:9"))
 precondition(!WorkspaceItem(session: named).switcherDetail(matching: "Genesis").contains("Genesis 1 · Genesis"))
 let saved = WorkspaceItem(kind: .saved("snap"), name: "Session 8", tabCount: 1, tabTitles: ["Genesis"])
 precondition(saved.displayName == "Session 8")
+var repeated = named
+repeated.tabs[.scripture, default: []].append(scripture)
+for space in SpaceId.allCases {
+    let workspaces = [session, named, session, named, repeated]
+    let full = WorkspaceItem.distinguishingMatchingNames(workspaces.map { WorkspaceItem(session: $0, preferredSpace: space) })
+    let labels = WorkspaceItem.distinguishingMatchingNames(workspaces.map {
+        WorkspaceItem(session: $0, preferredSpace: space, includeTabTitles: false)
+    })
+    precondition(labels.allSatisfy { $0.tabTitles.isEmpty })
+    precondition(full.map(\.displayName) == labels.map(\.displayName))
+    precondition(full.map(\.tabDestinationName) == labels.map(\.tabDestinationName))
+    precondition(full.map(\.tabCount) == labels.map(\.tabCount))
+}
 let sameNames = WorkspaceItem.distinguishingMatchingNames([live, live])
 precondition(sameNames.map(\.matchingNameLabel) == ["1 of 2", "2 of 2"])
 precondition(WorkspaceItem.exactMatches(for: "session 8", in: [live]) == [live])

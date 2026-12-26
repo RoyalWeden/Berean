@@ -111,17 +111,30 @@ extension AppModel {
         return .noMatch
     }
 
-    var recentWorkspaceTabs: [WorkspaceTabMatch] {
-        let recentIDs = recentTabIDs.filter { $0 != activeTab?.id }
-        guard !recentIDs.isEmpty else { return [] }
-        let workspaces = Array(zip(sessions, liveWorkspaceItems))
-        return recentIDs.compactMap { id in
-            for (workspace, item) in workspaces {
-                if let tab = workspace.allTabs.first(where: { $0.id == id }) {
-                    return WorkspaceTabMatch(workspaceID: workspace.id, workspaceName: item.tabDestinationName, tab: tab)
+    /// Recent history is capped at twenty IDs. Walk each workspace at most
+    /// once and only resolve names when a matching destination actually exists.
+    func recentWorkspaceTabs(excludingCurrent: Bool = false, limit: Int = 20) -> [WorkspaceTabMatch] {
+        let activeID = activeTab?.id
+        let ids = recentTabIDs.filter { $0 != activeID }
+        guard !ids.isEmpty, limit > 0 else { return [] }
+        var needed = Set(ids)
+        var matches: [String: (Int, BereanWorkspace.Tab)] = [:]
+        let live = sessions
+        for (index, workspace) in live.enumerated() {
+            for space in SpaceId.allCases {
+                for tab in workspace.tabs(in: space) where needed.remove(tab.id) != nil {
+                    if !excludingCurrent || workspace.id != currentSessionId {
+                        matches[tab.id] = (index, tab)
+                    }
                 }
+                if needed.isEmpty { break }
             }
-            return nil
+            if needed.isEmpty { break }
+        }
+        guard !matches.isEmpty else { return [] }
+        let labels = workspaceLabels(includeTabTitles: false)
+        return ids.compactMap { matches[$0] }.prefix(limit).map { index, tab in
+            WorkspaceTabMatch(workspaceID: live[index].id, workspaceName: labels[index].tabDestinationName, tab: tab)
         }
     }
 
@@ -144,7 +157,7 @@ extension AppModel {
         var workspaceMatches: [WorkspaceTabMatch] = []
         let activeID = activeTab?.id
         if excludingCurrent && sessions.count < 2 { return [] }
-        for (workspace, item) in zip(sessions, liveWorkspaceItems) {
+        for (workspace, item) in zip(sessions, workspaceLabels(includeTabTitles: false)) {
             if excludingCurrent && workspace.id == currentSessionId { continue }
             let tabsByID = Dictionary(uniqueKeysWithValues: workspace.allTabs.map { ($0.id, $0) })
             let displayName = item.displayName.replacingOccurrences(of: "–", with: "-")
@@ -169,7 +182,7 @@ extension AppModel {
 
     func openPassageMatches(_ passage: ResolvedPassage) -> [WorkspaceTabMatch] {
         var matches: [WorkspaceTabMatch] = []
-        for (workspace, item) in zip(sessions, liveWorkspaceItems) where workspace.id != currentSessionId {
+        for (workspace, item) in zip(sessions, workspaceLabels(includeTabTitles: false)) where workspace.id != currentSessionId {
             let candidates = workspace.tabs(in: .scripture).filter(passage.isShown(in:))
             let active = workspace.activeTabId[.scripture] ?? nil
             guard let tab = candidates.first(where: { $0.id == active }) ?? candidates.first else { continue }
