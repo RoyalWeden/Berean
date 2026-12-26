@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SOURCE_TREES = ("apple", "Packages/BereanKit")
-FIXTURES = ("RouteCheck.swift", "MarkerCheck.swift", "LiveViewportCheck.swift", "VerseNoteCheck.swift")
+FIXTURES = ("RouteCheck.swift", "MarkerCheck.swift", "LiveViewportCheck.swift", "VerseNoteCheck.swift", "DraftDepartureCheck.swift")
 ROOT_ANCHORS = {
     "apple/BereanMac/MacRootView.swift": "        .background { NativeDividerCursorRegions() }",
     "apple/BereanIOS/IOSRootView.swift": (
@@ -78,8 +78,8 @@ def prepare(destination, profile, simulator):
 
     fixtures = "\n".join((HERE / name).read_text(encoding="utf-8") for name in FIXTURES)
     original_profile = "BereanNativeQA-codex-study-73"
-    if fixtures.count(original_profile) != 2:
-        raise ValueError("Expected the route and marker fixtures to guard the original Mac QA profile")
+    if fixtures.count(original_profile) != 3:
+        raise ValueError("Expected the route, marker and editor fixtures to guard the original Mac QA profile")
     fixtures = fixtures.replace(original_profile, f"BereanNativeQA-{profile}")
     host = (HERE / "DebugHost.swift").read_text(encoding="utf-8")
     host = replace_once(host, "__QA_PROFILE__", profile, "DebugHost.swift")
