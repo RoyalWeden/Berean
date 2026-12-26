@@ -21,4 +21,12 @@ struct PresenterComparisonIdentity<Destination: Hashable>: Hashable {
         mount = Mount(workspaceID: workspaceID, tabID: tabID, owner: owner)
         self.columns = Set(columns)
     }
+
+    /// Keep the audience scroll view only where the same presenter owner
+    /// still shows the very same destination. A matching edition by itself
+    /// is ambiguous when the same chapter is open twice.
+    func unchangedColumns(in next: Self) -> Set<UUID> {
+        guard mount == next.mount else { return [] }
+        return Set(columns.intersection(next.columns).map(\.id))
+    }
 }

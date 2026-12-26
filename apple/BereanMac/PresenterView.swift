@@ -122,19 +122,19 @@ struct PresenterView: View {
         comparisonIdentity(loadedSource).map { AnyHashable($0.mount) } ?? AnyHashable(loadedSource)
     }
 
-    private var retainsComparisonAudience: Bool {
-        guard let loaded = comparisonIdentity(loadedSource) else { return false }
-        if let next = comparisonIdentity(source) { return loaded == next }
-        // Compare briefly withdraws its publication while it transfers source
-        // viewports. Keep identical chapter content mounted, with follow and
-        // coverage still gated by the exact currently published visit.
-        guard case .comparisonPending = source, let tab = app.activeTab,
-              tab.id == loaded.mount.tabID, app.currentSessionId == loaded.mount.workspaceID,
-              tab.tabType == .bible, BibleState(tab.state).compareMode else { return false }
-        guard let renderedComparisonConfiguration else { return false }
-        return configuredComparisonIdentity(owner: loaded.mount.owner) == renderedComparisonConfiguration
-
+    /// The comparison can temporarily withdraw its live publication during
+    /// reconfiguration. Never take that gap as permission to remove a sibling
+    /// viewport or to leave the retargeted pane's old text on the screen.
+    private var retainedComparisonPanes: Set<UUID> {
+        guard let loaded = comparisonIdentity(loadedSource) else { return [] }
+        if let next = comparisonIdentity(source) { return loaded.unchangedColumns(in: next) }
+        guard case .comparisonPending = source, let rendered = renderedComparisonConfiguration,
+              rendered.mount == loaded.mount,
+              let configured = configuredComparisonIdentity(owner: loaded.mount.owner) else { return [] }
+        return rendered.unchangedColumns(in: configured)
     }
+
+    private var retainsComparisonAudience: Bool { !retainedComparisonPanes.isEmpty }
 
     private func configuredComparisonIdentity(owner: UUID) -> ComparisonIdentity? {
         guard let tab = app.activeTab, tab.tabType == .bible, BibleState(tab.state).compareMode else { return nil }
@@ -557,6 +557,9 @@ struct PresenterView: View {
     private func comparisonAudience(_ visit: AppModel.ComparePresentationVisit, panes: [PresentedColumn]) -> some View {
         let live = comparison
         let follows = !paused && !outputHidden && live?.visit == visit && loadedSource == source
+        // Hold and Blank own their frozen snapshot, independent of any change
+        // the operator makes in the reader while the audience is suspended.
+        let retained = !paused && !outputHidden && loadedSource != source ? retainedComparisonPanes : nil
         return GeometryReader { geometry in
             let frames = presenterPaneFrames(in: geometry.size, count: panes.count,
                                              minimumWidth: max(260, min(360, 190 * scale)))
@@ -566,15 +569,21 @@ struct PresenterView: View {
                     let active = follows ? live?.panes.first { $0.column == pane.column } : nil
                     let highlights = mirrorsSelection
                         ? (paused || outputHidden ? frozenCompareSelection[pane.id] : active?.verses ?? retainedCompareSelection[pane.id]) ?? [] : []
-                    CompareAudienceFollow(visit: visit, column: pane.column, active: follows,
-                                          explicitFocus: mirrorsSelection ? active?.explicitFocus : nil) { follow, reporter in
-                        scripture(pane.column.edition, verses: pane.verses, highlights: highlights, follow: follow,
-                                  readerTabID: nil, label: pane.column.label,
-                                  coverageContext: .comparison(visit, pane.column, reporter)) { range in
-                            publishCompareCoverage(range, visit: visit, column: pane.column, reporter: reporter)
+                    Group {
+                        if let retained, !retained.contains(pane.id) {
+                            comparisonBackdrop
+                        } else {
+                            CompareAudienceFollow(visit: visit, column: pane.column, active: follows,
+                                                  explicitFocus: mirrorsSelection ? active?.explicitFocus : nil) { follow, reporter in
+                                scripture(pane.column.edition, verses: pane.verses, highlights: highlights, follow: follow,
+                                          readerTabID: nil, label: pane.column.label,
+                                          coverageContext: .comparison(visit, pane.column, reporter)) { range in
+                                    publishCompareCoverage(range, visit: visit, column: pane.column, reporter: reporter)
+                                }
+                            }
                         }
                     }
-                    .id(pane.column.edition)
+                    .id(ComparisonContent(edition: pane.column.edition, destination: pane.column.destination))
                     .frame(width: frame.width, height: frame.height)
                     .clipShape(.rect(cornerRadius: 12))
                     .overlay {
@@ -606,7 +615,8 @@ struct PresenterView: View {
         let typography = PresenterScriptureTypography(scale: scale, family: renderedAppearance.family,
             spacing: renderedAppearance.spacing, numbers: renderedAppearance.numbers)
         return PresenterScriptureViewport(edition: edition, readerTabID: readerTabID, follow: follow, typography: typography,
-            isHeld: paused, isVisible: !outputHidden, chapterLabel: label, coverageRevision: coverageRevision,
+            isHeld: paused, isVisible: !outputHidden, chapterLabel: label, pageBackground: pageBackground,
+            coverageRevision: coverageRevision,
             coverageContext: coverageContext ?? .scripture(readerTabID, edition), onCoverage: onCoverage) {
             VStack(alignment: .leading, spacing: 7 * scale) {
                 ForEach(verses, id: \.id) { verse in
@@ -712,13 +722,27 @@ struct PresenterView: View {
 
     @MainActor private func load(_ request: Request) async {
         guard !request.paused, !Task.isCancelled else { return }
-        if case .comparisonPending = request.source, retainsComparisonAudience { return }
+        if case .comparisonPending = request.source {
+            let retained = retainedComparisonPanes
+            if !retained.isEmpty {
+                // Mirror the visible panes in the operator controls too. An
+                // unloaded sibling no longer owns a usable Page button.
+                session.preview.removeAll { $0.column.map { !retained.contains($0) } ?? true }
+                return
+            }
+        }
         // Resuming an unchanged document needs only a new follow position.
         // Re-fetching it can erase the audience page controls after the last
         // viewport measurement, particularly on short, stationary chapters.
         if loadedRequest == request {
             // A cancelled refresh may already have withdrawn coverage.
-            if loading { coverageRevision &+= 1 }
+            if case .comparison(_, let panes) = snapshot, session.preview.count != panes.count {
+                // An aborted change can restore the previously loaded request.
+                session.preview = panes.map { .init(column: $0.id, title: $0.column.label) }
+                coverageRevision &+= 1
+            } else if loading {
+                coverageRevision &+= 1
+            }
             loading = false
             return
         }
@@ -735,6 +759,18 @@ struct PresenterView: View {
             }
             var panes: [PresentedColumn] = []
             var editions: [ChapterEdition: [PresentedVerse]] = [:]
+            // Reuse immutable displayed text only across a verified sibling
+            // change. Appearance can reflow those rows, but different wording
+            // or annotation filters always require freshly prepared verses.
+            if let previous = loadedRequest, previous.replacer == request.replacer,
+               previous.rules == request.rules, previous.hiddenAnnotations == request.hiddenAnnotations,
+               case .comparison(_, let loaded) = snapshot,
+               let before = comparisonIdentity(previous.source), let after = comparisonIdentity(request.source) {
+                let stable = before.unchangedColumns(in: after)
+                for pane in loaded where stable.contains(pane.id) && !pane.verses.isEmpty {
+                    editions[pane.column.edition] = pane.verses
+                }
+            }
             for column in columns {
                 guard !Task.isCancelled else { return }
                 if editions[column.edition] == nil {
@@ -762,7 +798,16 @@ struct PresenterView: View {
             let ref = Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text)
             session.preview = [.init(column: nil, title: ref + (edition.text == "lxx" ? " · LXX" : ""))]
         case .comparison(_, let panes):
-            session.preview = panes.map { .init(column: $0.column.id, title: $0.column.label) }
+            let preserveLabels = loadedRequest?.rules == request.rules && loadedRequest?.replacer == request.replacer
+                && loadedRequest?.hiddenAnnotations == request.hiddenAnnotations
+            let retained = preserveLabels ? retainedComparisonPanes : []
+            let previous = session.preview
+            session.preview = panes.map { pane in
+                if retained.contains(pane.id), let live = previous.first(where: { $0.column == pane.id && $0.title == pane.column.label }) {
+                    return live
+                }
+                return .init(column: pane.id, title: pane.column.label)
+            }
         case .lexicon(let entry):
             session.preview = [.init(column: nil, title: entry.strongsNum + " · " + entry.lemma)]
         case .note, .idle, .missing, .preparingComparison: session.preview = []
@@ -872,6 +917,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
     let isHeld: Bool
     let isVisible: Bool
     let chapterLabel: String?
+    let pageBackground: Color
     let coverageRevision: UInt64
     private var isPaused: Bool { isHeld || !isVisible }
     let coverageContext: PresenterCoverageContext
@@ -891,8 +937,8 @@ private struct PresenterScriptureViewport<Content: View>: View {
     @State private var observedComparisonFollow: PresenterScriptureFollow?
     @State private var lastNonNilFollow: PresenterScriptureFollow?
     @State private var lastCoverageContext: PresenterCoverageContext?
-    @State private var pendingReorderContext: PresenterCoverageContext?
-    @State private var pendingReorderFollow: PresenterScriptureFollow?
+    @State private var pendingSiblingContext: PresenterCoverageContext?
+    @State private var pendingSiblingFollow: PresenterScriptureFollow?
     @State private var awaitingResumeFollow = false
     @State private var localReflow: LocalReflow?
     @State private var localScrollPhase = false
@@ -930,6 +976,17 @@ private struct PresenterScriptureViewport<Content: View>: View {
     var body: some View {
         GeometryReader { geometry in
             scrollView(layout: PresenterScriptureLayoutKey(typography: typography, size: geometry.size))
+                .overlay(alignment: .top) {
+                    // Keep the header legible over partial lines without
+                    // compositing a blur across the entire scrolling document.
+                    LinearGradient(stops: [.init(color: pageBackground, location: 0),
+                                           .init(color: pageBackground, location: 0.58),
+                                           .init(color: pageBackground.opacity(0), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.readingLine + 12)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
         }
         .overlay(alignment: .top) {
             chapterCapsule
@@ -954,23 +1011,23 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .scrollPosition($position)
         .onChange(of: follow, initial: true) { old, next in
             deferredFollow.intent = nil
-            let changedOrder = lastCoverageContext.map { isReorderContext(coverageContext, previous: $0) } ?? false
-            let pendingOrder = pendingReorderContext == coverageContext && pendingReorderFollow == next
-            pendingReorderContext = nil
-            pendingReorderFollow = nil
+            let changedSiblings = lastCoverageContext.map { preservesComparedPane(coverageContext, previous: $0) } ?? false
+            let pendingSiblingUpdate = pendingSiblingContext == coverageContext && pendingSiblingFollow == next
+            pendingSiblingContext = nil
+            pendingSiblingFollow = nil
             let sameIntent = next?.tracksMotion == true || next?.position == lastNonNilFollow?.position
-            let reordered = !isPaused && !awaitingResumeFollow && next != nil && sameIntent && (changedOrder || pendingOrder)
-            if changedOrder { lastCoverageContext = coverageContext }
+            let keptSibling = !isPaused && !awaitingResumeFollow && next != nil && sameIntent && (changedSiblings || pendingSiblingUpdate)
+            if changedSiblings { lastCoverageContext = coverageContext }
             if let next { lastNonNilFollow = next; awaitingResumeFollow = false }
             let returning = blankReturn.keepsLocalPosition(from: old, to: next,
                 local: localOwnership, held: isHeld, visible: isVisible)
-            let keepsLocalPosition = returning || reordered || (localOwnership && !isPaused
+            let keepsLocalPosition = returning || keptSibling || (localOwnership && !isPaused
                 && isScopeRefresh(atSamePosition: next, previous: observedComparisonFollow))
             if let next { observedComparisonFollow = next.comparisonScope == nil ? nil : next }
             if keepsLocalPosition {
-                // A source reorder is not a request to move the audience. This
-                // also covers mouse-wheel/AX scrolling without a live-scroll phase.
-                if reordered { claimLocalViewport() }
+                // Keep this viewport across sibling changes, including
+                // mouse-wheel / VoiceOver scrolling without a live phase.
+                if keptSibling { claimLocalViewport() }
                 motion.cancel()
                 lastCommand = nil
                 return
@@ -1050,18 +1107,18 @@ private struct PresenterScriptureViewport<Content: View>: View {
             if paused {
                 observedComparisonFollow = nil
                 awaitingResumeFollow = true
-                pendingReorderContext = nil
-                pendingReorderFollow = nil
+                pendingSiblingContext = nil
+                pendingSiblingFollow = nil
             }
             updateSourceScrollRoute()
             restartCoverage()
         }
         .onChange(of: coverageRevision) { _, _ in restartCoverage() }
         .onChange(of: coverageContext, initial: true) { old, next in
-            if !isPaused && !awaitingResumeFollow && isReorderContext(next, previous: old) {
+            if !isPaused && !awaitingResumeFollow && preservesComparedPane(next, previous: old) {
                 claimLocalViewport()
-                pendingReorderContext = next
-                pendingReorderFollow = follow
+                pendingSiblingContext = next
+                pendingSiblingFollow = follow
             }
             lastCoverageContext = next
             restartCoverage()
@@ -1178,13 +1235,14 @@ private struct PresenterScriptureViewport<Content: View>: View {
     private var chapterCapsule: some View {
         HStack(spacing: 8) {
             Text(chapterLabel ?? Reference.readerChapterLabel(edition.book, edition.chapter, textId: edition.text))
-                .lineLimit(1).truncationMode(.middle)
+                .lineLimit(1).minimumScaleFactor(0.86).truncationMode(.middle)
             if chapterLabel == nil && edition.text == "lxx" {
                 Text("LXX").font(.caption).foregroundStyle(.secondary)
             }
         }
-        .font(.callout.weight(.medium))
-        .padding(.horizontal, 16).padding(.vertical, 9)
+        .font(.system(size: chapterLabel == nil ? 15 : 14, weight: .medium))
+        .padding(.horizontal, 15).padding(.vertical, 8)
+        .background(.secondary.opacity(0.07), in: Capsule())
         .glassEffectCompat()
         // Scale the overlay only so the viewport and verse measurements stay fixed.
         .scaleEffect(isAtChapterOpening ? 1.12 : 1, anchor: .top)
@@ -1193,17 +1251,17 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func isReorderContext(_ next: PresenterCoverageContext, previous: PresenterCoverageContext) -> Bool {
+    private func preservesComparedPane(_ next: PresenterCoverageContext, previous: PresenterCoverageContext) -> Bool {
         guard case .comparison(let newVisit, let newColumn, _) = next,
               case .comparison(let oldVisit, let oldColumn, _) = previous,
               newVisit.workspaceID == oldVisit.workspaceID, newVisit.tabID == oldVisit.tabID,
               newVisit.owner == oldVisit.owner, newColumn.id == oldColumn.id,
               newColumn.destination == oldColumn.destination, newColumn.edition == oldColumn.edition,
               newVisit.configuration.syncScrolling == oldVisit.configuration.syncScrolling,
-              newVisit.configuration.columnOrder != oldVisit.configuration.columnOrder else { return false }
-        // The parent retains this viewport only for identical unordered chapter
-        // content. Retarget/add/remove replaces it instead of taking this path.
-        return Set(newVisit.configuration.columnOrder) == Set(oldVisit.configuration.columnOrder)
+              newVisit.configuration != oldVisit.configuration else { return false }
+        // Inserting, removing or reordering a sibling can change the frame
+        // without expressing any intent to move this audience pane.
+        return true
     }
 
     private func isScopeRefresh(atSamePosition next: PresenterScriptureFollow?, previous: PresenterScriptureFollow?) -> Bool {
@@ -1230,7 +1288,11 @@ private struct PresenterScriptureViewport<Content: View>: View {
             try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled else { return }
             if let viewport, measuredRows.layout == viewport.layout {
-                let range = PresenterVisibleRange.measure(frames: measuredRows.frames, viewport: viewport.visible)
+                var readable = viewport.visible
+                let covered = min(Self.readingLine, max(0, readable.height - 1))
+                readable.origin.y += covered
+                readable.size.height -= covered
+                let range = PresenterVisibleRange.measure(frames: measuredRows.frames, viewport: readable)
                 let pages = PresenterPageControl(viewport: viewportID, offset: viewport.offset, extent: viewport.end)
                 onCoverage(range.map { PresenterViewportReport(range: $0, pages: pages) })
             }

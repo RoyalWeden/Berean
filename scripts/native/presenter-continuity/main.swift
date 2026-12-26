@@ -43,8 +43,31 @@ for changed in [
 ] {
     guard let candidate = changed else { fatalError("Changed mounts should still be valid") }
     precondition(candidate.columns == original.columns && candidate.mount != original.mount)
+    precondition(original.unchangedColumns(in: candidate).isEmpty)
 }
 
+// A reorder, a pinned duplicate, a retarget and a removal are independent.
+// Exercise each of the 15 nonempty subsets, forward and reversed.
+var transitions = 0
+for mask in 1..<(1 << columns.count) {
+    let subset = columns.enumerated().compactMap { mask & (1 << $0.offset) == 0 ? nil : $0.element }
+    for order in [subset, Array(subset.reversed())] {
+        for change in [nil, retargeted, replacement, added] as [Comparison.Column?] {
+            var next = order
+            if let change {
+                next.removeAll { $0.id == first.id && change != added }
+                next.append(change)
+            }
+            guard let candidate = identity(next) else { fatalError("Unexpected duplicate") }
+            let expected = Set(columns.filter { next.contains($0) }.map(\.id))
+            precondition(original.unchangedColumns(in: candidate) == expected)
+            precondition(candidate.unchangedColumns(in: original) == expected)
+            transitions += 1
+        }
+    }
+}
+precondition(transitions == 120)
+print("Preserved only unchanged audience panes across \(transitions) transitions, both ways")
 precondition(identity([]) == nil)
 precondition(identity([first, first]) == nil)
 precondition(identity([first, retargeted]) == nil)
