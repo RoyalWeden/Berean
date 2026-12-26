@@ -699,14 +699,7 @@ struct BereanSidebar: View {
             ForEach(AppModel.TabKind.allCases, id: \.self) { kind in Button(kind.rawValue) { app.switchTab(tab.id, to: kind) } }
         }
         Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { app.togglePin(tab.id) }
-        let destinations = app.tabMoveDestinations
-        if !destinations.isEmpty {
-            Menu("Move to Workspace") {
-                ForEach(destinations) { workspace in
-                    Button(workspace.moveMenuLabel) { app.moveTab(tab.id, to: workspace) }
-                }
-            }
-        }
+        TabMoveMenu(source: app.currentSessionId, tabID: tab.id)
         Button("Archive Tab") { archiveWithUndo([tab.id]) }
         Divider()
         Button("Close Tab", role: .destructive) { app.close(tab.id) }

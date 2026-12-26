@@ -1854,14 +1854,7 @@ struct TabCardsSheet: View {
             }
             Button("Duplicate Tab", systemImage: "plus.square.on.square") { app.duplicate(tab.id) }
             Button(tab.isPinned ? "Unpin Tab" : "Pin Tab", systemImage: "pin") { app.togglePin(tab.id) }
-            let destinations = app.tabMoveDestinations
-            if !destinations.isEmpty {
-                Menu("Move to Workspace", systemImage: "square.stack") {
-                    ForEach(destinations) { workspace in
-                        Button(workspace.moveMenuLabel) { app.moveTab(tab.id, to: workspace) }
-                    }
-                }
-            }
+            TabMoveMenu(source: app.currentSessionId, tabID: tab.id)
             Button("Archive Tab", systemImage: "archivebox") { recordArchive(app.archive([tab.id])) }
             Button("Close Other Tabs", systemImage: "xmark.square") { app.closeOthers(tab.id) }
             Button("Close Tab", systemImage: "xmark", role: .destructive) { app.close(tab.id) }

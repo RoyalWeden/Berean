@@ -290,3 +290,34 @@ struct WorkspaceTabsPage: View {
         onOpen()
     }
 }
+
+/// Keep workspace previews out of the per-row view builder. SwiftUI may
+/// construct the context menu of every visible row before anyone presses it.
+struct TabMoveMenu: View {
+    @Environment(AppModel.self) private var app
+    let source: String
+    let tabID: String
+
+    var body: some View {
+        if app.sessions.count > 1 && source == app.currentSessionId {
+            Menu("Move to Workspace", systemImage: "square.stack") {
+                Destinations(source: source, tabID: tabID)
+            }
+        }
+    }
+
+    private struct Destinations: View {
+        @Environment(AppModel.self) private var app
+        let source: String
+        let tabID: String
+
+        var body: some View {
+            ForEach(app.tabMoveDestinations) { workspace in
+                Button(workspace.moveMenuLabel) {
+                    guard app.currentSessionId == source, app.findTab(tabID) != nil else { return }
+                    app.moveTab(tabID, to: workspace)
+                }
+            }
+        }
+    }
+}
