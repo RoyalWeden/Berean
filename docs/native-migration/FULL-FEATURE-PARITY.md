@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC74h.** Both native editors now reject failed departures and refresh canonical spellings without moving the logical selection. The iPhone verse sheet preserves its position for missing, trashed and malformed links. The shared link resolver checks destinations before navigation. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74g.** Verified direct and nested iPhone note returns, caller edition, rapid reversals and interrupted chapter loads in the simulator. Verified per-column Presenter continuity, current page controls, Hold, Blank and resume on Mac. A second display and physical phone remain separate tests. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74f.** Study connections now use the source sentence, with individual passage actions retained. Moving UIKit viewport returns passed in Simulator. Physical rapid flick timing and the outstanding Compare Presenter checks remain open. [Evidence](DESIGN-DELIVERY.md).

@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74h.** Codex owns precise long-column restoration and Search In. Claude can independently verify a rejected save in a paired Mac editor, VoiceOver on bad verse-sheet links, and trackpad momentum on a second display. Start with HANDOFF and the isolated fixture instructions. Add each result, revision, installation state and unfinished check as you go. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74g.** Codex owns blocked note departures, canonical editor reloads, long Compare and Search In. Claude can verify VoiceOver and very large text in both verse-note entry paths, a changed saved revision, and the short-column wheel on a second display. Start with HANDOFF and the [reproduction steps](../../scripts/native/study-navigation/README.md), then record results and build status after every material change. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74f.** Codex owns chapter deck, note origins and Compare Presenter. Claude can independently test VoiceOver and accessibility sizes in My Notes and the tab shelf, including 80 tabs and a note with a late reference. Use a separate QA copy. Append test conditions, regressions, build identity and remaining work to the linked log and refresh HANDOFF before stopping. [Evidence](DESIGN-DELIVERY.md).

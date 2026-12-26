@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC74h.** Reproduced and repaired stale bytes, a blocked update losing the active editor and a stale link closing the sheet. Reproduced Mac wheel input crossing both Compare columns. Physical trackpad and multi-display checks remain open. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74g.** Fixed slow iPhone chapter blanking, same-address verse note returns and the full Presenter blank when one Compare pane changes. The isolated Mac reproduction now preserves the original viewport and range. Keep guards against stale reporters and interrupted gestures. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74f.** Fixed stale Back positions during scroll and the extra outgoing frame on a slow chapter. A 1.3 s delayed neighbor still briefly showed white then the old page again. Preserve the destination cue through readiness. [Evidence](DESIGN-DELIVERY.md).

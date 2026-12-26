@@ -45,3 +45,5 @@ The launch above runs the route matrix. For each additional fixture, repeat the 
 | Direct verse editor | `--note-return-74 --direct-74` | `verse-direct` |
 
 Find the iPhone reports in `Documents` inside the data directory printed by `xcrun simctl get_app_container "$qa_udid" com.berean.native.ios.dev data`. On both platforms the reports are named `study-navigation-<profile>-<suffix>.txt`. Check for `START`, the fixture's summary (`MATRIX`, `MARKERS`, `DRAFT`, `LIVE`, or `EDITOR`), and `DONE` with zero failures. Both editor modes should finish with their own `EDITOR` line. A `DONE` line alone can follow a failed assertion.
+
+For both verse-editor reports, compare the caret and vertical offset on `MISSING`, `TRASH` and `UNKNOWN` with `PILL`, `BACK` and `SAME`. The first three stay in the original editor. The last three leave it and return. The final check removes the generated source note and verifies a reader fallback. For `draft`, verify a rejected tab departure leaves the same native editor mounted, then a successful retry preserves the exact draft. Never install a failure trigger on an existing user note.

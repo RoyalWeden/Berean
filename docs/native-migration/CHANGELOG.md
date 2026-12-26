@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC74h.** A rejected save keeps the active note in place. Restoring a tab checks the draft before consuming its archive entry. Opening a broken link from a verse note explains the problem in that editor. Mac Compare ignores wheel activity in adjacent columns and the sidebar. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74g.** Following a verse link respects the note’s edition. On iPhone, Back returns to the verse editor and keeps your place. When changing one comparison in Presenter, the other columns and their page controls stay put. Compare remembers the line below the pickers, and a short Mac column can scroll the matching Presenter pane. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74f.** Personal cross references now share formatted context at the reference. Back on iPhone remembers where a moving chapter actually was, including selected verses. [Evidence](DESIGN-DELIVERY.md).
