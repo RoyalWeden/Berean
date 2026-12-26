@@ -9,7 +9,6 @@ import uuid
 import zlib
 
 
-
 def png(width, height, color, level=0):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -42,7 +41,11 @@ start = source.index("    nonisolated(unsafe) private static let imageCache")
 end = source.index("    /// Posted on the main thread", start)
 decoder = source[source.index("    static func decodedImage("):source.index("    /// Inline `data:` images")]
 images = (root / "Packages/BereanKit/Sources/BereanNotes/NoteImages.swift").read_text()
+views = (root / "apple/Shared/NotesViews.swift").read_text()
+preview_start = views.index("private actor NotePreviewImageDecoder")
+preview = views[preview_start:views.index("\n}", preview_start) + 2]
 probe = """
+import ImageIO
 #if os(macOS)
 import AppKit
 typealias PlatformImage = NSImage
@@ -134,8 +137,37 @@ enum Probe {
 }
 Probe.verifyInlineImages()
 Probe.run()
+""" + preview + """
+private let previews = NotePreviewImageDecoder.shared
+let invalid = await previews.decode("data:image/png;base64,YWJj", compact: false)
+precondition(invalid == nil)
+precondition(NotePreviewImageDecoder.headerAspect(of: "data:image/png;base64,YWJj") == nil)
+precondition(NotePreviewImageDecoder.headerAspect(of: "RED_IMAGE_DATA") == 1.5)
+precondition(NotePreviewImageDecoder.headerAspect(of: "LARGE_IMAGE_DATA") == 4.0 / 3.0)
+let tiny = await previews.decode("RED_IMAGE_DATA", compact: true)!
+precondition(tiny.width == 96 && tiny.height == 64, "Small image was enlarged")
+let jpeg = NSMutableData()
+let destination = CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil)!
+CGImageDestinationAddImage(destination, tiny, [kCGImagePropertyOrientation: 6] as CFDictionary)
+precondition(CGImageDestinationFinalize(destination))
+let portrait = "data:image/jpeg;base64," + (jpeg as Data).base64EncodedString()
+precondition(NotePreviewImageDecoder.headerAspect(of: portrait) == 2.0 / 3.0)
+let rotated = await previews.decode(portrait, compact: false)!
+precondition(rotated.width == 64 && rotated.height == 96, "Lost EXIF orientation")
+for compact in [true, false] {
+    let preview = await previews.decode("LARGE_IMAGE_DATA", compact: compact)!
+    #if os(macOS)
+    let edge = compact ? 768 : 2048
+    #else
+    let edge = compact ? 768 : 1536
+    #endif
+    precondition(preview.width == edge && preview.height == 3 * edge / 4)
+    print("4096×3072 preview", preview.width, "×", preview.height, "bitmap bytes", preview.height * preview.bytesPerRow)
+}
 """
 probe = probe.replace("RED_IMAGE_DATA", red).replace("BLUE_IMAGE_DATA", blue)
+large = "data:image/png;base64," + base64.b64encode(png(4096, 3072, b"\0\0\xff", 6)).decode("ascii")
+probe = probe.replace("LARGE_IMAGE_DATA", large)
 with tempfile.TemporaryDirectory() as folder:
     swift = pathlib.Path(folder) / "main.swift"
     binary = pathlib.Path(folder) / "probe"

@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import TipKit
 import BereanCore
 import BereanBible
@@ -2585,8 +2586,9 @@ struct MarkdownText: View {
     @ViewBuilder func block(_ line: String) -> some View {
         let t = line.trimmingCharacters(in: .whitespaces)
         let leading = NoteImages.leadingImage(in: t)
+        let prefix = leading?.image.source.prefix(11).lowercased() ?? ""
         if interactive, let image = leading?.image,
-           image.source.lowercased().hasPrefix("https://") || image.source.lowercased().hasPrefix("http://"),
+           prefix.hasPrefix("https://") || prefix.hasPrefix("http://"),
            let url = URL(string: image.source) {
             VStack(alignment: .leading, spacing: 4) {
                 RemoteNoteImagePreview(url: url, caption: image.alt, width: image.width)
@@ -2599,15 +2601,9 @@ struct MarkdownText: View {
                     }
                 }
             }
-        } else if let image = leading?.image,
-           let data = NoteImages.dataURIBytes(image.source), let picture = PreviewImage(data: data) {
-            // Inline data: image line (saved width, caption) — the Presenter and previews used to
-            // show only the "alt|w360" text. Never fetches remote images.
+        } else if let image = leading?.image, prefix == "data:image/" {
             VStack(alignment: .leading, spacing: 4) {
-                picture.image.resizable().scaledToFit()
-                    .frame(maxWidth: image.width.map { CGFloat($0) } ?? .infinity, alignment: .leading)
-                    .clipShape(.rect(cornerRadius: 6))
-                    .accessibilityLabel(image.alt.isEmpty ? "Image" : image.alt)
+                PreviewImage(source: image.source, caption: image.alt, width: image.width, compact: compact)
                 if !image.alt.isEmpty { Text(image.alt).font(.caption).foregroundStyle(.secondary) }
                 if let remainder = leading?.remainder, !remainder.trimmingCharacters(in: .whitespaces).isEmpty {
                     if NoteImages.leadingImage(in: remainder.trimmingCharacters(in: .whitespaces)) != nil {
@@ -3991,16 +3987,101 @@ private struct RevisionBodyPreview: View {
     }
 }
 
-/// A decoded inline note image for SwiftUI previews.
-struct PreviewImage {
-    let image: Image
-    init?(data: Data) {
+/// Read-only inline images keep their original Markdown for editing, printing
+/// and export. Cap the on-screen bitmap and release it when the preview leaves.
+private struct PreviewImage: View {
+    let source: String
+    let caption: String
+    let width: Int?
+    let compact: Bool
+
+    private struct Request: Equatable {
+        let source: String
+        let compact: Bool
+    }
+    @State private var result: (request: Request, pixels: CGImage?)?
+
+    var body: some View {
+        let request = Request(source: source, compact: compact)
+        VStack(alignment: .leading, spacing: 0) {
+            if let result, result.request == request {
+                if let pixels = result.pixels {
+                    Image(pixels, scale: 1, label: Text(caption.isEmpty ? "Image" : caption))
+                        .resizable().scaledToFit()
+                        .frame(maxWidth: width.map { CGFloat($0) } ?? .infinity, alignment: .leading)
+                        .clipShape(.rect(cornerRadius: 6))
+                } else {
+                    Label("Image unavailable in preview", systemImage: "photo").foregroundStyle(.secondary)
+                }
+            } else {
+                // Reserve the layout before the async thumbnail arrives. Never
+                // turn the entire base64 payload into bytes on the UI thread.
+                let aspect = NotePreviewImageDecoder.headerAspect(of: source)
+                Color.clear.aspectRatio(aspect, contentMode: .fit)
+                    .frame(maxWidth: width.map { CGFloat($0) } ?? .infinity)
+                    .frame(height: aspect == nil ? 44 : nil)
+                    .overlay { ProgressView().controlSize(.small).accessibilityLabel("Loading image") }
+            }
+        }
+        .task(id: request) {
+            guard result?.request != request else { return }
+            result = nil
+            let pixels = await NotePreviewImageDecoder.shared.decode(source, compact: compact)
+            guard !Task.isCancelled else { return }
+            result = (request, pixels)
+        }
+        .onDisappear { result = nil }
+    }
+}
+
+/// Serialize decompression away from the main actor. Opening an image-heavy
+/// document must not start a full-size decode for every visible image at once.
+private actor NotePreviewImageDecoder {
+    static let shared = NotePreviewImageDecoder()
+    private static let maxURIBytes = 32 * 1024 * 1024
+
+    /// Most images put their size in the first few KiB. Large metadata
+    /// segments fall back to a short placeholder until decoding finishes.
+    nonisolated static func headerAspect(of uri: String) -> CGFloat? {
+        guard uri.utf8.count <= maxURIBytes else { return nil }
+        let prefix = uri.utf8.prefix(64)
+        guard let comma = prefix.firstIndex(of: 44) else { return nil }
+        let headerLength = prefix.distance(from: prefix.startIndex, to: comma) + 1
+        let head = String(decoding: uri.utf8.prefix(headerLength + 16_384), as: UTF8.self)
+        guard let bytes = NoteImages.dataURIBytes(head), NoteImages.mimeType(of: bytes) != nil else { return nil }
+        let source = CGImageSourceCreateIncremental(nil)
+        CGImageSourceUpdateData(source, bytes as CFData, head.utf8.count == uri.utf8.count)
+        guard let size = dimensions(source) else { return nil }
+        return CGFloat(size.width) / CGFloat(size.height)
+    }
+
+    nonisolated private static func dimensions(_ source: CGImageSource) -> (width: Int, height: Int)? {
+        guard CGImageSourceGetCount(source) > 0,
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int,
+              let height = info[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0, width <= 100_000_000 / height else { return nil }
+        let orientation = info[kCGImagePropertyOrientation] as? Int ?? 1
+        return (5...8).contains(orientation) ? (height, width) : (width, height)
+    }
+
+    func decode(_ uri: String, compact: Bool) -> CGImage? {
+        // A 32 MiB URI carries at most 24 MiB of base64-decoded content.
+        // Reject oversized headers before asking ImageIO to create a thumbnail.
+        guard !Task.isCancelled, uri.utf8.count <= Self.maxURIBytes,
+              let data = NoteImages.dataURIBytes(uri), NoteImages.mimeType(of: data) != nil, !Task.isCancelled,
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let size = Self.dimensions(source), !Task.isCancelled else { return nil }
         #if os(macOS)
-        guard let ns = NSImage(data: data) else { return nil }
-        image = Image(nsImage: ns)
+        let edge = compact ? 768 : 2048
         #else
-        guard let ui = UIImage(data: data) else { return nil }
-        image = Image(uiImage: ui)
+        let edge = compact ? 768 : 1536
         #endif
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: min(edge, max(size.width, size.height))
+        ] as CFDictionary)
     }
 }
