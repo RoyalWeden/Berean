@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74g.** Resolve rejected Notes saves across all departure routes and the stale external byte refresh. Recheck long independent Mac Compare returns after a real scroll. Next address stale Search In chapter choices, incompatible groups, and the explicit legacy KJV catalog. Keep physical phone flicks and two-display verification open. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74f.** Codex continues the delayed chapter preview, note-link edition and return checks, and Presenter Compare scrolling. Keep the source visible if a load is slow. Do not cache another view hierarchy. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74e.** Continue with anchored formatting in My Notes and the unsaved iPhone viewport while decelerating into Back. Include a cold chapter swipe with one outgoing frame. [Evidence](DESIGN-DELIVERY.md).

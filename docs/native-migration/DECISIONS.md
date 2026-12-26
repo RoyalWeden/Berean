@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74g.** An inline note visit owns an ephemeral route on its history entry. Draft text remains in the editor’s existing persistence path. Keep unchanged audience columns mounted only for the same workspace, tab, owner, column identity and destination. Changing wording always invalidates prepared text. Compare uses the named picker margin for the first readable line and the already inset native container height for its actual end. Only a short independent column can directly drive its own audience pane. A restoration measurement has different intent from operator movement. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74f.** Match source ranges within the saved note revision. Keep excerpts and swipe images transient. Match the exact rendered visit and live position before sharing a swipe frame with history. No extra tabs, stored image payloads or new sync fields. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74e.** Defer the destination list to its menu and verify source ownership on action. Keep reader indicators lightweight and compute them away from scrolling. A database error must retain the last good category until retry. Never shorten the body before looking for references. [Evidence](DESIGN-DELIVERY.md).

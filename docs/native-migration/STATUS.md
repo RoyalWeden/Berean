@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74g.** Return paths for iPhone note links, interrupted chapter turns and partial Mac Presenter changes now have running-app checks. No sync, production library, signing or merge changes. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74f.** Rich My Notes references and live iPhone Back positions landed on the draft branch. 651 release tests passed. Version on the owner’s devices is separate. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74e.** Both hosts passed the note indicator, trim and quick history exercise. Desktop and simulator moves verified through native menus. Recheck hosted Swift status at the next revision. [Evidence](DESIGN-DELIVERY.md).
