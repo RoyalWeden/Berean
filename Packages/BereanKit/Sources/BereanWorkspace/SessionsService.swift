@@ -76,6 +76,62 @@ public final class SessionsService: @unchecked Sendable {
     public func allRows() throws -> (sessions: [SessionRow], tabs: [TabRow], groups: [ArchivedGroupRow]) {
         (try db.query("SELECT * FROM sessions").map(Self.session), try db.query("SELECT * FROM tabs").map(Self.tab), try db.query("SELECT * FROM archived_groups").map(Self.group))
     }
+
+    private enum LaunchError: Error, CustomStringConvertible {
+        case missingIdentity
+        var description: String { "A workspace, tab or archive is missing its identifier. Workspace saving is disabled." }
+    }
+
+    /// Read the rows used by workspace hydration, including the device-local selection for each live session.
+    public func launchRows() throws -> (sessions: [SessionRow], tabs: [TabRow], groups: [ArchivedGroupRow],
+                                        localState: [String: [String: String?]]) {
+        // A legacy TEXT PRIMARY KEY can contain NULL. Do not drop a malformed
+        // record and accidentally enable the writer on an incomplete library.
+        func identified(_ row: SQLiteRow) throws -> SQLiteRow {
+            guard row["id"]?.string != nil else { throw LaunchError.missingIdentity }
+            return row
+        }
+        // Match the row decoder: SQLite may store nonnumeric values even in an INTEGER column.
+        let live = "typeof(deleted_at) NOT IN ('integer', 'real')"
+        let sessions = try db.query("SELECT * FROM sessions WHERE \(live) ORDER BY rowid")
+            .map { Self.session(try identified($0)) }
+        let liveIDs = Set(sessions.map(\.id))
+        // Swift's String equality is also used by hydrate for session ownership.
+        let tabs = try db.query("SELECT * FROM tabs WHERE \(live) ORDER BY rowid", matching: { row in
+            liveIDs.contains(row["session_id"]?.string ?? "")
+        }).map { Self.tab(try identified($0)) }
+        // Archive groups with equal timestamps retain their original row order.
+        let groups = try db.query("SELECT * FROM archived_groups WHERE \(live) ORDER BY rowid")
+            .map { Self.group(try identified($0)) }
+
+        // Include tombstones in the selection lookup, as the per-session read did. If IDs
+        // compare equal in Swift, the last session's selection takes precedence.
+        if sessions.isEmpty, try !hasAny() { return (sessions, tabs, groups, [:]) }
+        let selections = try db.query("""
+            SELECT s.id, CAST(s.id AS BLOB) AS id_bytes, local.active_tab_json
+            FROM sessions s LEFT JOIN session_local_state local ON local.session_id = s.id
+            ORDER BY s.rowid
+            """, matching: { row in
+                row["id"]?.string.map(liveIDs.contains) ?? false
+            })
+        var localState: [String: [String: String?]] = [:]
+        for row in selections {
+            guard let id = row["id"]?.string else { throw LaunchError.missingIdentity }
+            let object: JSObject
+            if case .blob(let bytes) = row["id_bytes"], id.utf8.elementsEqual(bytes) {
+                object = row["active_tab_json"]?.string.flatMap { (try? JSON.parse($0))?.objectValue } ?? JSObject()
+            } else {
+                // SQLiteConnection decodes text as a C string. Retain the original lookup
+                // if it repaired malformed UTF-8 or stopped at an embedded NUL.
+                object = try self.localState(sessionId: id)
+            }
+            localState[id] = Dictionary(object.entries.map {
+                ($0.key.string, $0.value.stringValue?.string)
+            }, uniquingKeysWith: { _, latest in latest })
+        }
+        return (sessions, tabs, groups, localState)
+    }
+
     public func listArchivedGroups() throws -> [ArchivedGroupRow] { try db.query("SELECT * FROM archived_groups WHERE deleted_at IS NULL ORDER BY archived_at DESC, id").map(Self.group) }
     /// Device-local active tab per space (never journaled). Raw JSON object, as stored.
     public func localState(sessionId: String) throws -> JSObject {

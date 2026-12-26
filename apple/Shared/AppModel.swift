@@ -675,13 +675,9 @@ final class AppModel {
             }
             loadSettings()
             highlights = HighlightsService(db: db.connection, onChange: { [weak self] _, _, _, _ in Task { @MainActor in self?.highlightsRevision += 1 } })
-            let rows = try svc.allRows()
-            var local: [String: [String: String?]] = [:]
-            for s in rows.sessions {
-                let o = try svc.localState(sessionId: s.id)
-                local[s.id] = Dictionary(uniqueKeysWithValues: o.entries.map { ($0.key.string, $0.value.stringValue?.string) })
-            }
-            let h = TabPersistence.hydrate(sessions: rows.sessions, tabs: rows.tabs, groups: rows.groups, localState: local)
+            let rows = try svc.launchRows()
+            let h = TabPersistence.hydrate(sessions: rows.sessions, tabs: rows.tabs, groups: rows.groups,
+                                           localState: rows.localState)
             // Enable the durable writer only after every persisted workspace row
             // has been read successfully. A failed read must not save a seeded
             // fallback over the library's real tabs.
