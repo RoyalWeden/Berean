@@ -46,13 +46,43 @@ public enum NoteVerseRefs {
 
     struct Hit { let parsed: ParsedRef; let lxx: Bool; let context: String; let range: NSRange; let reference: String }
 
+    // Every grammar branch contains a decimal digit. Before the first
+    // digit only a wiki opener can span punctuation such as a period.
+    // Restrict the expensive candidate search, keeping the full string
+    // for word boundaries, link offsets and the surrounding excerpt.
+    private static let potential = try! NSRegularExpression(pattern: #"\d|\[\["#)
+    private static let separators = CharacterSet(charactersIn: ".;:!?(){}*“”\"'|/\\=_<>#-—–")
+
+    private static func nextCandidate(_ source: String, text: NSString, from position: Int) -> NSTextCheckingResult? {
+        var range = NSRange(location: position, length: text.length - position)
+        if range.length > 256 {
+            guard let first = potential.firstMatch(in: source, range: range) else { return nil }
+            if first.range.location - position > 128 {
+                let prefix = NSRange(location: position, length: first.range.location - position)
+                let stop = text.rangeOfCharacter(from: separators, options: .backwards, range: prefix)
+                if stop.location != NSNotFound {
+                    range = NSRange(location: NSMaxRange(stop), length: text.length - NSMaxRange(stop))
+                }
+            }
+        }
+        return candidates.firstMatch(in: source, options: .withTransparentBounds, range: range)
+    }
+
     static func scan(_ content: String, hermas: HermasText, visit: (Hit) -> Void) {
+        // Release temporary NSString and regular expression objects between
+        // notes, including when one background task scans a whole library.
+        #if canImport(ObjectiveC)
+        autoreleasepool { scanContent(content, hermas: hermas, visit: visit) }
+        #else
+        scanContent(content, hermas: hermas, visit: visit)
+        #endif
+    }
+
+    private static func scanContent(_ content: String, hermas: HermasText, visit: (Hit) -> Void) {
         let normalized = content.replacingOccurrences(of: #"[    ]"#, with: " ", options: .regularExpression)
         let text = normalized as NSString
         var position = 0
-        while position < text.length,
-              let match = candidates.firstMatch(in: normalized, options: .withTransparentBounds,
-                                                range: NSRange(location: position, length: text.length - position)) {
+        while position < text.length, let match = nextCandidate(normalized, text: text, from: position) {
             position = NSMaxRange(match.range)
             let isWikilink = match.range(at: 2).location != NSNotFound
             let captureRange = match.range(at: isWikilink ? 2 : 1)

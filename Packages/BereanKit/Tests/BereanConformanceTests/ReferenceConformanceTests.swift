@@ -126,6 +126,32 @@ import BereanReference
 }
 
 @Suite("note reference link spans") struct NoteLinkSpanTests {
+    @Test func referencesAfterLongParagraphsKeepOffsetsAndContext() {
+        let paragraph = String(repeating: "Morning study 🍇. Notes without numbers. ", count: 15)
+        let text = paragraph + "See John 3:16 and [[Gen 1:1|creation]]. " + paragraph +
+            "Read Isaiah 6:4 LXX here. " + paragraph
+        let source = text as NSString
+        let spans = NoteVerseRefs.linkSpans(content: text)
+        #expect(spans.map { source.substring(with: $0.range) } == ["John 3:16", "Gen 1:1", "Isaiah 6:4 LXX"])
+        let refs = NoteVerseRefs.extract(content: text, title: "Reading")
+        #expect(refs.map(\.bookId) == ["JHN", "GEN", "ISA"])
+        #expect(refs.first?.context.contains("without numbers. See John 3:16") == true)
+        #expect(refs.last?.lxx == true)
+        #expect(NoteVerseRefs.linkSpans(content: paragraph).isEmpty)
+    }
+
+    @Test func longProseDoesNotChangeTheExistingReferenceGrammar() {
+        let lead = String(repeating: "Personal commentary. ", count: 35)
+        for phrase in ["1 John 2:3", "Psalm 3:2 LXX", "[[John 3:16|see *this*]]",
+                       "Genesis,\u{202F}Chapter 1", "a. [[Genesis 1:1]]", "John 3:16–18, 21",
+                       "Recognitions, Book 7, Chapter 6", "Tobit 1:3 and John 3:16"] {
+            let original = NoteVerseRefs.linkSpans(content: phrase)
+            let extended = NoteVerseRefs.linkSpans(content: lead + phrase + " " + lead)
+            #expect(extended.map(\.reference) == original.map(\.reference))
+            #expect(extended.map(\.range) == original.map { NSRange(location: lead.utf16.count + $0.range.location, length: $0.range.length) })
+        }
+    }
+
     @Test func spansCoverReferenceText() {
         let text = "See John 3:16 and [[Gen 1:1]] plus Isaiah 6:4 LXX here."
         let spans = NoteVerseRefs.linkSpans(content: text)
