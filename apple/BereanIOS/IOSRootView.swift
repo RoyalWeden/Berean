@@ -37,7 +37,11 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             guard edge else { return false }
             startsOnRight = x >= view.bounds.width - 24
             let isBack = startsOnRight == (backEdge == .right)
-            guard isBack ? backEnabled : forwardEnabled else { return false }
+            guard isBack ? backEnabled : forwardEnabled else {
+                IOSNavigationGestureDiagnostics.mark(isBack ? "history-reject-back" : "history-reject-forward")
+                IOSNavigationGestureDiagnostics.flush()
+                return false
+            }
             forward = !isBack
             lease.begin(identity)
             didArm = false
@@ -45,12 +49,17 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer, lease.validate(identity) else { return false }
+            guard let pan = recognizer as? UIPanGestureRecognizer, lease.validate(identity) else {
+                IOSNavigationGestureDiagnostics.mark("history-reject-origin")
+                IOSNavigationGestureDiagnostics.flush()
+                return false
+            }
             let velocity = pan.velocity(in: pan.view)
             let direction = HorizontalNavigationIntent.initialDirection(
                 translation: NavigationPanGestureRecognizer.travel(of: pan), velocity: velocity)
             let accepts = direction == (startsOnRight ? 1 : -1)
             IOSNavigationGestureDiagnostics.mark(accepts ? "history-begin-allowed" : "history-reject-direction")
+            if !accepts { IOSNavigationGestureDiagnostics.flush() }
             return accepts
         }
     }
@@ -127,6 +136,7 @@ private struct HistoryEdgeSwipe: UIGestureRecognizerRepresentable {
             IOSNavigationGestureDiagnostics.flush()
             if commit { action(forward) } else { onProgress(forward, nil) }
         case .cancelled, .failed:
+            IOSNavigationGestureDiagnostics.flush()
             owner.lease.cancel()
             owner.forward = nil
             owner.didArm = false
@@ -213,6 +223,9 @@ struct IOSRootView: View {
                 .sheet(isPresented: Binding(get: { app.gettingStartedShown }, set: { app.gettingStartedShown = $0 })) {
                     GettingStartedChecklist().environment(app)
                 }
+                // Transparent document margins (notably the Notes editor's
+                // 20-point inset) belong to the same 24-point swipe edge.
+                .contentShape(.interaction, Rectangle())
                 .gesture(HistoryEdgeSwipe(
                     backEnabled: app.canGoBack && !keyboardUp && !completingHistorySwipe,
                     forwardEnabled: app.canGoForward && !keyboardUp && !completingHistorySwipe,
