@@ -1546,13 +1546,7 @@ final class AppModel {
     }
 
     func findTab(_ id: String) -> BereanWorkspace.Tab? {
-        // Preserve allTabs order without allocating a workspace-sized array
-        // on every lookup, including a tap on one side of a paired study.
-        let current = session
-        for space in SpaceId.allCases {
-            if let match = current.tabs(in: space).first(where: { $0.id == id }) { return match }
-        }
-        return nil
+        workspaceStore.tab(id: id, in: sessionIndex)
     }
 
     func update(_ tabId: String, recordHistory: Bool = true, capturePreview: Bool = true,

@@ -13,10 +13,13 @@ public final class WorkspaceStore {
         didSet {
             paneIndex = nil
             activePosition = nil
+            tabPositions.removeAll(keepingCapacity: true)
         }
     }
     @ObservationIgnored private var paneIndex: WindowPanes.Index?
-    @ObservationIgnored private var activePosition: (workspace: Int, space: SpaceId, offset: Int)?
+    private typealias TabPosition = (workspace: Int, space: SpaceId, offset: Int)
+    @ObservationIgnored private var activePosition: TabPosition?
+    @ObservationIgnored private var tabPositions: [String: TabPosition] = [:]
     public var displayOrders: [String: [String]]
     public var archivedGroups: [ArchivedGroup]
     public private(set) var orderKeys: TabPersistence.OrderKeyMaps
@@ -50,6 +53,30 @@ public final class WorkspaceStore {
         guard let offset = tabs.firstIndex(where: { $0.id == id }) else { return nil }
         activePosition = (workspace, space, offset)
         return tabs[offset]
+    }
+
+    /// Mounted documents resolve the same few IDs while laying out the page
+    /// and toolbar. Keep offsets only, bounded independently of workspace size.
+    /// The first match in allTabs order wins, even with duplicate legacy IDs.
+    public func tab(id: String, in workspace: Int) -> Tab? {
+        guard sessions.indices.contains(workspace) else { return nil }
+        let source = sessions[workspace]
+        if let position = tabPositions[id], position.workspace == workspace {
+            let tabs = source.tabs(in: position.space)
+            if tabs.indices.contains(position.offset), tabs[position.offset].id == id {
+                return tabs[position.offset]
+            }
+        }
+        for space in SpaceId.allCases {
+            let tabs = source.tabs(in: space)
+            if let offset = tabs.firstIndex(where: { $0.id == id }) {
+                // Allow a four-pane layout plus the documents being replaced.
+                if tabPositions.count >= 8 { tabPositions.removeAll(keepingCapacity: true) }
+                tabPositions[id] = (workspace, space, offset)
+                return tabs[offset]
+            }
+        }
+        return nil
     }
 
     /// Retain at most one workspace's index across drag samples. Reading

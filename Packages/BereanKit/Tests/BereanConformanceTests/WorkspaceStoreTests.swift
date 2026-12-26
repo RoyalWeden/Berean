@@ -118,6 +118,52 @@ struct WorkspaceStoreTests {
         #expect(store.activeTab(in: 0, space: .scripture)?.title == "John 1")
     }
 
+    @Test func namedTabKeepsCanonicalOrderingEvenForAnActiveDuplicate() {
+        var primary = fixture()
+        let duplicate = Tab(id: "john", spaceId: .notes, type: "note", title: "John note")
+        primary.tabs[.notes] = [duplicate]
+        primary.activeTabId[.notes] = "john"
+        let other = Session(id: "elsewhere", name: "Elsewhere", tabs: [.notes: [duplicate]])
+        let store = WorkspaceStore(sessions: [primary, other])
+        #expect(store.activeTab(in: 0, space: .notes) == duplicate)
+        #expect(store.tab(id: "john", in: 0)?.title == "John 1")
+        #expect(store.tab(id: "john", in: 1) == duplicate)
+        #expect(store.tab(id: "john", in: 0)?.title == "John 1")
+        store.sessions[0].tabs[.scripture]?.removeFirst()
+        #expect(store.tab(id: "john", in: 0) == duplicate)
+        // The old position still contains the same ID. A new earlier match must win.
+        store.sessions[0] = primary
+        #expect(store.tab(id: "john", in: 0)?.title == "John 1")
+        store.sessions.removeFirst()
+        #expect(store.tab(id: "john", in: 0) == duplicate)
+        #expect(store.tab(id: "john", in: 1) == nil)
+        #expect(store.tab(id: "john", in: -1) == nil)
+        #expect(store.tab(id: "missing", in: 0) == nil)
+    }
+
+    @Test func namedTabTracksContentAndMovesAcrossMoreDocumentsThanTheWorkingSet() {
+        final class Probe: @unchecked Sendable { var changes = 0 }
+        let store = WorkspaceStore(sessions: [fixture()])
+        let probe = Probe()
+        #expect(store.tab(id: "psalm", in: 0)?.title == "Psalm 3")
+        withObservationTracking {
+            _ = store.tab(id: "psalm", in: 0)
+        } onChange: { probe.changes += 1 }
+        store.sessions[0].tabs[.scripture]?[1].state["chapter"] = .number(23)
+        #expect(probe.changes == 1)
+        #expect(store.tab(id: "psalm", in: 0)?.state["chapter"] == .number(23))
+        store.sessions[0].tabs[.scripture]?.reverse()
+        store.sessions[0].tabs[.notes] = (0..<24).map {
+            Tab(id: "note-\($0)", spaceId: .notes, type: "note", title: "Note \($0)")
+        }
+        let all = store.sessions[0].allTabs
+        for tab in all + all.reversed() {
+            #expect(store.tab(id: tab.id, in: 0) == tab)
+        }
+        store.sessions[0].tabs.removeValue(forKey: .notes)
+        #expect(store.tab(id: "note-0", in: 0) == nil)
+    }
+
     @Test func unavailablePersistenceDoesNotAcceptUncommittedOrderKeys() throws {
         let store = WorkspaceStore(sessions: [fixture()])
         #expect(!store.canPersist)
