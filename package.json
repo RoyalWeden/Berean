@@ -19,6 +19,7 @@
     "native:test": "scripts/native/build.sh test",
     "native:test:ios": "scripts/native/build.sh ios-test",
     "native:build:mac": "scripts/native/build.sh mac",
+    "native:mac:install": "python3 scripts/native/mac-install.py",
     "native:build:ios": "scripts/native/build.sh ios",
     "native:ios:device": "scripts/native/ios-device.sh",
     "native:ui:smoke": "scripts/native/ui/notes-markdown-smoke.sh",
