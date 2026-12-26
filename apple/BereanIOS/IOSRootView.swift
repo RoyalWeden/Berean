@@ -954,8 +954,7 @@ private struct IOSTabContentHost: View {
     }
 }
 
-/// The tab sheet (the existing iPhone TabCardsSheet, list view): the session row, a tab search, every tab of
-/// the session in the user's order (pinned first), swipe / long-press actions, reorder, New Tab and Archived.
+/// A workspace's tabs in manual or recent order. Pinned tabs always come first.
 struct TabCardsSheet: View {
     let onNewTab: () -> Void
     let onPair: (BereanWorkspace.Tab) -> Void
@@ -975,8 +974,13 @@ struct TabCardsSheet: View {
     @State private var spaceFilter: SpaceId?
     @State private var typeFilter: TabType?
     @State private var repeatedTitlesOnly = false
-    /// "grid" shows Safari-style tab cards (original TabCardsSheet grid); "list" keeps the compact rows. Device-local.
-    @AppStorage("tabCardsLayout") private var layout = "grid"
+    /// Existing manual preferences always win. Freeze the automatic choice for
+    /// this visit so filtering, archiving or closing a tab never flips layouts.
+    @AppStorage("tabCardsLayout") private var layout = "automatic"
+    @State private var openingCount: Int?
+    @State private var shelfWidth: CGFloat = 390
+    @ScaledMetric(relativeTo: .subheadline) private var cardBodyHeight: CGFloat = 146
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// "custom" = workspace order (drag in list mode); "recent" = most recently used first (original Recent/Custom sort).
     @AppStorage("tabCardsSort") private var tabSort = "custom"
 
@@ -1002,15 +1006,17 @@ struct TabCardsSheet: View {
             && (typeFilter == nil || tab.tabType == typeFilter)
     }
 
-    var shown: [BereanWorkspace.Tab] {
-        let repeated = repeatedTitlesOnly ? AppModel.sameTitleTabIndices(app.orderedTabs) : [:]
-        return app.matchingOpenTabs(query, space: spaceFilter).filter {
+    private func shown(_ ordered: [BereanWorkspace.Tab], repeated: [String: Int]) -> [BereanWorkspace.Tab] {
+        let candidates = hasQuery ? app.matchingOpenTabs(query, space: spaceFilter) : ordered
+        return candidates.filter {
             matchesFilters($0) && (!repeatedTitlesOnly || repeated[$0.id] != nil)
         }
     }
 
     private var selectableIDs: Set<String> {
-        selectableIDs(in: shown)
+        let ordered = app.orderedTabs
+        let repeated = repeatedTitlesOnly ? AppModel.sameTitleTabIndices(ordered) : [:]
+        return selectableIDs(in: shown(ordered, repeated: repeated))
     }
 
     private func selectableIDs(in tabs: [BereanWorkspace.Tab]) -> Set<String> {
@@ -1033,8 +1039,12 @@ struct TabCardsSheet: View {
     }
 
     var body: some View {
-        let visibleTabs = shown
-        let sameTitleIndices = AppModel.sameTitleTabIndices(app.orderedTabs)
+        let ordered = app.orderedTabs
+        let size = openingCount ?? ordered.count
+        let grid = IOSTabShelf.showsGrid(preference: layout, workspaceSize: size)
+        let shelf = IOSTabShelf(open: ordered.map(\.id), current: app.activeTab?.id, recent: app.recentTabIDs)
+        let sameTitleIndices = AppModel.sameTitleTabIndices(ordered)
+        let visibleTabs = shown(ordered, repeated: sameTitleIndices)
         let eligible = selectableIDs(in: visibleTabs)
         let otherMatches = isSelecting || repeatedTitlesOnly ? [] : app.matchingWorkspaceTabs(query).filter {
             $0.workspaceID != app.currentSessionId && matchesFilters($0.tab)
@@ -1058,30 +1068,23 @@ struct TabCardsSheet: View {
                     .accessibilityHint("\(eligible.count) eligible tabs in this view")
                 }
                 if !isSelecting {
-                    workspaceSwitcher
+                    workspaceSwitcher(showsOrder: size >= IOSTabShelf.listThreshold)
                 }
                 Section {
-                    let pinned = visibleTabs.filter(\.isPinned), others = visibleTabs.filter { !$0.isPinned }
-                    if layout == "grid" {
-                        if !visibleTabs.isEmpty {
-                            if !pinned.isEmpty {
-                                Text("Pinned").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                    .listRowBackground(Color.clear)
-                                cardGrid(sortedTabs(pinned), eligible: eligible, sameTitleIndices: sameTitleIndices)
-                            }
-                            if !others.isEmpty {
-                                if !pinned.isEmpty {
-                                    Text("Tabs").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                        .listRowBackground(Color.clear)
-                                }
-                                cardGrid(sortedTabs(others), eligible: eligible, sameTitleIndices: sameTitleIndices)
-                            }
+                    let pinned = shelf.sorted(visibleTabs.filter(\.isPinned), byRecent: tabSort == "recent")
+                    let others = shelf.sorted(visibleTabs.filter { !$0.isPinned }, byRecent: tabSort == "recent")
+                    if grid {
+                        if !pinned.isEmpty {
+                            groupTitle("Pinned")
+                            cardGrid(pinned, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
                         }
-                    } else if canReorder {
-                        ForEach(pinned) { row($0, eligible: eligible.contains($0.id), sameTitleIndex: sameTitleIndices[$0.id]) }.onMove { app.moveTabs(pinned.map(\.id), from: $0, to: $1) }
-                        ForEach(others) { row($0, eligible: eligible.contains($0.id), sameTitleIndex: sameTitleIndices[$0.id]) }.onMove { app.moveTabs(others.map(\.id), from: $0, to: $1) }
+                        if !others.isEmpty {
+                            if !pinned.isEmpty { groupTitle(tabSort == "recent" ? "Recently Used" : "Tabs") }
+                            cardGrid(others, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
+                        }
                     } else {
-                        ForEach(sortedTabs(pinned + others)) { row($0, eligible: eligible.contains($0.id), sameTitleIndex: sameTitleIndices[$0.id]) }
+                        tabRows(pinned, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
+                        tabRows(others, eligible: eligible, sameTitleIndices: sameTitleIndices, recent: shelf.recent)
                     }
                     if visibleTabs.isEmpty && (isSelecting || otherMatches.isEmpty) {
                         emptyTabResults
@@ -1091,10 +1094,15 @@ struct TabCardsSheet: View {
                 // Workspace cleanup and recents follow the working set.
                 if !isSelecting, !hasQuery, !isFiltering {
                     workspaceActions
-                    WorkspaceTabResults(title: "Recent Tabs", matches: Array(app.recentWorkspaceTabs.prefix(3)),
+                    let elsewhere = app.recentWorkspaceTabs.filter { $0.workspaceID != app.currentSessionId }
+                    WorkspaceTabResults(title: "Recent in Other Workspaces", matches: Array(elsewhere.prefix(3)),
                                         onOpen: { dismiss() })
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                if width > 0 { shelfWidth = width }
+            }
+            .onChange(of: app.currentSessionId, initial: true) { _, _ in openingCount = ordered.count }
             .contentMargins(.bottom, bottomClearance, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: eligible) { _, eligible in selectedTabIDs.formIntersection(eligible) }
@@ -1111,19 +1119,21 @@ struct TabCardsSheet: View {
                         Button("Cancel", action: finishSelection)
                     } else {
                         HStack {
-                            if layout == "list" && canReorder { EditButton() }
-                            Button("Select") {
+                            if !grid && canReorder { EditButton() }
+                            Button("Select", systemImage: "checkmark.circle") {
                                 searchFocused = false
                                 isSelecting = true
                             }
+                            .labelStyle(.iconOnly)
                             .disabled(eligible.isEmpty)
                         }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(layout == "grid" ? "Show as List" : "Show as Grid", systemImage: layout == "grid" ? "list.bullet" : "square.grid.2x2") {
-                        withAnimation(.snappy) { layout = layout == "grid" ? "list" : "grid" }
+                    Button(grid ? "Show as List" : "Show as Grid", systemImage: grid ? "list.bullet" : "square.grid.2x2") {
+                        withAnimation(reduceMotion ? nil : .snappy) { layout = grid ? "list" : "grid" }
                     }
+                    .labelStyle(.iconOnly)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if !isSelecting {
@@ -1228,6 +1238,14 @@ struct TabCardsSheet: View {
                 Picker("Sort", selection: $tabSort) {
                     Text("Custom Order").tag("custom")
                     Text("Recently Used").tag("recent")
+                }
+                .pickerStyle(.inline)
+            }
+            Menu("View", systemImage: "rectangle.grid.2x2") {
+                Picker("Layout", selection: $layout) {
+                    Text("Automatic").tag("automatic")
+                    Text("Grid").tag("grid")
+                    Text("List").tag("list")
                 }
                 .pickerStyle(.inline)
             }
@@ -1374,7 +1392,7 @@ struct TabCardsSheet: View {
         repeatedTitlesOnly = false
     }
 
-    private var workspaceSwitcher: some View {
+    private func workspaceSwitcher(showsOrder: Bool) -> some View {
         let workspace = app.currentWorkspace
         return Section {
             NavigationLink { SessionsPage(closeTabs: { dismiss() }) } label: {
@@ -1386,8 +1404,9 @@ struct TabCardsSheet: View {
                             Text(workspace?.displayName ?? app.session.name)
                                 .fontWeight(.semibold)
                                 .lineLimit(1)
-                            if let workspace, workspace.displayName != workspace.name {
-                                Text(workspace.name).font(.caption).foregroundStyle(.secondary)
+                            if let active = app.activeTab {
+                                Text("Current · \(active.navigationLabel)")
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
                     } icon: {
@@ -1396,6 +1415,15 @@ struct TabCardsSheet: View {
                 }
             }
             .accessibilityHint("Switch, create or manage workspaces")
+            if showsOrder && !dynamicTypeSize.isAccessibilitySize {
+                Picker("Tab order", selection: $tabSort) {
+                    Text("My Order").tag("custom")
+                    Text("Recently Used").tag("recent")
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+            }
         }
     }
 
@@ -1441,23 +1469,60 @@ struct TabCardsSheet: View {
         .accessibilityLabel("Remove \(category) filter: \(title)")
     }
 
-    func row(_ tab: BereanWorkspace.Tab, eligible: Bool, sameTitleIndex: Int? = nil) -> some View {
-        Button { openOrSelect(tab, eligible: eligible) } label: {
-            HStack {
+    private func groupTitle(_ title: String) -> some View {
+        Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder private func tabRows(_ tabs: [BereanWorkspace.Tab], eligible: Set<String>,
+                                      sameTitleIndices: [String: Int], recent: Set<String>) -> some View {
+        let rows = ForEach(tabs) { tab in
+            row(tab, eligible: eligible.contains(tab.id), sameTitleIndex: sameTitleIndices[tab.id],
+                recent: recent.contains(tab.id))
+        }
+        if canReorder {
+            rows.onMove { app.moveTabs(tabs.map(\.id), from: $0, to: $1) }
+        } else {
+            rows
+        }
+    }
+
+    private func row(_ tab: BereanWorkspace.Tab, eligible: Bool, sameTitleIndex: Int?, recent: Bool) -> some View {
+        let current = tab.id == app.activeTab?.id
+        return Button { openOrSelect(tab, eligible: eligible) } label: {
+            HStack(spacing: 10) {
                 Image(systemName: tab.symbol).foregroundStyle(tab.tint).frame(width: 24)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(tab.navigationLabel).foregroundStyle(.primary)
-                    let detail = sameTitleIndex.map { "\(tab.navigationDetail) · Tab \($0)" } ?? tab.navigationDetail
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                    .accessibilityLabel(tab.documentKind)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(tab.navigationLabel).foregroundStyle(.primary)
+                            .fontWeight(current ? .semibold : .regular)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                        if let sameTitleIndex {
+                            Text("Tab \(sameTitleIndex)").font(.caption).foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
+                    }
+                    TabCardPreview(tab: tab, style: .list)
                 }
-                Spacer()
-                if tab.isPinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary) }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if tab.isPinned {
+                    Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary)
+                        .accessibilityLabel("Pinned")
+                } else if recent && !isSelecting {
+                    Image(systemName: "clock").font(.caption).foregroundStyle(.secondary)
+                        .accessibilityLabel("Recently used")
+                }
                 if isSelecting && eligible {
                     selectionMark(tab)
-                } else if tab.id == app.activeTab?.id {
+                } else if current {
                     Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityLabel("Current tab")
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(.rect)
         }
         .disabled(isSelecting && !eligible)
         .accessibilityAddTraits(isSelecting && selectedTabIDs.contains(tab.id) ? .isSelected : [])
@@ -1470,39 +1535,61 @@ struct TabCardsSheet: View {
         .swipeActions(edge: .leading) {
             if !isSelecting { Button(tab.isPinned ? "Unpin" : "Pin") { app.togglePin(tab.id) }.tint(.orange) }
         }
-        .contextMenu { if !isSelecting { tabMenu(tab) } }
-    }
-
-    private func sortedTabs(_ tabs: [BereanWorkspace.Tab]) -> [BereanWorkspace.Tab] {
-        guard tabSort == "recent" else { return tabs }
-        let rank = Dictionary((([app.activeTab?.id].compactMap { $0 }) + app.recentTabIDs).enumerated().map { ($1, $0) },
-                              uniquingKeysWith: { first, _ in first })
-        return tabs.enumerated().sorted { a, b in
-            (rank[a.element.id] ?? Int.max, a.offset) < (rank[b.element.id] ?? Int.max, b.offset)
-        }.map(\.element)
-    }
-
-    private func cardGrid(_ tabs: [BereanWorkspace.Tab], eligible: Set<String>, sameTitleIndices: [String: Int]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 280 : 155, maximum: 320), spacing: 12)], spacing: 12) {
-            ForEach(tabs) { card($0, eligible: eligible.contains($0.id), sameTitleIndex: sameTitleIndices[$0.id]) }
+        .contextMenu { if !isSelecting { tabMenu(tab) } } preview: {
+            if !isSelecting { peek(tab) }
         }
-        .padding(.vertical, 6)
-        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-        .listRowBackground(Color.clear)
     }
 
-    /// A tab as a card: tinted header with its kind, title and detail, × to close; the current tab is outlined.
-    func card(_ tab: BereanWorkspace.Tab, eligible: Bool, sameTitleIndex: Int? = nil) -> some View {
+    /// A custom preview keeps UIKit from taking a snapshot of the whole List row.
+    private func peek(_ tab: BereanWorkspace.Tab) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(tab.documentKind, systemImage: tab.symbol)
+                .font(.subheadline.weight(.medium)).foregroundStyle(tab.tint)
+            Text(tab.navigationLabel).font(.headline).lineLimit(3)
+            TabCardPreview(tab: tab, style: .peek)
+        }
+        .padding(18)
+        .frame(width: 278, alignment: .leading)
+        .background(.background)
+        .environment(app)
+    }
+
+    private func cardGrid(_ tabs: [BereanWorkspace.Tab], eligible: Set<String>,
+                          sameTitleIndices: [String: Int], recent: Set<String>) -> some View {
+        let columns = IOSTabShelf.columns(width: shelfWidth, largeText: dynamicTypeSize >= .xxLarge)
+        let rows = IOSTabShelf.rows(count: tabs.count, columns: columns).map { tabs[$0] }
+        return ForEach(rows, id: \.first?.id) { row in
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(row) { tab in
+                    card(tab, eligible: eligible.contains(tab.id), sameTitleIndex: sameTitleIndices[tab.id],
+                         recent: recent.contains(tab.id))
+                        .frame(maxWidth: .infinity)
+                }
+                ForEach(0..<(columns - row.count), id: \.self) { _ in
+                    Color.clear.frame(maxWidth: .infinity).frame(height: 1).accessibilityHidden(true)
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private func card(_ tab: BereanWorkspace.Tab, eligible: Bool, sameTitleIndex: Int?, recent: Bool) -> some View {
         let current = isSelecting ? selectedTabIDs.contains(tab.id) : tab.id == app.activeTab?.id
         return Button { openOrSelect(tab, eligible: eligible) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: tab.symbol).font(.caption.weight(.semibold))
-                    Text(tab.documentKind)
-                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    let viewing = !isSelecting && current
+                    Text(viewing ? "Current" : recent ? "Recent" : tab.documentKind)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(viewing ? Color.accentColor : Color.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    if tab.isPinned { Image(systemName: "pin.fill").font(.caption2) }
+                    if tab.isPinned {
+                        Image(systemName: "pin.fill").font(.caption2).accessibilityLabel("Pinned")
+                    }
                 }
                 .foregroundStyle(tab.tint)
                 .padding(.leading, 12).padding(.trailing, isSelecting ? 42 : 44)
@@ -1510,22 +1597,14 @@ struct TabCardsSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(tab.navigationLabel).font(.headline).foregroundStyle(.primary)
                         .lineLimit(2).multilineTextAlignment(.leading)
-                    if tab.tabType == .bible {
-                        let reader = BibleState(tab.state)
-                        let detail = [reader.translation == "lxx" ? "LXX" : nil, reader.compareMode ? "Compare" : nil]
-                            .compactMap { $0 }.joined(separator: " · ")
-                        if !detail.isEmpty, detail != tab.navigationLabel {
-                            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    }
                     if let sameTitleIndex {
                         Text("Tab \(sameTitleIndex)").font(.caption).foregroundStyle(.secondary)
                     }
-                    TabCardPreview(tab: tab)
+                    TabCardPreview(tab: tab, style: .grid)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12)
-                .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: cardBodyHeight, alignment: .topLeading)
             }
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
             .overlay {
@@ -1547,7 +1626,7 @@ struct TabCardsSheet: View {
                     if UserLibrary.defaults.object(forKey: "berean.haptics.enabled") as? Bool ?? true {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
-                    withAnimation(.snappy) { app.close(tab.id) }
+                    withAnimation(reduceMotion ? nil : .snappy) { app.close(tab.id) }
                 } label: {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                         .frame(width: 28, height: 28).glassEffectCompat(interactive: true)
@@ -1558,8 +1637,11 @@ struct TabCardsSheet: View {
                 .accessibilityLabel("Close \(tab.navigationLabel)")
             }
         }
-        .contextMenu { if !isSelecting { tabMenu(tab) } }
-        .accessibilityElement(children: .combine)
+        .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
+        .contextMenu { if !isSelecting { tabMenu(tab) } } preview: {
+            if !isSelecting { peek(tab) }
+        }
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 
@@ -1878,113 +1960,48 @@ struct ArchivedTabsPage: View {
 }
 
 
-/// Content previews share the reader's prepared rows and replacement rules.
-/// A new request clears the previous text and ignores late async completions.
+/// Preview text is limited to the tab being viewed. An updated note, a
+/// different reading location or a recycled row invalidates its prior content.
 private struct TabCardPreview: View {
+    enum Style { case list, grid, peek }
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var previewFontSize: CGFloat = 14
     let tab: BereanWorkspace.Tab
-    @State private var text = ""
-    @State private var noteSource: String?
-    @State private var leading = ""
-    private struct Request: Equatable {
-        let tab: BereanWorkspace.Tab
-        let notesRevision: Int
-        let replacer: Bool
-        let rules: [WordReplacerRule]
-    }
-    private var request: Request {
-        Request(tab: tab, notesRevision: tab.tabType == .note ? app.notesRevision : 0,
-                replacer: app.wordReplacerEnabled, rules: app.wordReplacerRules)
-    }
+    let style: Style
+    @State private var loaded: (request: IOSTabExcerpt.Request, excerpt: IOSTabExcerpt)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !leading.isEmpty {
-                Text(leading).font(.caption.weight(.medium)).foregroundStyle(tab.tint)
-            }
-            if let noteSource, !noteSource.isEmpty, dynamicTypeSize.isAccessibilitySize {
-                Text(notePreviewExcerpt(noteSource, limit: 400))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .lineLimit(2).multilineTextAlignment(.leading)
-            } else if let noteSource, !noteSource.isEmpty {
-                MarkdownText(noteSource, maxBlocks: 3, interactive: false)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(String(notePreviewExcerpt(noteSource, limit: 400).characters))
-                    .font(.subheadline)
+        let request = IOSTabExcerpt.request(for: tab, app: app)
+        let excerpt = loaded?.request == request ? loaded?.excerpt : nil
+        let compact = style == .list
+        let lines = compact ? (dynamicTypeSize.isAccessibilitySize ? 2 : 1) : style == .peek ? 8 : 3
+        VStack(alignment: .leading, spacing: 3) {
+            if let excerpt {
+                if !excerpt.caption.isEmpty && !compact {
+                    Text(excerpt.caption).font(.caption.weight(.medium)).foregroundStyle(tab.tint)
+                        .lineLimit(2)
+                }
+                let prefix = compact && !excerpt.caption.isEmpty ? excerpt.caption + " · " : ""
+                Text(AttributedString(prefix) + excerpt.text)
+                    .font(compact ? .subheadline : tab.tabType == .bible
+                          ? ScriptureFont.font(app.scriptureFontFamily, size: Double(previewFontSize)) : .subheadline)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(height: 76, alignment: .topLeading)
-                    .clipped()
-            } else if !text.isEmpty {
-                Text(text)
-                    .font(tab.tabType == .bible ? ScriptureFont.font(app.scriptureFontFamily, size: Double(previewFontSize)) : .subheadline)
-                    .foregroundStyle(.secondary).lineSpacing(2).lineLimit(4)
+                    .lineLimit(lines)
                     .multilineTextAlignment(.leading)
             } else {
-                Image(systemName: tab.symbol).font(.system(size: 27, weight: .light))
-                    .foregroundStyle(tab.tint.opacity(0.45)).padding(.top, 10)
-                    .accessibilityHidden(true)
+                Text(" ").font(.subheadline).accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: request) {
-            let request = request
-            text = ""; leading = ""; noteSource = nil
-            var preview = "", caption = ""
-            var noteContent: String?
-            switch tab.tabType {
-            case .bible:
-                let state = BibleState(tab.state)
-                let edition = ChapterEdition(state)
-                let readingVerse = ReaderViewports.position(in: tab.state, chapter: edition.key)?.verse ?? state.verse
-                let chapter = await app.readerChapter(edition)
-                if let row = chapter.rows.first(where: { $0.verseNum == readingVerse }) ?? chapter.rows.first {
-                    let hidden = Set((tab.state["hiddenAnnotations"]?.arrayValue ?? []).compactMap { $0.stringValue?.string })
-                    let visible = row.hidingTextAnnotations(hidden, textId: state.translation)
-                    caption = "Verse " + row.readerVerseLabel
-                    preview = VerseDisplay.text(visible.text, tagged: visible.textTagged, textId: state.translation,
-                                                replacerEnabled: request.replacer, rules: request.rules,
-                                                hideSuppliedWords: hidden.contains(AnnotationFilters.kjvaSuppliedWords))
-                }
-            case .note:
-                if let id = tab.state["noteId"]?.stringValue?.string, let note = try? app.notes?.one(id) {
-                    noteContent = note.content
-                } else if tab.state["noteId"]?.stringValue == nil {
-                    switch tab.state["listFolderId"]?.stringValue?.string {
-                    case "all": preview = "Browse and search all your notes"
-                    case "trash": preview = "Recently deleted notes"
-                    case "sys:daily": preview = "Daily notes, arranged by date"
-                    case "sys:verse": preview = "Notes connected to Scripture"
-                    case nil: preview = "Folders, recent notes and saved passages"
-                    default: preview = "Notes in this folder"
-                    }
-                }
-            case .lexicon:
-                if let id = tab.state["strongsNum"]?.stringValue?.string, !id.isEmpty, let entry = await app.lexicon.entry(id) {
-                    caption = entry.lemma
-                    preview = entry.gloss.isEmpty ? entry.definition : entry.gloss
-                } else if tab.state["strongsNum"]?.stringValue?.string.isEmpty != false {
-                    caption = "Search the lexicon"
-                    preview = tab.state["searchQuery"]?.stringValue?.string ?? "Strong’s numbers, words and meanings"
-                    if preview.isEmpty { preview = "Strong’s numbers, words and meanings" }
-                }
-            case .search:
-                caption = "Scripture search"
-                preview = tab.state["query"]?.stringValue?.string ?? ""
-            case .youtube:
-                caption = "YouTube"
-                preview = tab.state["url"]?.stringValue?.string ?? ""
-            case .calendar: preview = "Daily notes, arranged by date"
-            case .history: preview = "Return to a passage, note or search"
-            case .tags: preview = "Explore tagged passages and notes"
-            default: break
-            }
-            guard !Task.isCancelled, self.request == request else { return }
-            leading = caption
-            text = preview
-            noteSource = noteContent
+            guard loaded?.request != request else { return }
+            // Avoid disk reads while a tab flashes past during a fast fling.
+            if style != .peek { try? await Task.sleep(for: .milliseconds(35)) }
+            guard !Task.isCancelled else { return }
+            let excerpt = await IOSTabExcerpt.load(request, app: app)
+            guard !Task.isCancelled, IOSTabExcerpt.request(for: tab, app: app) == request else { return }
+            loaded = (request, excerpt)
         }
     }
 }
