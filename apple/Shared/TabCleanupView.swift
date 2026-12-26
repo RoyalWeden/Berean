@@ -4,8 +4,10 @@ import BereanWorkspace
 struct TabCleanupView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    var onOpen: () -> Void = {}
     @State private var included: Set<String> = []
-    @State private var reviewingSelection = false
+    @State private var review: WorkspaceTabReview?
+    private var reviewingSelection: Bool { review != nil }
     @State private var query = ""
     @State private var duplicatesOnly = false
     @State private var keepingRecent = true
@@ -29,7 +31,10 @@ struct TabCleanupView: View {
             (tabType == nil || tab.tabType == tabType)
                 && terms.allSatisfy { tab.navigationSearchText.localizedStandardContains(String($0)) }
         }
-        let displayedTabs = reviewingSelection ? selected : matches
+        let displayedTabs = review?.selected ?? matches
+        let indices = AppModel.sameTitleTabIndices(app.orderedTabs)
+        let proposed = WorkspaceTabReview(workspaceID: app.currentSessionId, selected: selected, originals: originals)
+        let changed = review.map { $0 != proposed } ?? false
         let visibleIDs = Set(displayedTabs.map(\.id))
         let hiddenSelection = selected.filter { !visibleIDs.contains($0.id) }
         NavigationStack {
@@ -57,6 +62,15 @@ struct TabCleanupView: View {
                 }
                 Section {
                     if !reviewingSelection {
+                        Picker("Review", selection: $duplicatesOnly) {
+                            Text("Inactive Tabs").tag(false)
+                            Text("Duplicates").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: duplicatesOnly) {
+                            included.removeAll()
+                            tabType = nil
+                        }
                         HStack {
                             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                             TextField("Filter inactive tabs", text: $query)
@@ -74,57 +88,65 @@ struct TabCleanupView: View {
                             .pickerStyle(.menu)
                             .clickableCursor()
                         }
-                    }
-                    Toggle("Keep Recently Used Tabs", isOn: $keepingRecent)
-                        .clickableCursor()
-                        .onChange(of: keepingRecent) { _, enabled in
-                            if duplicatesOnly { included.removeAll() }
-                            else if enabled { included.subtract(recentIDs) }
-                        }
-                    Toggle("Exact Duplicates Only", isOn: $duplicatesOnly).clickableCursor()
-                        .onChange(of: duplicatesOnly) {
-                            included.removeAll()
-                        }
-                    if !reviewingSelection {
+                        Toggle("Keep Recently Used Tabs", isOn: $keepingRecent)
+                            .clickableCursor()
+                            .onChange(of: keepingRecent) { _, enabled in
+                                if duplicatesOnly { included.removeAll() }
+                                else if enabled { included.subtract(recentIDs) }
+                            }
                         Button(terms.isEmpty && tabType == nil ? "Select All" : "Select Matches", systemImage: "checkmark.circle") {
                             included.formUnion(matches.map(\.id))
                         }
                         .buttonStyle(.borderless)
                         .clickableCursor()
                         .disabled(matches.allSatisfy { included.contains($0.id) })
-                    }
-                    if reviewingSelection || !selected.isEmpty {
-                        Button {
-                            reviewingSelection.toggle()
-                        } label: {
-                            Label(reviewingSelection ? "Back to Matches" : "Review Selection",
-                                  systemImage: reviewingSelection ? "line.3.horizontal.decrease" : "checklist")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(.rect)
+                        if !selected.isEmpty {
+                            Button("Clear Selection", systemImage: "xmark.circle") { included.removeAll() }
+                                .buttonStyle(.borderless).clickableCursor()
                         }
-                        .buttonStyle(.interactivePlain)
-                    }
-                    Button("Clear Selection", systemImage: "xmark.circle") { included.removeAll() }
-                        .buttonStyle(.borderless)
-                        .clickableCursor()
-                        .disabled(selected.isEmpty)
-                    if !hiddenSelection.isEmpty {
-                        Button("Deselect Hidden Tabs", systemImage: "eye.slash") {
-                            included.subtract(hiddenSelection.map(\.id))
+                        if !hiddenSelection.isEmpty {
+                            Button("Deselect Hidden Tabs", systemImage: "eye.slash") {
+                                included.subtract(hiddenSelection.map(\.id))
+                            }
+                            .buttonStyle(.borderless).clickableCursor()
                         }
-                        .buttonStyle(.borderless)
-                        .clickableCursor()
-                    }
-                    if !destinations.isEmpty {
-                        Menu("Move Selection to Workspace", systemImage: "square.stack") {
-                            ForEach(destinations) { workspace in
-                                Button(workspace.moveMenuLabel) {
-                                    move(selected.map(\.id), to: workspace)
+                        if !app.archivedGroups.isEmpty {
+                            #if os(macOS)
+                            Button("Restore Tabs…", systemImage: "archivebox") { onOpen(); dismiss() }
+                                .buttonStyle(.borderless).clickableCursor()
+                            #else
+                            NavigationLink {
+                                ArchivedTabsPage(onOpen: { dismiss(); onOpen() })
+                            } label: { Label("Restore Tabs", systemImage: "archivebox") }
+                            #endif
+                        }
+                    } else if let review {
+                        Button("Edit Selection", systemImage: "chevron.backward") { self.review = nil }
+                            .buttonStyle(.interactivePlain)
+                        if changed {
+                            Label("The open tabs changed. Review your selection again.", systemImage: "exclamationmark.triangle")
+                        } else {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(app.currentWorkspace?.displayName ?? app.session.name).font(.headline)
+                                Text("\(app.orderedTabs.count - selected.count) of \(app.orderedTabs.count) tabs will stay open.")
+                                if review.keptCount > 0 {
+                                    Text(review.keptCount == 1 ? "One matching copy stays open."
+                                         : "\(review.keptCount) matching copies stay open.")
                                 }
+                                Text("Archived tabs can be restored together or individually.")
+                            }
+                            .font(.callout).foregroundStyle(.secondary)
+                            if !destinations.isEmpty {
+                                Menu("Move Instead of Archiving", systemImage: "square.stack") {
+                                    ForEach(destinations) { workspace in
+                                        Button(workspace.moveMenuLabel) {
+                                            if validate(review) { move(review.ids, to: workspace) }
+                                        }
+                                    }
+                                }
+                                .clickableCursor()
                             }
                         }
-                        .disabled(selected.isEmpty)
-                        .clickableCursor()
                     }
                 }
                 Section {
@@ -140,32 +162,23 @@ struct TabCleanupView: View {
                         }
                     }
                     ForEach(displayedTabs) { tab in
-                        Toggle(isOn: Binding(
-                            get: { included.contains(tab.id) },
-                            set: { include in
-                                if include { included.insert(tab.id) } else { included.remove(tab.id) }
-                            }
-                        )) {
-                            Label {
-                                VStack(alignment: .leading) {
-                                    Text(tab.navigationLabel)
-                                    Text(tab.navigationDetail).font(.caption).foregroundStyle(.secondary)
-                                    if let original = originals[tab.id] {
-                                        let keepsRecentCopy = keepingRecent && recentIDs.contains(original.id)
-                                        let reason = original.isPinned ? "Pinned copy stays open"
-                                            : keepsRecentCopy ? "Recently used copy stays open" : "Matching copy stays open"
-                                        Label(reason, systemImage: original.isPinned ? "pin" : "square.on.square")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                        let original = (review?.kept ?? originals)[tab.id]
+                        let label = tabLabel(tab, original: original, indices: indices, recentIDs: recentIDs)
+                        Group {
+                            if reviewingSelection {
+                                label
+                            } else {
+                                Toggle(isOn: Binding(
+                                    get: { included.contains(tab.id) },
+                                    set: { include in
+                                        if include { included.insert(tab.id) } else { included.remove(tab.id) }
                                     }
-                                }
-                            } icon: {
-                                Image(systemName: tab.symbol).foregroundStyle(tab.tint)
+                                )) { label }
+                                .clickableCursor()
                             }
                         }
-                        .clickableCursor()
                         .contextMenu {
-                            if let original = originals[tab.id] {
+                            if let original, !changed {
                                 Button("Show Tab Kept Open", systemImage: "square.on.square") {
                                     guard app.findTab(original.id) != nil else { return }
                                     app.select(original.id, in: original.spaceId)
@@ -175,8 +188,8 @@ struct TabCleanupView: View {
                         }
                     }
                 } header: {
-                    if reviewingSelection {
-                        Text("Reviewing \(selected.count) selected")
+                    if let review {
+                        Text("Reviewing \(review.selected.count) selected")
                     } else if hiddenSelection.isEmpty {
                         Text("\(selected.count) selected")
                     } else {
@@ -192,18 +205,20 @@ struct TabCleanupView: View {
                     Text("Pinned and active tabs stay open. You can restore archived tabs together.")
                 }
             }
-            .navigationTitle(reviewingSelection ? "Review Selection" : "Archive Inactive Tabs")
+            .id(reviewingSelection)
+            .navigationTitle(reviewingSelection ? "Review Selection" : "Manage Tabs")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 HStack {
                     Button(receipt == nil && moveMessage == nil ? "Cancel" : "Done") { dismiss() }
                         .buttonStyle(.bordered)
-                    Button("Archive \(selected.count)", systemImage: "archivebox") {
-                        archive(selected.map(\.id))
+                    Button(reviewingSelection ? "Archive \(selected.count)" : "Review \(selected.count)",
+                           systemImage: reviewingSelection ? "archivebox" : "checklist") {
+                        confirm(proposed)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(selected.isEmpty)
+                    .disabled(selected.isEmpty || changed)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -218,14 +233,56 @@ struct TabCleanupView: View {
                     Button(receipt == nil && moveMessage == nil ? "Cancel" : "Done") { dismiss() }.clickableCursor()
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Archive \(selected.count)") {
-                        archive(selected.map(\.id))
+                    Button(reviewingSelection ? "Archive \(selected.count)" : "Review \(selected.count)") {
+                        confirm(proposed)
                     }
-                    .disabled(selected.isEmpty)
+                    .disabled(selected.isEmpty || changed)
                 }
             }
             #endif
         }
+        .onChange(of: app.currentSessionId) {
+            included.removeAll()
+            review = nil
+        }
+    }
+
+    private func tabLabel(_ tab: BereanWorkspace.Tab, original: BereanWorkspace.Tab?,
+                          indices: [String: Int], recentIDs: Set<String>) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tab.navigationLabel).lineLimit(2)
+                let number = indices[tab.id].map { "Tab \($0)" }
+                let detail = [number, tab.navigationDetail].compactMap { $0 }.joined(separator: " · ")
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                if let original {
+                    let kept = indices[original.id].map { "Tab \($0)" } ?? original.navigationLabel
+                    let reason = original.isPinned ? "Pinned" : keepingRecent && recentIDs.contains(original.id) ? "Recent" : nil
+                    let label = [kept + " stays open", reason].compactMap { $0 }.joined(separator: " · ")
+                    Label(label, systemImage: original.isPinned ? "pin" : "square.on.square")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } icon: { Image(systemName: tab.symbol).foregroundStyle(tab.tint) }
+        .padding(.vertical, 3)
+    }
+
+    private func confirm(_ proposed: WorkspaceTabReview) {
+        guard !proposed.selected.isEmpty else { return }
+        guard let review else { self.review = proposed; return }
+        if validate(review) { archive(review.ids) }
+    }
+
+    private func validate(_ review: WorkspaceTabReview) -> Bool {
+        let originals = duplicatesOnly ? app.inactiveDuplicateOriginals(keepingRecent: keepingRecent) : [:]
+        let recent = app.recentCleanupTabIDs
+        let current = app.inactiveTabs.filter {
+            included.contains($0.id) && (!keepingRecent || !recent.contains($0.id))
+                && (!duplicatesOnly || originals[$0.id] != nil)
+        }
+        guard review == WorkspaceTabReview(workspaceID: app.currentSessionId, selected: current, originals: originals)
+        else { self.review = nil; nothingArchived = true; return false }
+        return true
     }
 
     private func archive(_ ids: [String]) {
@@ -233,7 +290,7 @@ struct TabCleanupView: View {
         if let group { archivedGroupID = group.id }
         nothingArchived = group == nil
         included.removeAll()
-        reviewingSelection = false
+        review = nil
     }
 
     private func move(_ ids: [String], to workspace: WorkspaceItem) {
@@ -241,6 +298,6 @@ struct TabCleanupView: View {
         moveMessage = count == 0 ? "No selected tabs were moved."
             : "Moved \(count) tab\(count == 1 ? "" : "s") to \(workspace.displayName)."
         included.removeAll()
-        reviewingSelection = false
+        review = nil
     }
 }

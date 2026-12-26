@@ -153,13 +153,19 @@ final class AppModel {
     private(set) var recentTabIDs = Array((UserLibrary.defaults.stringArray(forKey: "nativeRecentTabIDs") ?? []).prefix(20))
     private var workspaceRecentTabIDs = UserLibrary.defaults.dictionary(forKey: "nativeWorkspaceRecentTabIDs") as? [String: [String]] ?? [:]
 
+    /// Include the global fallback for older installs. Callers filter against
+    /// live tabs so closed and moved items cannot reappear in a preview.
+    func recentTabIDs(in workspaceID: String) -> [String] {
+        workspaceRecentTabIDs[workspaceID, default: []] + recentTabIDs
+    }
+
     /// Older installs have only the global recent list. Keep its entries until a workspace has
     /// enough locally recorded visits, and ignore references to tabs that have moved or closed.
     var recentCleanupTabIDs: Set<String> {
         let open = Set(orderedTabs.map(\.id))
-        let recorded = workspaceRecentTabIDs[currentSessionId, default: []]
+        let recorded = recentTabIDs(in: currentSessionId)
         var seen = Set<String>()
-        return Set((recorded + recentTabIDs).filter { open.contains($0) && seen.insert($0).inserted }.prefix(5))
+        return Set(recorded.filter { open.contains($0) && seen.insert($0).inserted }.prefix(5))
     }
     var displayOrders: [String: [String]] {
         get { workspaceStore.displayOrders }
@@ -1312,7 +1318,7 @@ final class AppModel {
         dailyTimelinePositions.removeValue(forKey: tabId)
         let wasActive = activeTab?.id == tabId
         let ordered = orderedTabs
-        let recent = workspaceRecentTabIDs[currentSessionId, default: []] + recentTabIDs
+        let recent = recentTabIDs(in: currentSessionId)
         let returnID = TabCloseDestination.resolve(closing: tabId, ordered: ordered.map(\.id), recent: recent)
         if wasActive { advanceNavigationGestureGeneration() }
         navigationHistory.remove(tabId)

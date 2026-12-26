@@ -73,9 +73,20 @@ extension BereanWorkspace.Tab {
             guard parts.count == 4 else { return long }
             return "\(parts[0]) \(parts[1].prefix(3)) \(parts[2]) \(parts[3])"
         }
+        let generic = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if tabType == .search, let query = studyLocation,
+           ["", "search", "search:", "one search", "untitled"].contains(generic) { return "Search: " + query }
+        if tabType == .lexicon, let target = studyLocation,
+           ["", "lexicon", "one lexicon", "untitled"].contains(generic) { return target }
+        if tabType == .note, state["noteId"]?.stringValue == nil, let folder = studyLocation { return folder }
         guard tabType == .bible else { return fallback }
         let reader = BibleState(state)
-        guard let verse = reader.verse else { return fallback }
+        guard let verse = reader.verse else {
+            if ["", "untitled", "one bible", "bible", "scripture", "new tab"].contains(generic) {
+                return studyLocation ?? fallback
+            }
+            return fallback
+        }
         let groups = reader.compareMode ? [] : consecutiveVerseRuns(ResolvedPassage.savedVerses(in: state, reader: reader))
         return ResolvedPassage(textId: reader.translation, bookId: reader.bookId,
                                chapter: reader.chapter, verse: verse, endVerse: reader.endVerse, verseGroups: groups).label
@@ -95,7 +106,7 @@ extension BereanWorkspace.Tab {
 
     var navigationSearchText: String {
         let edition = tabType == .bible ? textInfo(BibleState(state).translation).name : ""
-        return "\(title) \(navigationLabel) \(navigationDetail) \(edition)"
+        return "\(title) \(navigationLabel) \(navigationDetail) \(edition) \(studyLocation ?? "")"
             .replacingOccurrences(of: "–", with: "-")
     }
 }
@@ -139,6 +150,7 @@ struct WorkspaceTabsPage: View {
     let workspace: WorkspaceItem
     let onOpen: () -> Void
     @State private var query = ""
+    @State private var order: WorkspaceTabOrder.Mode = .manual
     #if os(iOS)
     private var dockMetrics = IOSBrowserSearchDockMetrics()
     #endif
@@ -162,6 +174,10 @@ struct WorkspaceTabsPage: View {
             let searchable = tab.navigationSearchText
             return titleTerms.allSatisfy { searchable.localizedStandardContains(String($0)) }
         }
+        let recentIDs = session.map { app.recentTabIDs(in: $0.id) } ?? []
+        let groups = WorkspaceTabOrder(tabs: matches, recentIDs: recentIDs)
+        let canBrowseRecent = terms.isEmpty && !groups.recent.isEmpty
+        let showRecent = canBrowseRecent && order == .recent
         let submit = {
             guard let session, !terms.isEmpty, matches.count == 1, let tab = matches.first else { return }
             open(tab, in: session.id)
@@ -175,23 +191,20 @@ struct WorkspaceTabsPage: View {
                 if matches.isEmpty {
                     ContentUnavailableView.search(text: query)
                 }
-                ForEach(matches) { tab in
-                    Button {
-                        open(tab, in: session.id)
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(tab.navigationLabel).foregroundStyle(.primary)
-                                let position = indices[tab.id].map { "Tab \($0)" }
-                                let detail = [tab.navigationDetail, position, tab.isPinned ? "Pinned" : nil]
-                                    .compactMap { $0 }.joined(separator: " · ")
-                                Text(detail).font(.caption).foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: tab.symbol).foregroundStyle(tab.tint)
-                        }
+                if canBrowseRecent {
+                    Picker("Show tabs", selection: $order) {
+                        Text("All Tabs").tag(WorkspaceTabOrder.Mode.manual)
+                        Text("Recent").tag(WorkspaceTabOrder.Mode.recent)
                     }
-                    .buttonStyle(.interactivePlain)
+                    .pickerStyle(.segmented)
+                }
+                if !groups.pinned.isEmpty {
+                    Section("Pinned") { rows(groups.pinned, sessionID: session.id, indices: indices) }
+                }
+                if !groups.regular.isEmpty {
+                    Section(showRecent ? "Recently Used" : "Open Tabs") {
+                        rows(showRecent ? groups.recent : groups.regular, sessionID: session.id, indices: indices)
+                    }
                 }
             } else {
                 ContentUnavailableView("No Open Tabs", systemImage: "rectangle.on.rectangle")
@@ -210,6 +223,30 @@ struct WorkspaceTabsPage: View {
         #else
         .listStyle(.plain)
         #endif
+    }
+
+    private func rows(_ tabs: [BereanWorkspace.Tab], sessionID: String, indices: [String: Int]) -> some View {
+        ForEach(tabs) { tab in
+            Button { open(tab, in: sessionID) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: tab.symbol).foregroundStyle(tab.tint).frame(width: 22)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(tab.navigationLabel).foregroundStyle(.primary).lineLimit(2)
+                        let position = indices[tab.id].map { "Tab \($0)" }
+                        let location = tab.studyLocation.flatMap { tab.navigationLabel.contains($0) ? nil : $0 }
+                        Text([tab.navigationDetail, location, position].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                    if app.currentSessionId == sessionID && app.activeTab?.id == tab.id {
+                        Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityLabel("Current tab")
+                    }
+                }
+                .frame(minHeight: 40)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.interactivePlain)
+        }
     }
 
     private func open(_ tab: BereanWorkspace.Tab, in sessionID: String) {

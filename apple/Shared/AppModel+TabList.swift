@@ -351,6 +351,9 @@ extension AppModel {
                 && lexiconOccurrenceOptions[a] == lexiconOccurrenceOptions[b]
                 && lexiconOccurrenceReturns[a] == lexiconOccurrenceReturns[b]
         case .note:
+            if let noteID = first.state["noteId"]?.stringValue?.string,
+               !noteEditorPositions.sameBookmark(workspaceID: currentSessionId, noteID: noteID,
+                                                 firstTab: a, secondTab: b) { return false }
             return notesBrowseOptions[a] == notesBrowseOptions[b]
                 && notesFolderPositions[a] == notesFolderPositions[b]
                 && notesSearchOffsets[a] == notesSearchOffsets[b]

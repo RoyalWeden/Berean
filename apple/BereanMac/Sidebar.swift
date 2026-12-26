@@ -26,6 +26,7 @@ struct BereanSidebar: View {
         case rename(WorkspaceItem), snapshot(WorkspaceItem), delete(WorkspaceItem)
     }
     @State private var showTabCleanup = false
+    @State private var browseAfterReview = false
     @State private var name = ""
     @State private var showsWorkspaceSearch = false
     @State private var workspaceQuery = ""
@@ -45,49 +46,54 @@ struct BereanSidebar: View {
 
     @State private var workspaceTabFilters: [String: TabFilterState] = [:]
 
-    var body: some View {
-        let sameTitleIndices = isFilteringTabs ? AppModel.sameTitleTabIndices(app.orderedTabs) : [:]
+    private var sidebarTabs: some View {
+        let sameTitleIndices: [String: Int] = isFilteringTabs ? AppModel.sameTitleTabIndices(app.orderedTabs) : [:]
+        return GeometryReader { geo in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    if groupBySpace {
+                        groupedTabs(sameTitleIndices: sameTitleIndices)
+                    } else {
+                        orderedTabs(sameTitleIndices: sameTitleIndices)
+                    }
+                    if isFilteringTabs && matchingTabs.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("No matching tabs").font(.callout).foregroundStyle(.secondary)
+                            Button("Show All Tabs", action: closeTabFilter)
+                                .buttonStyle(OptionButtonStyle())
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                    }
+                    if !isFilteringTabs && !app.archivedGroups.isEmpty { archive.padding(.top, 14) }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity, alignment: .top)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabRowsHeight = $0 }
+                .frame(minHeight: geo.size.height, alignment: .top)
+                .overlay(alignment: .bottom) {
+                    // A background under the hosting scroll view can lose its mouseDown.
+                    // Give only genuinely empty space a direct native drag target.
+                    let available = geo.size.height
+                    if tabRowsHeight > 0, available > tabRowsHeight {
+                        WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) })
+                            .frame(height: available - tabRowsHeight)
+                            .accessibilityHidden(true)
+                    }
+                }
+                // Empty sidebar space (between and below rows) moves the window; rows and buttons take their own clicks.
+                .background(WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) }).clickableCursor(false))
+                .animation(.snappy(duration: 0.18), value: app.orderedTabs.map(\.id))
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    private var sidebarContent: some View {
         VStack(spacing: 0) {
             header
-            GeometryReader { geo in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if groupBySpace {
-                            groupedTabs(sameTitleIndices: sameTitleIndices)
-                        } else {
-                            orderedTabs(sameTitleIndices: sameTitleIndices)
-                        }
-                        if isFilteringTabs && matchingTabs.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("No matching tabs").font(.callout).foregroundStyle(.secondary)
-                                Button("Show All Tabs", action: closeTabFilter)
-                                    .buttonStyle(OptionButtonStyle())
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                        }
-                        if !isFilteringTabs && !app.archivedGroups.isEmpty { archive.padding(.top, 14) }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity, alignment: .top)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabRowsHeight = $0 }
-                    .frame(minHeight: geo.size.height, alignment: .top)
-                    .overlay(alignment: .bottom) {
-                        // A background under the hosting scroll view can lose its mouseDown.
-                        // Give only genuinely empty space a direct native drag target.
-                        if tabRowsHeight > 0, geo.size.height > tabRowsHeight {
-                            WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) })
-                                .frame(height: geo.size.height - tabRowsHeight)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    // Empty sidebar space (between and below rows) moves the window; rows and buttons take their own clicks.
-                    .background(WindowDragArea(onDoubleClick: { app.showCommandPalette(newTab: true) }).clickableCursor(false))
-                    .animation(.snappy(duration: 0.18), value: app.orderedTabs.map(\.id))
-                }
-                .scrollIndicators(.never)
-            }
+            sidebarTabs
             if let undoArchiveID, let group = app.archivedGroups.first(where: { $0.id == undoArchiveID }) {
                 archiveNotice(group)
             }
@@ -141,10 +147,14 @@ struct BereanSidebar: View {
         }
         .contextMenu {
             Toggle("Group Tabs by Space", isOn: $groupBySpace)
-            Button("Archive Inactive Tabs…") { showTabCleanup = true }.disabled(app.inactiveTabs.isEmpty)
+            Button("Review Tabs & Duplicates…") { showTabCleanup = true }.disabled(app.inactiveTabs.isEmpty)
             Button("Archive All Tabs") { archiveWithUndo(app.orderedTabs.map(\.id)) }
                 .disabled(app.orderedTabs.isEmpty)
         }
+    }
+
+    var body: some View {
+        sidebarContent
         .sheet(isPresented: $showsWorkspaceSearch, onDismiss: {
             browsingWorkspace = nil
             presentPendingWorkspaceAction()
@@ -170,7 +180,11 @@ struct BereanSidebar: View {
                 workspaceTabSearch
             }
         }
-        .sheet(isPresented: $showTabCleanup) { TabCleanupView().frame(minWidth: 360, minHeight: 420) }
+        .sheet(isPresented: $showTabCleanup, onDismiss: {
+            if browseAfterReview { browseAfterReview = false; browseArchive() }
+        }) {
+            TabCleanupView(onOpen: { browseAfterReview = true }).frame(minWidth: 430, minHeight: 470)
+        }
         .alert("Rename Workspace", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $name)
             Button("Rename") { if let r = renaming { app.rename(r, to: name) }; renaming = nil }
@@ -374,9 +388,7 @@ struct BereanSidebar: View {
                             ForEach(workspaces) { workspace in
                                 HStack(spacing: 8) {
                                     Button { openWorkspaceSearchResult(workspace) } label: {
-                                        let preview = workspace.previewLabels(matching: query).filter { $0 != workspace.displayName }
-                                        let detail = ([workspace.displayDetail] + preview).joined(separator: " · ")
-                                        searchResultLabel(title: workspace.displayName, detail: detail,
+                                        searchResultLabel(title: workspace.displayName, detail: workspace.switcherDetail(matching: query),
                                                           symbol: workspace.isSaved ? "square.stack.3d.up" : WorkspaceIcon.symbol(workspace.icon),
                                                           tint: .secondary, showsArrow: workspace.isSaved)
                                     }
@@ -527,14 +539,20 @@ struct BereanSidebar: View {
                     showsWorkspaceSwitcher = false
                     app.newWorkspace()
                 }
-                Button("Archive Inactive Tabs…") {
+                Button("Review Tabs & Duplicates…", systemImage: "square.on.square") {
                     showsWorkspaceSwitcher = false
                     showTabCleanup = true
                 }.disabled(app.inactiveTabs.isEmpty)
+                if !app.archivedGroups.isEmpty {
+                    Button("Restore Tabs…", systemImage: "archivebox") {
+                        showsWorkspaceSwitcher = false
+                        browseArchive()
+                    }
+                }
             }
             .buttonStyle(.interactivePlain)
             .padding(12)
-            .frame(width: 350)
+            .frame(width: 390)
             .onDisappear { presentPendingWorkspaceAction() }
         }
     }

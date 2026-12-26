@@ -1128,7 +1128,7 @@ struct TabCardsSheet: View {
             .onChange(of: showsTabSearch) { _, shown in
                 if !shown { searchFocused = false }
             }
-            .sheet(isPresented: $showTabCleanup) { TabCleanupView() }
+            .sheet(isPresented: $showTabCleanup) { TabCleanupView(onOpen: { dismiss() }) }
             .navigationTitle("Tabs")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1448,7 +1448,7 @@ struct TabCardsSheet: View {
     private var workspaceActions: some View {
         Section {
             if !app.inactiveTabs.isEmpty {
-                Button { showTabCleanup = true } label: { Label("Archive Inactive Tabs…", systemImage: "archivebox") }
+                Button { showTabCleanup = true } label: { Label("Review Tabs & Duplicates…", systemImage: "archivebox") }
             }
             if !app.archivedGroups.isEmpty {
                 NavigationLink { ArchivedTabsPage(onOpen: { dismiss() }) } label: {
@@ -1734,7 +1734,7 @@ struct SessionsPage: View {
     }
 
     private func beginRenaming(_ workspace: WorkspaceItem) {
-        name = workspace.displayName
+        name = workspace.name
         renaming = workspace
     }
 
@@ -1766,12 +1766,9 @@ struct SessionsPage: View {
                             HStack {
                                 Image(systemName: w.icon.map { WorkspaceIcon.symbol($0) } ?? (w.isSaved ? "square.stack.3d.up" : "square.stack")).foregroundStyle(.secondary).frame(width: 24)
                                 VStack(alignment: .leading) {
-                                    Text(w.displayName).font(.body.weight(.medium)).foregroundStyle(.primary)
-                                    Text(w.displayDetail)
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    ForEach(w.previewLabels(matching: query).filter { $0 != w.displayName }, id: \.self) { preview in
-                                        Text(preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                                    }
+                                    Text(w.displayName).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                                    Text(w.switcherDetail(matching: query))
+                                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                                 }
                                 Spacer()
                                 if app.isCurrent(w) { Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityLabel("Current workspace") }

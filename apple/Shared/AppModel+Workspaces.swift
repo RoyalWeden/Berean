@@ -15,16 +15,18 @@ struct WorkspaceItem: Identifiable, Hashable {
     var tabTitles: [String]
     var matchingNameLabel: String? = nil
     var distinguishingTab: String? = nil
+    var suggestedTitle: String? = nil
     var tabCountLabel: String { "\(tabCount) tab\(tabCount == 1 ? "" : "s")" }
 
     /// A passage label makes automatically numbered live workspaces easier to recognize.
     /// The stored name remains available for management and matching legacy names.
     var displayName: String {
         guard !isSaved, hasGeneratedName else { return name }
-        return tabTitles.first { !$0.isEmpty } ?? name
+        return suggestedTitle ?? name
     }
 
     private var hasGeneratedName: Bool {
+        if name == "New Workspace" || name == "New Session" { return true }
         for prefix in ["Session ", "Workspace "] where name.hasPrefix(prefix) {
             let suffix = name.dropFirst(prefix.count)
             return !suffix.isEmpty && suffix.utf8.allSatisfy { (48...57).contains($0) }
@@ -36,6 +38,19 @@ struct WorkspaceItem: Identifiable, Hashable {
         let count = isSaved ? "Saved · \(tabCountLabel)" : tabCountLabel
         return [displayName == name ? nil : name, count, matchingNameLabel]
             .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Keep the stored name and count visible, with at most one extra line
+    /// of evidence when searching by a tab other than the displayed subject.
+    func switcherDetail(matching query: String) -> String {
+        let terms = termsOutsideName(query)
+        guard !terms.isEmpty || displayName == name else { return displayDetail }
+        let preview = previewLabels(matching: query).first { label in
+            let title = label.components(separatedBy: " (").first ?? label
+            return !displayName.localizedStandardContains(title)
+        }
+        guard let preview else { return displayDetail }
+        return displayDetail + " · " + preview
     }
 
     var tabDestinationName: String {
@@ -137,7 +152,7 @@ struct WorkspaceItem: Identifiable, Hashable {
     }
 
     private func termsOutsideName(_ query: String) -> [Substring] {
-        let workspaceName = normalized(name)
+        let workspaceName = normalized(name + " " + displayName)
         return normalized(query).split(whereSeparator: \.isWhitespace).filter {
             !workspaceName.localizedStandardContains(String($0))
         }
@@ -156,6 +171,7 @@ extension WorkspaceItem {
         let tabs = session.previewTabs(preferredSpace: preferredSpace)
         self.init(kind: .live(session.id), name: session.name, tabCount: tabs.count,
                   icon: session.icon, tabTitles: tabs.map(\.workspacePreviewLabel))
+        if hasGeneratedName { suggestedTitle = WorkspaceStudy.suggestion(tabs) }
     }
 }
 
@@ -331,8 +347,12 @@ extension AppModel {
 
 private extension Tab {
     var workspacePreviewLabel: String {
-        guard let edition = scriptureEditionLabel else { return navigationLabel }
-        return "\(navigationLabel) (\(edition))"
+        var label = navigationLabel
+        if tabType != .note, let location = studyLocation, !label.localizedStandardContains(location) {
+            label = location.hasPrefix(label + ":") ? location : label + " · " + location
+        }
+        guard let edition = scriptureEditionLabel else { return label }
+        return "\(label) (\(edition))"
     }
 }
 

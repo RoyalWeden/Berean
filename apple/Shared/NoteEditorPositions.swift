@@ -3,7 +3,7 @@ import Foundation
 
 /// A transient location in the editor's actual TextKit storage. Never put the note
 /// or its selection in tab history, defaults, or the synchronized workspace.
-struct NoteEditorPosition {
+struct NoteEditorPosition: Equatable {
     let selection: NSRange
     let offsetY: CGFloat
     private let fingerprint: SHA256.Digest
@@ -59,8 +59,8 @@ struct NoteEditorPosition {
     }
 
     @MainActor final class Anchor {
-        private weak var owner: (any NoteEditorPositionSource)?
-        private var position: NoteEditorPosition?
+        fileprivate weak var owner: (any NoteEditorPositionSource)?
+        fileprivate var position: NoteEditorPosition?
 
         func attach(_ editor: any NoteEditorPositionSource, text: String) -> NoteEditorPosition? {
             // SwiftUI can mount the returning view before dismantling the old one.
@@ -97,5 +97,14 @@ struct NoteEditorPosition {
     func clear() {
         anchors.removeAll()
         order.removeAll()
+    }
+
+    /// Duplicate review must not discard a separate editing location. A mounted
+    /// editor can still move or be composing, so never treat it as interchangeable.
+    /// Inspection must not hash a live draft or promote a cache entry.
+    func sameBookmark(workspaceID: String, noteID: String, firstTab: String, secondTab: String) -> Bool {
+        let first = anchors[Key(workspaceID: workspaceID, tabID: firstTab, noteID: noteID)]
+        let second = anchors[Key(workspaceID: workspaceID, tabID: secondTab, noteID: noteID)]
+        return first?.owner == nil && second?.owner == nil && first?.position == second?.position
     }
 }

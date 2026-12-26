@@ -49,6 +49,22 @@ precondition(initial !== anchor("other"))
 precondition(initial !== anchor("w", "other"))
 precondition(initial !== anchor("w", "t", "other"))
 precondition(positions.anchor(workspaceID: "w", tabID: "", noteID: "sticky") == nil)
+@MainActor func interchangeable() -> Bool {
+    positions.sameBookmark(workspaceID: "w", noteID: "n", firstTab: "t", secondTab: "other")
+}
+precondition(!interchangeable())
+let copy = anchor("w", "other")
+let other = Editor()
+_ = copy.attach(other, text: body)
+other.position = saved
+precondition(!interchangeable())
+copy.detach(other)
+precondition(interchangeable())
+_ = copy.attach(other, text: body)
+other.position = NoteEditorPosition(text: body, selection: range, offsetY: 250)
+copy.detach(other)
+precondition(!interchangeable())
+precondition(positions.sameBookmark(workspaceID: "elsewhere", noteID: "n", firstTab: "t", secondTab: "other"))
 let restored = anchor().attach(returning, text: body)
 precondition(restored?.selection == range && restored?.offsetY == 277.5)
 returning.position = caret
