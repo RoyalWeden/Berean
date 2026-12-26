@@ -1,6 +1,8 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
-December 26 · CC72. Owner requested broad design review before further major UI changes. The [design review](DESIGN-REVIEW-2026-12-26.md) contains proposals only. Keep the source document type distinct from its storage space. Do not persist gesture preview images. Close iPhone study sheets before replacing the owning document. Voice-only scope and PDF deferral continue.
+**December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
+
+December 26 · CC72. Owner requested broad design review before further major UI changes. The [design review](DESIGN-REVIEW-2026-12-26.md) records the original proposal. Keep the source document type distinct from its storage space. Do not persist gesture preview images. Close iPhone study sheets before replacing the owning document. Voice-only scope and PDF deferral continue.
 
 December 22 · Voice is the only permitted AI. Keep legacy conversation records. Do not reinterpret broad parity as permission to revive nonvoice AI. Limit a follow-up flick to the exact same recently committed chapter visit. Never synthesize missed touches. [CC71](READER-STRESS-2026-12-22.md).
 

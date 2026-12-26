@@ -1,10 +1,13 @@
 # Berean native completion checklist
 
+**December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
+
 ## December 26 · CC72
 
 - [x] [design review](DESIGN-REVIEW-2026-12-26.md) and [surface inventory](DESIGN-SURFACES.md) distinguish live, captured and source-only coverage. No major redesign shipped.
 - [x] Branch eviction, overlap, direct swipes, keyboard result activation and inspector note routing. See [gesture and memory evidence](READER-STRESS-2026-12-22.md).
-- [ ] Record owner decisions before significant changes. Repeat the study, writing, search and compare routes on hardware and at accessibility sizes.
+- [x] Recorded approval for all four groups.
+- [ ] Repeat the study, writing, search and compare routes on hardware and at accessibility sizes.
 - [ ] Complete the uncovered matrix including graph, Trail, draft recovery, active sheet handoffs, Presenter follow near boundaries and mixed pane focus.
 
 **December 22, 2026 · Mac and iPhone · migration active.** Start at [HANDOFF](HANDOFF.md). This is the list of conditions for closing the migration. [Full feature parity](FULL-FEATURE-PARITY.md) holds the legacy inventory and feature IDs. Its older statuses and proposed work can be superseded by owner decisions. Keep this checklist current alongside [TASKS](TASKS.md), [STATUS](STATUS.md) and [the work queue](AI-WORK-QUEUE.md).

@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+**December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
+
 December 22 · [Completion checklist](COMPLETION-CHECKLIST.md) governs release coverage. Voice-only owner scope supersedes historical AI plans. [CC71](READER-STRESS-2026-12-22.md).
 
 The [December 21 interaction audit](INTERACTION-AUDIT-2026-12-21.md) records the selected-verse swipe sequence, QA cleanup, Notes integrity tests, CI simulator startup issue and outstanding CC58–61 work.

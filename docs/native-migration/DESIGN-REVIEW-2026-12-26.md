@@ -1,6 +1,6 @@
 # Berean · Designing for the return trip
 
-December 26, 2026 · Native Mac and iPhone · Decision requested · No redesign implemented
+December 26, 2026 · Native Mac and iPhone · Original proposal · All four groups approved after review
 
 The test I would use for Berean is simple. Start writing about creation, follow a word into Hebrew, compare two accounts, then get back to the exact sentence you were writing. Count how many decisions you had to make about windows, tabs or workspaces. I think the right number is zero.
 
@@ -277,4 +277,4 @@ The detailed [inventory](DESIGN-SURFACES.md) is a test map, not a passed checkli
 3. **Phone study** · D1–3. Contextual row with fixed Go preferred over a permanent navigation row plus a range button. Check the last verse, keyboard, VoiceOver and cancellation on hardware.
 4. **Research tools** · B3, E1–4. Search and precise matches first, then comparison, notes and secondary tools. Preserve all existing capabilities and compatibility.
 
-Approve together, choose individual groups, exclude parts or ask for alternatives. No substantial implementation until owner review. Treat reliability work separately.
+The owner subsequently approved all four groups. See [delivery log](DESIGN-DELIVERY.md) for actual implementation and verification.

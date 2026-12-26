@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
+
 December 26 · CC72. Review groups 1–4 in the [design review](DESIGN-REVIEW-2026-12-26.md) before changing navigation, layouts, search architecture or visual identity. Independent bug work remains in [AI-WORK-QUEUE](AI-WORK-QUEUE.md). Check all [surface inventory](DESIGN-SURFACES.md) gaps with real data fixtures.
 
 **December 22 owner override · voice only.** The native apps must have no AI features except voice. Do not revive Ask Berean, model selection, Ollama, embedding/indexing proposals, generated summaries or answer generation from older tasks. Preserve saved records and deterministic search, links, Study Trail, notes and personal Messages. Keep Berean Voices work, with no Apple voice fallback. See [completion checklist](COMPLETION-CHECKLIST.md) and [reader stress checks](READER-STRESS-2026-12-22.md).

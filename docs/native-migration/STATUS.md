@@ -1,6 +1,8 @@
 # Berean Native Migration — Live Status
 
-December 26 · CC72. Signed eaf1a17a, [design review](DESIGN-REVIEW-2026-12-26.md) delivered for owner decision. Shared 604 and simulator 59 passed, plus a 60-case document and space matrix. No redesign approved. See HANDOFF for build and device limits.
+**December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
+
+December 26 · CC72. Signed eaf1a17a, [design review](DESIGN-REVIEW-2026-12-26.md) delivered for owner decision. Shared 604 and simulator 59 passed, plus a 60-case document and space matrix. Owner subsequently approved all four directions. See HANDOFF for build and device limits.
 
 December 22 · Signed 79d1f7c0. Direct simulator input confirmed grouped selection and Notes history. 604 package and 59 simulator tests. See [completion checklist](COMPLETION-CHECKLIST.md). [CC71](READER-STRESS-2026-12-22.md).
 
