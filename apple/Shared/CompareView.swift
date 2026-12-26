@@ -3495,7 +3495,7 @@ struct CompareView: View {
                     .padding()
                     Divider()
                 }
-                SelectedVersesStrongsView(tabId: tabId, bookId: source.book, chapter: source.chapter,
+                SelectedVersesStrongsView(bookId: source.book, chapter: source.chapter,
                     textId: source.text, verses: detail.selected, openWord: { number, verse in
                         guard separateStudy?.id == detail.id else { return }
                         app.recordStudyStrongsLookup(number, from: source, verse: verse)

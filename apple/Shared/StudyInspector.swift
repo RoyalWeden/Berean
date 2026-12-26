@@ -455,6 +455,26 @@ extension AppModel {
         pane.visit.allNotes = false
     }
 
+    /// Rows and their links can outlive the selection while a query completes.
+    /// Accept only a word in the currently displayed passage and inspector slot.
+    func openStudyWord(_ number: String, verse: Int, from source: StudyPassage, slot: JSString) {
+        let id = source.owner.tab
+        guard !number.isEmpty, source.owner.workspace == currentSessionId, source.words.contains(verse),
+              let tab = activeTab, tab.id == id, tab.tabType == .bible,
+              StudyPanelSlots.lexiconKey(in: tab.state) == slot, tab.state[slot]?.stringValue == nil else { return }
+        if var held = studyPaneVisit(in: id)?.held {
+            guard held == source else { return }
+            held.verse = verse
+            studyPaneState(for: id).visit.held = held
+        } else {
+            guard source.isCurrent(in: self) else { return }
+            focusStudyVerse(verse, in: id, selectedVerses: source.selected, lookup: UUID())
+        }
+        let chapter = ChapterEdition(book: source.book, chapter: source.chapter, text: source.text)
+        recordStudyStrongsLookup(number, from: chapter, verse: verse)
+        navigateLexicon(number, in: id)
+    }
+
     /// Reader and Compare use the same inspector. An explicit study action
     /// should show the passage requested, even after searching All Notes.
     func showPassageStudy(_ tool: InspectorTool, in tabID: String, source: ChapterEdition,
@@ -497,8 +517,10 @@ struct StudyLexiconContent: View {
                              }) : nil)
                 .id(tabId + "|" + lexiconKey.string + "|" + ChapterEdition(reader).key + "|" + id)
         } else if !verses.isEmpty {
-            SelectedVersesStrongsView(tabId: tabId, bookId: source.book, chapter: source.chapter,
-                                      textId: source.text, verses: verses, openSearch: openSearch)
+            SelectedVersesStrongsView(bookId: source.book, chapter: source.chapter,
+                                      textId: source.text, verses: verses, openWord: { number, verse in
+                app.openStudyWord(number, verse: verse, from: source, slot: lexiconKey)
+            }, openSearch: openSearch)
         } else {
             let edition = ChapterEdition(book: source.book, chapter: source.chapter, text: source.text)
             StudyWordPrompt(edition: edition, openSearch: openSearch)
@@ -1656,12 +1678,11 @@ import BereanReference
 /// Selected verses with inline Strong's links, shown in the Lexicon pane until an entry is open.
 struct SelectedVersesStrongsView: View {
     @Environment(AppModel.self) private var app
-    let tabId: String
     let bookId: String
     let chapter: Int
     let textId: String
     let verses: [Int]
-    var openWord: ((String, Int) -> Void)?
+    let openWord: (String, Int) -> Void
     let openSearch: () -> Void
     @State private var rows: [(verse: Int, tokens: [StudyToken])] = []
     @State private var loaded: String?
@@ -1745,8 +1766,7 @@ struct SelectedVersesStrongsView: View {
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == "berean-lexicon" else { return .systemAction }
             let id = String(url.absoluteString.dropFirst("berean-lexicon:".count))
-            if let openWord { openWord(id, verse) }
-            else { app.navigateLexicon(id, in: tabId) }
+            openWord(id, verse)
             return .handled
         })
     }

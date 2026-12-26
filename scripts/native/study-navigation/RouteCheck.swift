@@ -36,6 +36,21 @@ enum StudyRouteCheck {
         remount(first: true)
         guard let original = app.activeTab else { expect(false, "missing Compare tab"); return }
         let key = StudyPanelSlots.lexiconKey(in: original.state)
+        app.clearLexiconEntry(in: tab, key: key)
+        let first = StudyPassage(app, tab: tab, reader: anchor)
+        app.openStudyWord("H3068", verse: 3, from: first, slot: key)
+        let firstLookup = app.studyLookupID(in: tab, state: anchor)
+        let second = StudyPassage(app, tab: tab, reader: anchor)
+        expect(second.words == [3, 5] && second.verse == 3 && firstLookup != nil, "Words lost its first occurrence")
+        app.goBackInLexicon(tabId: tab, key: key)
+        app.openStudyWord("H3068", verse: 5, from: first, slot: key)
+        expect(app.activeTab?.state[key] == nil, "outdated Words list claimed the next lookup")
+        app.openStudyWord("H3068", verse: 4, from: second, slot: key)
+        expect(app.activeTab?.state[key] == nil, "Words accepted a verse outside the selection")
+        app.openStudyWord("H3068", verse: 5, from: second, slot: key)
+        expect(app.studyVerse(in: tab, state: anchor) == 5 && app.studySelectedVerses(in: tab, state: anchor) == [3, 5]
+               && app.studyLookupID(in: tab, state: anchor) != firstLookup, "Words conflated two occurrences")
+        app.goBackInLexicon(tabId: tab, key: key)
         func openGreek() {
             guard let state = app.activeTab?.state,
                   let column = CompareColumn.resolved(in: state).first(where: { $0.text == "lxx" }),
@@ -120,7 +135,17 @@ enum StudyRouteCheck {
         app.setReaderCompareMode(false)
         expect(app.studyPaneVisit(in: tab)?.held == held && app.activeTab?.state[key]?.stringValue?.string == "G2962",
                "removing a column or leaving Compare changed a held definition")
+        app.goBackInLexicon(tabId: tab, key: key)
+        guard let reader = app.activeReaderState else { expect(false, "no live reader after leaving Compare"); return }
+        let live = StudyPassage(app, tab: tab, reader: reader)
+        app.openStudyWord("G5101", verse: 1, from: held, slot: key)
+        expect(app.activeTab?.state[key]?.stringValue?.string == "G5101" &&
+               StudyPassage(app, tab: tab, reader: reader) == live,
+               "held Words link changed the live reader")
         app.studyPaneState(for: tab).visit.held = nil
+        app.clearLexiconEntry(in: tab, key: key)
+        app.openStudyWord("G5101", verse: 1, from: held, slot: key)
+        expect(app.activeTab?.state[key] == nil, "old held word wrote after Follow")
         #else
         app.setReaderCompareMode(false)
         #endif
