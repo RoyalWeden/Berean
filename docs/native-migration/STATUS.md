@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74i.** Chapter filter recovery and partial-row returns landed on the draft branch. Actual Mac wheel and iPhone filter checks passed. Signed build and device status are tracked separately in HANDOFF. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74h.** Both editors passed the mounted exact-draft, failed-update and retry checks. The route matrix is green at 1,080 Mac and 1,006 iPhone checks. Mac Compare now excludes unrelated wheel input. This is isolated QA. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74g.** Return paths for iPhone note links, interrupted chapter turns and partial Mac Presenter changes now have running-app checks. No sync, production library, signing or merge changes. [Evidence](DESIGN-DELIVERY.md).

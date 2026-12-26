@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74i.** Repeat rapid anchored scroll changes under varied load and reflow. Use the isolated workspace for live pane focus, drop, memory and duplicate-editor tests. Keep physical phone checks separate. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74h.** Keep the archived-tab retry, rejected Ctrl-Tab, cross-workspace departure and both invalid-link paths in the release gate. Follow up on Compare lazy measurement drift and Search In incompatibilities. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74g.** Resolve rejected Notes saves across all departure routes and the stale external byte refresh. Recheck long independent Mac Compare returns after a real scroll. Next address stale Search In chapter choices, incompatible groups, and the explicit legacy KJV catalog. Keep physical phone flicks and two-display verification open. [Evidence](DESIGN-DELIVERY.md).

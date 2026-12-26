@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74i.** Narrowing a search must be reversible within the same picker. For equal text layouts, restore a partial verse with a row-relative anchor on the first pass and verify against measured geometry. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74h.** Check a user-initiated departure once, before any tab or workspace mutation. Structural selection after a successful check must finish the operation. Resolve internal links before dismissing the originating sheet. Preserve exact note bytes and translate equivalent spellings at character boundaries. Restrict local wheel monitors to the intersection of bounds and visibleRect. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74g.** An inline note visit owns an ephemeral route on its history entry. Draft text remains in the editor’s existing persistence path. Keep unchanged audience columns mounted only for the same workspace, tab, owner, column identity and destination. Changing wording always invalidates prepared text. Compare uses the named picker margin for the first readable line and the already inset native container height for its actual end. Only a short independent column can directly drive its own audience pane. A restoration measurement has different intent from operator movement. [Evidence](DESIGN-DELIVERY.md).

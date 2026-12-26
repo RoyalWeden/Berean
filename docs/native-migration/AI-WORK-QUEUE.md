@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74i.** Codex owns Mac split interaction, large workspaces and the rapid scroll fixture. Claude can independently check VoiceOver edition values, real phone chapter selection and multi-display audience motion. Keep PDF and non-voice AI out of scope. Read HANDOFF before editing and update it with every verified change. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74h.** Codex owns precise long-column restoration and Search In. Claude can independently verify a rejected save in a paired Mac editor, VoiceOver on bad verse-sheet links, and trackpad momentum on a second display. Start with HANDOFF and the isolated fixture instructions. Add each result, revision, installation state and unfinished check as you go. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74g.** Codex owns blocked note departures, canonical editor reloads, long Compare and Search In. Claude can verify VoiceOver and very large text in both verse-note entry paths, a changed saved revision, and the short-column wheel on a second display. Start with HANDOFF and the [reproduction steps](../../scripts/native/study-navigation/README.md), then record results and build status after every material change. [Evidence](DESIGN-DELIVERY.md).
