@@ -82,6 +82,35 @@ enum StudyRouteCheck {
                 expect(place() == end, "\(path) forward \(place()) expected \(end)")
             }
         }
+        // The reader can be following John 1:1–3 while My Notes is focused
+        // on an independent range. The chapter arrows mutate the same tab.
+        app.visitScripture(passage)
+        app.setReaderStudyPanelOpen(true)
+        app.focusStudyVerse(7, in: target.id, selectedVerses: [7, 9])
+        app.update(target.id) { tab in
+            var state = BibleState(tab.state)
+            state.chapter = 2
+            state.verse = nil
+            state.endVerse = nil
+            tab.state = state.merged(into: tab.state)
+        }
+        if let state = app.activeReaderState {
+            expect(state.chapter == 2 && app.studyVerse(in: target.id, state: state) == nil
+                && app.studySelectedVerses(in: target.id, state: state).isEmpty, "next chapter inherited inspector focus")
+        } else { expect(false, "next chapter lost the reader") }
+        app.focusStudyVerse(5, in: target.id, selectedVerses: [5])
+        app.goBack()
+        if let state = app.activeReaderState {
+            expect(state.chapter == 1 && state.verse == 1 && state.endVerse == 3, "Back lost reader range")
+            expect(app.studyVerse(in: target.id, state: state) == 7
+                && app.studySelectedVerses(in: target.id, state: state) == [7, 9], "Back lost independent study focus")
+        } else { expect(false, "Back lost chapter one") }
+        app.goForward()
+        if let state = app.activeReaderState {
+            expect(state.chapter == 2 && app.studyVerse(in: target.id, state: state) == 5
+                && app.studySelectedVerses(in: target.id, state: state) == [5], "Forward lost independent study focus")
+        } else { expect(false, "Forward lost chapter two") }
+        expect(app.activeTab?.id == target.id && app.session.allTabs.count == count, "extra tab during chapter visits")
         // Opening an inspector match must not lose a query, the actual note
         // identity or a held passage when the same tab becomes an editor.
         app.visitScripture(passage)

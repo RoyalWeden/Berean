@@ -1485,9 +1485,6 @@ final class AppModel {
             }
             let locationChanged = (recordHistory || studyVerseFocus[tabId] != nil)
                 && Self.location(before) != Self.location(after)
-            if locationChanged, studyVerseFocus[tabId] != nil {
-                studyVerseFocus.removeValue(forKey: tabId)
-            }
             if recordHistory, locationChanged {
                 if scriptureHistoryRestore?.tabID == tabId { scriptureHistoryRestore = nil }
                 if let restore = compareHistoryRestore, restore.tabID == tabId {
@@ -1502,6 +1499,11 @@ final class AppModel {
                 }
                 recordHistoryLocation(historyLocation(before), in: tabId, limit: tabNavMaxStack,
                                       capturePreview: capturePreview, sourceGeneration: sourceGeneration)
+            }
+            // Chapter steps mutate the reader in place. The outgoing inspector
+            // can be studying a different range, so snapshot it before clearing.
+            if locationChanged, studyVerseFocus[tabId] != nil {
+                studyVerseFocus.removeValue(forKey: tabId)
             }
             if Self.pdfDocumentID(in: before) != Self.pdfDocumentID(in: after) {
                 invalidatePdfDocument(for: tabId)
