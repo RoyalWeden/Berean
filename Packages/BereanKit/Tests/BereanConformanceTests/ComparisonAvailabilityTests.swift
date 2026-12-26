@@ -24,4 +24,25 @@ struct ComparisonAvailabilityTests {
         #expect(await service.comparisonEditions(forBook: "JON", chapter: 2, from: "lxx",
                                                  candidates: ["lxx", "kjva"]) == ["lxx", "kjva"])
     }
+
+    @Test func checksActualChapterRowsIncludingProloguesAndGaps() async {
+        #expect(await service.comparisonEditions(forBook: "SIR", chapter: 0, from: "kjva",
+                                                 candidates: ["lxx", "missing", "kjva"]) == ["lxx", "kjva"])
+        #expect(await service.hasChapter("SIR", 0))
+        #expect(!(await service.hasChapter("SIR", 0, textId: "missing")))
+        #expect(await service.hasChapter("JOSA", 15, textId: "lxx"))
+        #expect(!(await service.hasChapter("JOSA", 16, textId: "lxx")))
+        #expect(await service.hasChapter("JOSA", 18, textId: "lxx"))
+    }
+
+    @Test(.enabled(if: dataFile("lxx_brenton") != nil, "Brenton corpus absent"))
+    func mapsLetterOfJeremiahToTheStoredAddressInEachEdition() async {
+        let service = BibleService(resolvePath: { dataFile($0 == "lxx" ? "lxx_brenton" : $0) })
+        #expect(await service.comparisonEditions(forBook: "BAR", chapter: 6, from: "kjva",
+                                                 candidates: ["lxx", "kjva", "lxx"]) == ["lxx", "kjva"])
+        #expect(await service.comparisonEditions(forBook: "LJE", chapter: 1, from: "lxx",
+                                                 candidates: ["kjva", "lxx"]) == ["kjva", "lxx"])
+        #expect(!(await service.hasChapter("BAR", 6, textId: "lxx")))
+        #expect(!(await service.hasChapter("LJE", 1, textId: "kjva")))
+    }
 }

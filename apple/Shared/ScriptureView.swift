@@ -382,8 +382,7 @@ extension AppModel {
 
     func installedCounterpart(of source: ChapterEdition) async -> ChapterEdition? {
         guard let target = source.counterpart else { return nil }
-        let chapters = await bible.chapterNumbers(target.book, textId: target.text)
-        return chapters.contains(target.chapter) ? target : nil
+        return await bible.hasChapter(target.book, target.chapter, textId: target.text) ? target : nil
     }
 
     func switchChapterEdition(in tabId: String, from source: ChapterEdition, to fallback: ChapterEdition,

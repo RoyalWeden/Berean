@@ -70,6 +70,14 @@ public actor BibleService {
         return ((try? db.query("SELECT DISTINCT chapter FROM verses WHERE book_id = ? ORDER BY chapter", [.text(bookId)])) ?? []).compactMap { $0.values[0].int }
     }
 
+    /// Whether this edition has a verse at the exact stored chapter address.
+    public func hasChapter(_ bookId: String, _ chapter: Int, textId: String = "kjva") -> Bool {
+        guard let db = db(textId) else { return false }
+        let row = (try? db.query("SELECT chapter FROM verses WHERE book_id = ? AND chapter = ? LIMIT 1",
+                                 [.text(bookId), .integer(Int64(chapter))]))?.first
+        return row?.values[0].int == chapter
+    }
+
     private func maxChapters(_ db: SQLiteConnection, _ textId: String) -> [String: Int] {
         if let c = maxChaptersCache[textId] { return c }
         var m: [String: Int] = [:]
@@ -89,7 +97,7 @@ public actor BibleService {
             let text = JSText.lower(JSText.trim(candidate))
             guard !text.isEmpty, seen.insert(text).inserted else { return nil }
             let mapped = PassageAliases.map(bookId, chapter: chapter, from: sourceText, to: text)
-            return chapterNumbers(mapped.bookId, textId: text).contains(mapped.chapter) ? text : nil
+            return hasChapter(mapped.bookId, mapped.chapter, textId: text) ? text : nil
         }
     }
 
