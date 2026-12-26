@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Build and atomically install only the signed native Mac development app."""
 import argparse
+from contextlib import contextmanager
 import ctypes
+import fcntl
 import os
 from pathlib import Path
 import plistlib
+import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -53,36 +58,113 @@ def require_idle(target):
                          "After saving and quitting the app, run npm run native:mac:install -- --built")
 
 
+@contextmanager
+def installation_lock():
+    # Both checkouts publish the same development identity. Use one per-user
+    # advisory lock without locking /Applications or any other app's bundle.
+    # Leave the empty marker in the temporary directory. Removing the name
+    # while a contender has it open creates two independently locked files.
+    lock = Path(tempfile.gettempdir()) / (IDENTITY + ".install.lock")
+    fd = os.open(lock, os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        metadata = os.fstat(fd)
+        if metadata.st_uid != os.geteuid() or not stat.S_ISREG(metadata.st_mode):
+            raise ValueError("The development app's update lock is unavailable.")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Another Mac installer is running. Recheck the installed app before retrying.") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+def identity(path):
+    try:
+        stat = path.lstat()
+        return stat.st_dev, stat.st_ino
+    except FileNotFoundError:
+        return None
+
+
 def install(product, target):
+    with installation_lock():
+        install_locked(product, target)
+
+
+def install_locked(product, target):
     expected = verify(product)
     replacing = os.path.lexists(target)
+    prior_identity = identity(target)
     if replacing:
         prior = verify(target)
         if prior == expected:
             print(f"Already up to date — {target}")
             return
         require_idle(target)
-    with tempfile.TemporaryDirectory(prefix=".berean-update-", dir=target.parent) as tmp:
-        staged = Path(tmp) / target.name
+    tmp = Path(tempfile.mkdtemp(prefix=".berean-update-", dir=target.parent))
+    cleanup = True
+    try:
+        staged = tmp / target.name
         subprocess.run(["/usr/bin/ditto", product, staged], check=True)
         if verify(staged) != expected:
             raise ValueError("The staged application differs from the build. Nothing installed.")
         # Staging is slow on some disks. The user can open the old app, or a
         # second installer can finish, while this copy is in progress.
         if replacing:
-            if verify(target) != prior:
+            if identity(target) != prior_identity or verify(target) != prior:
                 raise ValueError("The installed application changed during staging. Recheck it before updating.")
             require_idle(target)
-        publish(staged, target, replacing)
+        staged_identity = identity(staged)
+        if staged_identity is None:
+            raise ValueError("The staged application disappeared before installation.")
+        # From this point an interruption may leave the previous app in tmp.
+        # Never remove tmp until the exchange or its reversal is confirmed.
+        cleanup = False
         try:
+            publish(staged, target, replacing)
+            if identity(target) != staged_identity or (replacing and identity(staged) != prior_identity):
+                raise ValueError("The installed application changed during publication.")
             if verify(target) != expected:
                 raise ValueError("The installed application differs from the build.")
-        except BaseException:
-            if replacing:
-                publish(staged, target, True)
-            else:
-                publish(target, staged, False)
+            if identity(target) != staged_identity or (replacing and identity(staged) != prior_identity):
+                raise ValueError("The installed application changed during verification.")
+            cleanup = True
+        except BaseException as failure:
+            # renamex_np failed before moving our verified copy. No previous
+            # application can be at the staging path, so it is safe to tidy up.
+            if identity(staged) == staged_identity:
+                cleanup = True
+                raise
+            try:
+                # Only reverse our own publication. A third party may have changed
+                # the destination after the exchange.
+                if identity(target) != staged_identity:
+                    raise ValueError("The destination no longer contains this installation.")
+                displaced_identity = identity(staged) if replacing else None
+                if replacing and displaced_identity is None:
+                    raise ValueError("The displaced application is missing.")
+                if replacing:
+                    publish(staged, target, True)
+                    if identity(target) != displaced_identity or identity(staged) != staged_identity:
+                        raise ValueError("The rollback could not be confirmed.")
+                else:
+                    publish(target, staged, False)
+                    if identity(staged) != staged_identity:
+                        raise ValueError("The removal could not be confirmed.")
+                cleanup = True
+            except BaseException as rollback_failure:
+                message = (f"Installation or rollback failed. Preserved recovery directory: {tmp}. "
+                           f"Inspect {staged} and {target} before retrying. "
+                           f"Rollback error: {rollback_failure}")
+                if isinstance(failure, (KeyboardInterrupt, SystemExit)):
+                    print(message, file=sys.stderr)
+                    raise failure
+                raise ValueError(message) from failure
             raise
+    finally:
+        if cleanup:
+            shutil.rmtree(tmp)
     print(f"{'Updated' if replacing else 'Installed'} — {target}")
     print('Quit older development copies before opening the app from Applications.')
 
