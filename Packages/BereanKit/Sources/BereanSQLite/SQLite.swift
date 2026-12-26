@@ -103,6 +103,19 @@ public final class SQLiteConnection: @unchecked Sendable {
     public func query(_ sql: String, _ params: [SQLiteValue] = [],
                       matching predicate: ((SQLiteRow) -> Bool)? = nil, limit: Int? = nil) throws(SQLiteError) -> [SQLiteRow] {
         if let limit, limit <= 0 { return [] }
+        var rows: [SQLiteRow] = []
+        try visitRows(sql, params) { row in
+            guard predicate?(row) ?? true else { return true }
+            rows.append(row)
+            return rows.count != limit
+        }
+        return rows
+    }
+
+    /// Visit one decoded row at a time. Return false to stop early. The
+    /// statement is finalized on every exit, including cancellation by a caller.
+    package func visitRows(_ sql: String, _ params: [SQLiteValue] = [],
+                           _ visit: (SQLiteRow) -> Bool) throws(SQLiteError) {
         guard let handle else { throw SQLiteError(code: SQLITE_MISUSE, message: "closed") }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
@@ -122,7 +135,6 @@ public final class SQLiteConnection: @unchecked Sendable {
         }
         let n = sqlite3_column_count(stmt)
         let columns = (0..<n).map { String(cString: sqlite3_column_name(stmt, $0)) }
-        var rows: [SQLiteRow] = []
         while true {
             let rc = sqlite3_step(stmt)
             if rc == SQLITE_DONE { break }
@@ -141,12 +153,8 @@ public final class SQLiteConnection: @unchecked Sendable {
                 default: values.append(.null)
                 }
             }
-            let row = SQLiteRow(columns: columns, values: values)
-            guard predicate?(row) ?? true else { continue }
-            rows.append(row)
-            if rows.count == limit { break }
+            guard visit(SQLiteRow(columns: columns, values: values)) else { break }
         }
-        return rows
     }
 
     /// `hasColumn` (src/platform/db/DatabaseAdapter.ts), cached per table.
