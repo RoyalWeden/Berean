@@ -586,3 +586,25 @@ Historical working state; current summaries and focused reports supersede runtim
 **Reader.** Chapter swipes track the finger. The destination stays visible in a floating capsule while the page moves. Test cancelling and quickly starting Back, then the reverse. The Mac now keeps the last verse stationary when clearing a selection. See [gesture and selection evidence](INTERACTION-AUDIT-2026-12-22.md) including the Device Hub limitation and CC69 sticky and split work. Mac sticky shortcuts remain ⌘T or ⌘L then `new sticky` or `sticky morning`.
 
 **Next owners.** Claude can verify physical gestures, screen rotation, large type, selected verses, copy/Back, menu focus, competing sticky windows and split edge releases. Codex owns memory measurements, launch softness, Presenter and split continuity, cold chapter previews and neural playback entry points. See [split design](TAB-SPLIT-DESIGN.md). Both agents must continually refresh this checkpoint, CURRENT-STATE, queue and evidence, verify signed builds and supply launch commands. Restore input before leaving. Keep separate build outputs. Defer PDFs and Apple voices. Check CI on draft 24. Never merge, retarget or mark ready. Owner order remains 22 → retarget and green 23 → 24.
+
+
+## December 22 · HANDOFF before CC72
+
+**Migration ACTIVE · December 22 · CC71.** [Full completion checklist](COMPLETION-CHECKLIST.md) · [Gesture and memory evidence](READER-STRESS-2026-12-22.md). Signed source `79d1f7c0` ready in ~/Berean-native. Quit previous Dev Mac first. From that folder run `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app` or connect and unlock iPhone for `npm run native:ios:device`. Mac, device and simulator builds passed. 604 package tests and 59 targeted simulator tests passed. No physical installation, production data access, identity or sync changes. Device Hub restored, keyboard capture off.
+
+**Owner override.** No AI in either native app except voice. 6c8841e9 removed Ask Berean. Preserve saved messages, citations and compatibility. Do not reintroduce model settings, generated answers, embeddings or AI ingestion from older lists. Continue Berean Voices, no Apple voice fallback. PDF expansion deferred.
+
+**Reader.** a508644d and 79d1f7c0 addressed cold previews, missing reader after cache eviction, rapid chapter flicks and preview memory. Device Hub final run recorded 50 chapter commits and 34 history moves including LXX and Notes. One extreme identical eight-flick burst advanced seven times. See evidence before claiming complete. No physical gesture, haptic or frame-rate claims.
+
+**Next owners.** Claude can test hardware input, copy/Back, rotation, Reduce Motion, sticky menu focus and split edge releases. Codex owns remaining burst analysis, profiling selection and transient Mac footprint, Presenter, launch and split continuity. Both must continually update this checkpoint, CURRENT-STATE, checklist, queue and evidence, prepare signed builds, include launch commands and restore input before leaving. Use separate build outputs. Check CI on draft 24. Never merge, retarget or mark ready. Owner order remains 22 → retarget and green 23 → 24.
+
+
+## December 22 · CURRENT-STATE before CC72
+
+**Migration ACTIVE · December 22 · CC71.** [Full completion checklist](COMPLETION-CHECKLIST.md) · [Gesture and memory evidence](READER-STRESS-2026-12-22.md). Signed source `79d1f7c0` ready in ~/Berean-native. Quit previous Dev Mac first. From that folder run `open build/apple/DerivedData/Build/Products/Debug/BereanMac.app` or connect and unlock iPhone for `npm run native:ios:device`. Mac, device and simulator builds passed. 604 package tests and 59 targeted simulator tests passed. No physical installation, production data access, identity or sync changes. Device Hub restored, keyboard capture off.
+
+**Owner override.** No AI in either native app except voice. 6c8841e9 removed Ask Berean. Preserve saved messages, citations and compatibility. Do not reintroduce model settings, generated answers, embeddings or AI ingestion from older lists. Continue Berean Voices, no Apple voice fallback. PDF expansion deferred.
+
+**Reader.** a508644d and 79d1f7c0 addressed cold previews, missing reader after cache eviction, rapid chapter flicks and preview memory. Device Hub final run recorded 50 chapter commits and 34 history moves including LXX and Notes. One extreme identical eight-flick burst advanced seven times. See evidence before claiming complete. No physical gesture, haptic or frame-rate claims.
+
+**Next owners.** Claude can test hardware input, copy/Back, rotation, Reduce Motion, sticky menu focus and split edge releases. Codex owns remaining burst analysis, profiling selection and transient Mac footprint, Presenter, launch and split continuity. Both must continually update this checkpoint, CURRENT-STATE, checklist, queue and evidence, prepare signed builds, include launch commands and restore input before leaving. Use separate build outputs. Check CI on draft 24. Never merge, retarget or mark ready. Owner order remains 22 → retarget and green 23 → 24.

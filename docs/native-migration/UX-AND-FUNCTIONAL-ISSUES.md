@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+December 26 · CC72. Reproduced and addressed a stalled chapter transition, Mac result-key failure, misleading zero count, orphaned iPhone study sheet and cross-space workspace labels. Open issues include quoted phrase over-highlighting, upper status overlap, duplicate return paths, mixed-pane focus, paired-mode access to document controls, ambiguous Compare ownership, control occlusion and Presenter end motion. See the [design review](DESIGN-REVIEW-2026-12-26.md) for evidence.
+
 December 22 · Cold previews recovered at all six cache clears. Notes history works in compact Device Hub. Investigate occasional missed identical burst input and profile Mac transient footprint. Keep hardware and actual frame timing open. [CC71](READER-STRESS-2026-12-22.md).
 
 December 22 · Resolved the preview jumping to full width at the release threshold and embedding a retracting card in Back. Direct simulator drag outcome still unconfirmed. [CC70](INTERACTION-AUDIT-2026-12-22.md).

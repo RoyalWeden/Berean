@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+December 26 · CC72. 683b6df9 fixed stale gesture completion and released abandoned previews. 43680548 fixed Mac result keys and short queries. 7e7b991a fixed iPhone inspector routing, snapshot directions and reference counts. eaf1a17a fixed mislabeled cross-space tabs and resigned editing focus on tab browsing. See [design review](DESIGN-REVIEW-2026-12-26.md) and [gesture and memory evidence](READER-STRESS-2026-12-22.md).
+
 December 22 · Removed Ask Berean, retained saved conversations. Improved rapid swipes, evicted chapter recovery and pressure behavior. Added the completion checklist and measured both native readers. [CC71](READER-STRESS-2026-12-22.md).
 
 December 22 · Chapter cards follow the finger with a fixed destination label. Mac keeps its end scroll range through selection changes and reuses verse groups while animating. [CC70](INTERACTION-AUDIT-2026-12-22.md).

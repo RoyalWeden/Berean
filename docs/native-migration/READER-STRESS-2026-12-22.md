@@ -29,3 +29,31 @@ Use compact window mode. Verify the visible screen boundary and scale, then conf
 - Six edge Back swipes from 23 reached 29 in that trail. Six Forward returned to 23. Short drags stayed at 23. Eight alternating chapter directions ended at 23. Tapped the text of Genesis 23 verses 2 and 3, saw the grouped outline and action bar, swiped to 24 and used Back to restore both selections. Ten alternating Forward and Back gestures returned to the selected group.
 - From the More menu switched to LXX. Four chapter swipes advanced Genesis 23 to 27. Four Back swipes returned to 23. Two previous-chapter gestures reached 21. Go → Notes stayed at 23 open tabs. Left edge returned to LXX Genesis 21, right edge to Notes. Another five alternating gestures ended on LXX 21. This resolves the CC70 uncertainty about the Notes edge for the tested fixture. Restored Device Hub's prior device selection and window mode, with keyboard capture off.
 - Test limitations include unmeasured frame pacing and haptics, actual physical phone behavior, pressure during an active swipe, long-press text handles and rotation. Simulator movement is coalesced and exact timings vary. Retain the version and workspace guards. A stale touch must never advance an unrelated location.
+
+## CC72 · Branch ownership and rapid gestures · December 26
+
+The isolated 23-tab simulator exercise walked 48 Genesis chapters, selected verse 2 on alternating visits, backed up 40 entries, then branched to chapter 50. Compare the before and after traces under ignored `build/apple/cc72/{A,B}.txt`. A cache keyed by destination can attach a different visit’s pixels or keep the abandoned Forward stack alive. In 683b6df9 the entry owns its compressed image and the bounded eviction order uses weak references. No image goes into sync or persistent tab state.
+
+| Sample | Before | After |
+|---|---:|---:|
+| Back preview hits | 21/40 | 40/40 |
+| Retained previews after branching | 41 | 2 |
+| Compressed bytes after branching | 9,811,020 | 472,369 |
+| Footprint after branching, KiB | 55,602 | 55,058 |
+| Resident size after branching, KiB | 451,312 | 454,464 |
+| Synchronous move median / p95, ms, 87 samples | 41.35 / 61.23 | 35.40 / 39.36 |
+| After explicit pressure cleanup | 1 image | 1 image |
+
+These are individual simulator samples. They demonstrate fewer abandoned bytes, not lower app-wide RSS or a frame-time guarantee. Repeat on hardware, including accessibility sizes and note drafts.
+
+Direct testing reproduced an old heading after a committed swipe twice. The completion fallback and visit validation now protect accepted moves against lost completion callbacks and overlapping history. The instrumented overlap run ended with 12 chapter changes and 36 history moves. A separate Device Hub sequence went Genesis 2 → 10 in eight swipes, eight Back, eight Forward, six reversal pairs, then selected 2 and 3, cancelled a short drag, advanced and went Back to the selection. `first-direct.json` recorded 9 chapter commits, 1 cancellation and 29 history commits. See `races3.txt` for the separate overlap run. Development-only trace drivers stayed out of the signed deliverables.
+
+Repeat the standalone checks from the repository root using a distinct writable output folder.
+
+```sh
+mkdir -p build/apple/reader-check
+xcrun swiftc apple/BereanIOS/NavigationPageStore.swift Packages/BereanKit/Sources/BereanWorkspace/TabNavigation.swift scripts/native/navigation-pages/main.swift -o build/apple/reader-check/pages
+build/apple/reader-check/pages
+xcrun swiftc apple/Shared/HorizontalNavigationIntent.swift scripts/native/horizontal-navigation/main.swift -o build/apple/reader-check/gestures
+build/apple/reader-check/gestures
+```

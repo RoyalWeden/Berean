@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+December 26 · CC72. Signed eaf1a17a, [design review](DESIGN-REVIEW-2026-12-26.md) delivered for owner decision. Shared 604 and simulator 59 passed, plus a 60-case document and space matrix. No redesign approved. See HANDOFF for build and device limits.
+
 December 22 · Signed 79d1f7c0. Direct simulator input confirmed grouped selection and Notes history. 604 package and 59 simulator tests. See [completion checklist](COMPLETION-CHECKLIST.md). [CC71](READER-STRESS-2026-12-22.md).
 
 December 22 · Signed 1973ee43. Chapter and history preview handoff checked on simulator. End selection checked in Mac QA. 604 package tests and 59 simulator tests passed. [CC70](INTERACTION-AUDIT-2026-12-22.md).

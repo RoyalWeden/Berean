@@ -1,5 +1,12 @@
 # Berean native completion checklist
 
+## December 26 · CC72
+
+- [x] [design review](DESIGN-REVIEW-2026-12-26.md) and [surface inventory](DESIGN-SURFACES.md) distinguish live, captured and source-only coverage. No major redesign shipped.
+- [x] Branch eviction, overlap, direct swipes, keyboard result activation and inspector note routing. See [gesture and memory evidence](READER-STRESS-2026-12-22.md).
+- [ ] Record owner decisions before significant changes. Repeat the study, writing, search and compare routes on hardware and at accessibility sizes.
+- [ ] Complete the uncovered matrix including graph, Trail, draft recovery, active sheet handoffs, Presenter follow near boundaries and mixed pane focus.
+
 **December 22, 2026 · Mac and iPhone · migration active.** Start at [HANDOFF](HANDOFF.md). This is the list of conditions for closing the migration. [Full feature parity](FULL-FEATURE-PARITY.md) holds the legacy inventory and feature IDs. Its older statuses and proposed work can be superseded by owner decisions. Keep this checklist current alongside [TASKS](TASKS.md), [STATUS](STATUS.md) and [the work queue](AI-WORK-QUEUE.md).
 
 An open box means evidence or implementation is still needed. It does not imply the feature is missing. Unless a platform is named, check both. For every closure, link a dated record with source revision, platform, OS, device or simulator, fixture, actions, expected and observed result, and remaining limitations. Reopen affected boxes after a regression. Record a deliberate omission separately with its rationale. Never infer a physical phone result from a simulator, a successful build or a direct call into a gesture handler.

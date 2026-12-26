@@ -1,5 +1,10 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC72.** No substantial redesign until the owner reviews the [design review](DESIGN-REVIEW-2026-12-26.md). Take independent reliability checks only until then. Record any approvals or exclusions at the top of HANDOFF and in DECISIONS before resuming. These are assignments for the next session, not external dispatches.
+
+- Claude Code · Reproduce iPhone copy and Back, note → Tabs → workspace → Browse Tabs with software and hardware keyboards, all inspector destination routes and interrupted dismissals. Exercise Reduce Motion and rotation. Retest Mac compact split focus, inactive tab drag and Presenter with unequal displays. Capture actual outcomes by inventory ID.
+- Codex · Audit quoted-phrase highlighting against the engine’s exact matched ranges. Profile reader and Presenter on the short chapter and the last screen of long chapters. Cover graph, Trail, Messages, board and workspace recovery with synthetic populated data. Update [surface inventory](DESIGN-SURFACES.md) evidence and avoid changing stored IDs or edition mappings.
+
 December 22 · Claude owns physical gesture, copy/Back, rotation, sticky and split checks. Codex owns gesture delivery tracing, memory profiling, Presenter and launch. No external dispatch. Refresh the [checklist](COMPLETION-CHECKLIST.md). [CC71](READER-STRESS-2026-12-22.md).
 
 **December 22 owner override · voice only.** The native apps must have no AI features except voice. Do not revive Ask Berean, model selection, Ollama, embedding/indexing proposals, generated summaries or answer generation from older tasks. Preserve saved records and deterministic search, links, Study Trail, notes and personal Messages. Keep Berean Voices work, with no Apple voice fallback. See [completion checklist](COMPLETION-CHECKLIST.md) and [reader stress checks](READER-STRESS-2026-12-22.md).
