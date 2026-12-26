@@ -449,7 +449,45 @@ enum StudyRouteCheck {
             app.goBackInLexicon(tabId: target.id, key: key)
             expect(entry() == "H430" && !app.canGoBackInLexicon(tabId: target.id, key: secondary),
                    "moving Words home lost history or left a stale trail")
+            moveWords(true)
+            app.navigateLexicon("H433", in: target.id)
+            if let state = app.activeReaderState {
+                let source = StudyPassage(app, tab: target.id, reader: state)
+                app.studyPaneState(for: target.id).visit.held = source
+                app.openScripture(bookId: "PSA", chapter: 3, textId: "kjva", intent: .currentTab)
+                func checkSplit(_ phase: String, word: String) {
+                    guard let current = app.activeTab else { expect(false, "lost tab"); return }
+                    expect(current.id == target.id && StudyPanelSlots.lexiconKey(in: current.state) == secondary,
+                           "\(phase) lost the Words pane")
+                    expect(current.state[secondary]?.stringValue?.string == word &&
+                           app.studyPaneVisit(in: target.id)?.held == source, "\(phase) lost the held word")
+                }
+                checkSplit("Go To", word: "H433")
+                app.goBackInLexicon(tabId: target.id, key: secondary)
+                checkSplit("Words Back", word: "H430")
+                app.goBack()
+                checkSplit("Back", word: "H433")
+                app.goForward()
+                checkSplit("Forward", word: "H430")
+                if let visible = app.activeReaderState {
+                    app.resumeStudyFollowing(StudyPassage(app, tab: target.id, reader: visible), displaying: source)
+                }
+                moveWords(false)
+            }
             #endif
+            app.visitScripture(passage, intent: .currentTab)
+            app.inspectStrongs("G3056", in: target.id, textId: "kjva", bookId: "JHN", chapter: 1,
+                               verse: 1, readerSelection: [1, 2, 3])
+            app.navigateLexicon("G3004", in: target.id)
+            app.openScripture(bookId: "GEN", chapter: 5, textId: "kjva", intent: .currentTab)
+            expect(entry() == nil && !app.canGoBackInLexicon(tabId: target.id, key: key),
+                   "Follow carried a Greek definition to another chapter")
+            app.goBack()
+            expect(entry() == "G3004" && app.canGoBackInLexicon(tabId: target.id, key: key),
+                   "Back lost the followed definition")
+            app.goForward()
+            expect(entry() == nil && !app.canGoBackInLexicon(tabId: target.id, key: key),
+                   "Forward revived a followed definition after changing chapters")
             expect(app.session.allTabs.count == count && app.activeTab?.id == target.id, "panel traversal changed tabs")
         }
         // Opening an inspector match must not lose a query, the actual note

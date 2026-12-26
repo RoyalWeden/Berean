@@ -1504,12 +1504,11 @@ final class AppModel {
                 }
             }
             let after = sessions[sessionIndex].tabs[sp]![idx]
-            if before.tabType == .bible,
-               after.tabType != .bible || Self.selectionLocation(before) != Self.selectionLocation(after)
+            let readerMoved = before.tabType == .bible && (after.tabType != .bible
+                || Self.selectionLocation(before) != Self.selectionLocation(after)
                 || before.state["nativeSelectedVerses"] != after.state["nativeSelectedVerses"]
-                || BibleState(before.state).compareMode != BibleState(after.state).compareMode {
-                invalidateScriptureEditionSelection(in: tabId)
-            }
+                || BibleState(before.state).compareMode != BibleState(after.state).compareMode)
+            if readerMoved { invalidateScriptureEditionSelection(in: tabId) }
             if activeTab?.id == tabId,
                before.type != after.type || Self.navigationGestureLocation(before) != Self.navigationGestureLocation(after) {
                 advanceNavigationGestureGeneration()
@@ -1533,17 +1532,24 @@ final class AppModel {
             }
             // Chapter steps mutate the reader in place. The outgoing inspector
             // can be studying a different range, so snapshot it before clearing.
+            var dropWord = readerMoved && locationChanged && !retainingStudyColumn
             if let focus = studyVerseFocus[tabId], locationChanged || retainingStudyColumn {
                 // Reordering two identical columns can leave the navigation key
                 // unchanged. Only the original column can keep a live lookup.
                 if !retainingStudyColumn || !focus.survivesColumnEdit(in: after) {
                     studyVerseFocus.removeValue(forKey: tabId)
-                    if focus.column != nil, studyPaneVisit(in: tabId)?.held == nil {
-                        let key = StudyPanelSlots.lexiconKey(in: before.state)
-                        sessions[sessionIndex].tabs[sp]![idx].state.remove(key)
-                        lexiconPanelHistory[tabId]?[key.string] = nil
-                    }
+                    if focus.column != nil { dropWord = true }
                 }
+            }
+            // Follow applies even with the inspector hidden, or after a cold
+            // launch where only the saved definition survives. Clear after
+            // taking the outgoing visit so tab Back can restore the full trail.
+            if dropWord, after.tabType == .bible, studyPaneVisit(in: tabId)?.held == nil {
+                let key = StudyPanelSlots.lexiconKey(in: before.state)
+                if after.state[key] != nil, after.state[key] == before.state[key] {
+                    sessions[sessionIndex].tabs[sp]![idx].state.remove(key)
+                }
+                lexiconPanelHistory[tabId]?[key.string] = nil
             }
             if Self.pdfDocumentID(in: before) != Self.pdfDocumentID(in: after) {
                 invalidatePdfDocument(for: tabId)
@@ -3337,7 +3343,10 @@ final class AppModel {
         var state = st.object
         state["nativeSelectedVerses"] = passage.savedSelection
         if disposition == .currentTab, let current = activeTab, current.tabType == .bible {
-            for key in ["scriptureLayout", "showStrongs", "rightPanelOpen", "rightPanelTab", "rightPanelLexiconEntry"] {
+            // Same-tab Go To keeps both pane assignments. A held reader may
+            // be using the second slot while Notes occupies the first.
+            for key in ["scriptureLayout", "showStrongs", "rightPanelOpen", "rightPanelTab",
+                        "rightPanelSlotB", "rightPanelSlotBTabs", "rightPanelLexiconEntry", "rightPanelLexiconEntryB"] {
                 state[key] = current.state[key]
             }
         } else if let layout = UserLibrary.defaults.string(forKey: "defaultScriptureLayout"), !layout.isEmpty {
