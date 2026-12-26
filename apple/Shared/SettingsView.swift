@@ -7,6 +7,18 @@ import BereanCore
 /// Native Settings (Mac Settings window / iPhone sheet): reading preferences stored in the settings table.
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
+    enum Guide { case welcome, checklist }
+    /// The phone presents Settings itself as a sheet. The presenting root
+    /// defers a second presentation until Settings has finished dismissing.
+    var presentGuide: ((Guide) -> Void)? = nil
+
+    private func showGuide(_ guide: Guide) {
+        if let presentGuide { presentGuide(guide); return }
+        switch guide {
+        case .welcome: app.replayOnboarding()
+        case .checklist: app.gettingStartedShown = true
+        }
+    }
 
     /// Same key as the original iPhone app's haptics switch (device-local).
     @AppStorage("berean.haptics.enabled") private var hapticsEnabled = true
@@ -452,9 +464,9 @@ struct SettingsView: View {
             }
         }
         Section("Getting Started") {
-            Button("Replay Getting Started") { app.replayOnboarding() }
+            Button("Resume Getting Started") { showGuide(.welcome) }
                 .id(SettingsTopic.help)
-            Button("Getting Started Checklist…") { app.gettingStartedShown = true }
+            Button("Getting Started Checklist…") { showGuide(.checklist) }
             Button("Reset Hints") {
                 BereanTips.reset()
                 app.userMessage = "Hints will show again the next time Berean opens."

@@ -182,6 +182,7 @@ struct IOSRootView: View {
     @State private var goRequest: GoRequest?
     @State private var presenterRequest: IOSPresenterRequest?
     @State private var showSettings = false
+    @State private var pendingGuide: SettingsView.Guide?
     @State private var keyboardUp = false
     @State private var noteEditingFocus = NoteEditingFocus()
     @State private var showScriptureDisplay = false
@@ -316,6 +317,7 @@ struct IOSRootView: View {
             alternateEdition = target
         }
         .onReceive(NotificationCenter.default.publisher(for: .bereanExternalRoute)) { _ in
+            pendingGuide = nil
             showTabs = false; goRequest = nil; showSettings = false; showScriptureDisplay = false
             presenterRequest = nil
             chapterTagTarget = nil; showArchive = false
@@ -324,7 +326,16 @@ struct IOSRootView: View {
         .onChange(of: presenterOrigin) { _, origin in
             if let presenterRequest, origin != presenterRequest.origin { self.presenterRequest = nil }
         }
-        .sheet(isPresented: $showSettings) { NavigationStack { SettingsView().navigationTitle("Settings").toolbar { Button("Done") { showSettings = false } } } }
+        .sheet(isPresented: $showSettings, onDismiss: finishSettings) {
+            NavigationStack {
+                SettingsView(presentGuide: { guide in
+                    pendingGuide = guide
+                    showSettings = false
+                })
+                .navigationTitle("Settings")
+                .toolbar { Button("Done") { showSettings = false } }
+            }
+        }
         .fullScreenCover(item: $presenterRequest) { request in
             IOSPresenterView(request: request, isCurrent: {
                 presenterRequest?.id == request.id && presenterOrigin == request.origin
@@ -386,8 +397,18 @@ struct IOSRootView: View {
         .modifier(IOSAppNoticePresenter(canPresent: canPresentAppNotice))
     }
 
+    private func finishSettings() {
+        guard let guide = pendingGuide else { return }
+        pendingGuide = nil
+        guard app.settingsService != nil, canPresentAppNotice else { return }
+        switch guide {
+        case .welcome: app.replayOnboarding()
+        case .checklist: app.gettingStartedShown = true
+        }
+    }
+
     private var canPresentAppNotice: Bool {
-        !showSettings && !showTabs && goRequest == nil && !showArchive && !showScriptureDisplay
+        !showSettings && pendingGuide == nil && !showTabs && goRequest == nil && !showArchive && !showScriptureDisplay
             && chapterTagTarget == nil && presenterRequest == nil && !app.chatShown && !app.onboardingShown
             && !app.gettingStartedShown && app.idiomDraft == nil && !app.showStudyTrail
     }
