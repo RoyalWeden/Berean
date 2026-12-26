@@ -158,6 +158,70 @@ struct PaneDocumentsTests {
 }
 
 extension PaneDocumentsTests {
+    @Test @MainActor func cachedDocumentIndexFollowsSameIDNavigationDuringHover() throws {
+        let tabs = [tab("one", "A"), tab("two", "B")]
+        let store = WorkspaceStore(sessions: [Session(id: "study", name: "Study", tabs: [.notes: tabs])])
+        func read(_ previous: WindowPanes? = nil) throws -> WindowPanes {
+            try store.windowPanes(workspace: "study", active: "one", previous: previous)
+        }
+        var state = try read()
+        let drag = PaneDropSession(payload: payload, layout: state.layout)
+        let preview = try #require(try drag.hover(x: 1270, y: 380, history: state.history,
+                                                  context: state.context(window: "win", viewport: size)))
+        for _ in 0..<25 {
+            let fresh = try read()
+            let hover = try drag.hover(x: 1270, y: 380, history: fresh.history,
+                                       context: fresh.context(window: "win", viewport: size))
+            #expect(hover == preview)
+        }
+        // A navigation can replace a document without changing its ID.
+        // This must invalidate the proposed drop as well as a mounted split.
+        store.sessions[0].tabs[.notes]?[1].state["noteId"] = "A"
+        let conflict = try read()
+        #expect(throws: PaneDocuments.Failure.duplicateEditor) {
+            try drag.drop(preview, history: &state.history, context: conflict.context(window: "win", viewport: size))
+        }
+        #expect(state.layout.panes.map(\.tabID) == ["one"])
+        store.sessions[0].tabs[.notes]?[1].type = TabType.bible.rawValue
+        let restored = try read()
+        let next = PaneDropSession(payload: payload, layout: state.layout)
+        let context = restored.context(window: "win", viewport: size)
+        let right = try #require(try next.hover(x: 1270, y: 380, history: state.history, context: context))
+        try next.drop(right, history: &state.history, context: context)
+        #expect(try read(state).layout.panes.map(\.tabID) == ["one", "two"])
+        store.sessions[0].tabs[.notes]?[1].type = TabType.note.rawValue
+        #expect(try read(state).layout.panes.map(\.tabID) == ["one"])
+    }
+
+    @Test @MainActor func cachedDocumentsNeverCrossWorkspacesOrKeepRemovedTabs() throws {
+        let source = Session(id: "study", name: "Study", tabs: [.notes: [tab("one", "A"), tab("two", "B")]])
+        let other = Session(id: "other", name: "Study", tabs: [.notes: [tab("one", "C")]])
+        let store = WorkspaceStore(sessions: [source, other])
+        let first = try store.windowPanes(workspace: "study", active: "one", previous: nil)
+        #expect(first.documents.liveTabIDs == ["one", "two"])
+        let second = try store.windowPanes(workspace: "other", active: "one", previous: first)
+        #expect(second.documents.liveTabIDs == ["one"])
+        #expect(second.minimums == ["one": WindowPanes.minimum])
+        #expect(throws: PaneLayout.Failure.staleTab) {
+            _ = try store.windowPanes(workspace: "other", active: "two", previous: second)
+        }
+        _ = try store.windowPanes(workspace: "study", active: "two", previous: first)
+        store.sessions[0].tabs[.notes]?.removeLast()
+        #expect(throws: PaneLayout.Failure.staleTab) {
+            _ = try store.windowPanes(workspace: "study", active: "two", previous: first)
+        }
+        store.sessions[0].tabs[.notes]?.append(tab("one", "D"))
+        #expect(throws: PaneDocuments.Failure.ambiguousTab) {
+            _ = try store.windowPanes(workspace: "study", active: "one", previous: first)
+        }
+        store.sessions = [source]
+        #expect(try store.windowPanes(workspace: "study", active: "two", previous: first).minimums.count == 2)
+        store.sessions = []
+        #expect(throws: PaneLayout.Failure.staleTab) {
+            _ = try store.windowPanes(workspace: "study", active: "one", previous: first)
+        }
+    }
+
     @Test @MainActor func windowRoundTripsEveryDocumentPairAndEdge() throws {
         let kinds = TabType.allCases.map { Optional($0) } + [nil]
         for a in kinds {

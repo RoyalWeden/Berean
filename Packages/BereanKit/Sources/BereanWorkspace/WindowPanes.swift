@@ -10,14 +10,31 @@ public struct WindowPanes {
     public static let minimum = PaneLayout.Size(width: 320, height: 235)
     public let minimums: [String: PaneLayout.Size]
 
+    /// The expensive part depends on the canonical tabs, never on pointer
+    /// coordinates, the selected pane, divider positions or visible bounds.
+    /// Store only document identities and sizes, not the tabs or their content.
+    struct Index {
+        let workspace: String
+        let documents: PaneDocuments
+        let minimums: [String: PaneLayout.Size]
+
+        init(workspace: String, tabs: [Tab]) throws {
+            self.workspace = workspace
+            documents = try PaneDocuments(tabs: tabs)
+            minimums = Dictionary(uniqueKeysWithValues: documents.liveTabIDs.map { ($0, WindowPanes.minimum) })
+        }
+    }
+
     public init(workspace: String, tabs: [Tab], active: String, previous: WindowPanes?) throws {
-        self.workspace = workspace
-        let docs = try PaneDocuments(tabs: tabs)
-        documents = docs
-        let live = docs.liveTabIDs
+        try self.init(index: Index(workspace: workspace, tabs: tabs), active: active, previous: previous)
+    }
+
+    init(index: Index, active: String, previous: WindowPanes?) throws {
+        workspace = index.workspace
+        documents = index.documents
+        minimums = index.minimums
+        let live = documents.liveTabIDs
         guard live.contains(active) else { throw PaneLayout.Failure.staleTab }
-        let sizes = Dictionary(uniqueKeysWithValues: live.map { ($0, Self.minimum) })
-        minimums = sizes
         let single = try PaneLayout(root: .leaf(id: "primary", tabID: active))
         var current = single
         if let previous, previous.workspace == workspace {
@@ -29,11 +46,11 @@ public struct WindowPanes {
                 current = single
             } else {
                 current = try surviving.selecting(tabID: active, emptyPaneID: "primary", liveTabIDs: live,
-                                                  in: Self.minimum, minimums: sizes, presentation: .focused)
+                                                  in: Self.minimum, minimums: minimums, presentation: .focused)
             }
             // A history jump can turn either pane into the other's note editor.
             // Keep the active editor, without closing any underlying tabs.
-            do { try docs.validate(current) }
+            do { try documents.validate(current) }
             catch PaneDocuments.Failure.duplicateEditor { current = single }
         }
         history = PaneLayoutHistory(current, capacity: 1)

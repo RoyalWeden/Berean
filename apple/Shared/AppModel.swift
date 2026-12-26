@@ -123,6 +123,13 @@ final class AppModel {
         set { workspaceStore.sessions = newValue }
         _modify { yield &workspaceStore.sessions }
     }
+    #if os(macOS)
+    func windowPanes(previous: WindowPanes?) -> WindowPanes? {
+        guard let active = activeTab?.id else { return nil }
+        return try? workspaceStore.windowPanes(workspace: currentSessionId, active: active, previous: previous)
+    }
+    #endif
+
     /// Process-only visit generation for input leases. Passive viewport saves
     /// never advance it; no schema, sync payload or history format is changed.
     private(set) var navigationGestureGeneration: UInt64 = 0

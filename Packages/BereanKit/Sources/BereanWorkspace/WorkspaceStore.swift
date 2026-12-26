@@ -7,7 +7,12 @@ import BereanCore
 /// Per-window projections must never replace these arrays with stale snapshots.
 @MainActor @Observable
 public final class WorkspaceStore {
-    public var sessions: [Session]
+    public var sessions: [Session] {
+        // A navigation can replace the note being edited without changing
+        // tab ID, count or order. Invalidate on every canonical write.
+        didSet { paneIndex = nil }
+    }
+    @ObservationIgnored private var paneIndex: WindowPanes.Index?
     public var displayOrders: [String: [String]]
     public var archivedGroups: [ArchivedGroup]
     public private(set) var orderKeys: TabPersistence.OrderKeyMaps
@@ -25,6 +30,21 @@ public final class WorkspaceStore {
     }
 
     public var canPersist: Bool { service != nil }
+
+    /// Retain at most one workspace's index across drag samples. Reading
+    /// sessions on each call preserves observation even on a cache hit. The
+    /// current layout and drop context are always reconciled from scratch.
+    public func windowPanes(workspace: String, active: String, previous: WindowPanes?) throws -> WindowPanes {
+        guard let source = sessions.first(where: { $0.id == workspace }) else {
+            throw PaneLayout.Failure.staleTab
+        }
+        if let index = paneIndex, index.workspace == workspace {
+            return try WindowPanes(index: index, active: active, previous: previous)
+        }
+        let index = try WindowPanes.Index(workspace: workspace, tabs: source.allTabs)
+        paneIndex = index
+        return try WindowPanes(index: index, active: active, previous: previous)
+    }
 
     /// One synchronous actor turn: construct from current canonical state,
     /// commit rows and device-local selection together, then accept new keys.

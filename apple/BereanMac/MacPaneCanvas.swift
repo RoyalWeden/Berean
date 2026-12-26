@@ -11,8 +11,7 @@ import UniformTypeIdentifiers
     @ObservationIgnored var marker: UTType?
 
     func preferred(_ app: AppModel) -> WindowPanes? {
-        guard let active = app.activeTab?.id else { return nil }
-        return try? WindowPanes(workspace: app.currentSessionId, tabs: app.session.allTabs, active: active, previous: saved)
+        app.windowPanes(previous: saved)
     }
 
     func current(_ app: AppModel) -> WindowPanes? {
