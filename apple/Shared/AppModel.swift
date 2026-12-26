@@ -520,6 +520,31 @@ final class AppModel {
     #if os(macOS)
     @ObservationIgnored var presenterScrollRoute: PresenterScrollRoute?
 
+    struct CompareScrollRoute {
+        let visit: ComparePresentationVisit
+        let column: ComparePresentationColumn
+        let reporter: UUID
+        weak var receiver: (any PresenterScrollReceiving)?
+    }
+    @ObservationIgnored var compareScrollRoutes: [UUID: CompareScrollRoute] = [:]
+
+    /// Synchronous, process-only input. The audience must still be showing
+    /// the exact column that supplied both the viewport and the wheel packet.
+    func scrollComparePresenter(from scope: ComparePresenterMotionScope, input: PresenterRelativeScroll) -> Bool {
+        let id = scope.columnIdentity
+        guard presenterOpen, !PresenterSession.shared.held, !PresenterSession.shared.blank,
+              scope.layout == CompareActiveVisitContext.Layout.independent.rawValue,
+              scope.workspaceID == currentSessionId, scope.tabID == activeTab?.id,
+              scope.navigationGeneration == navigationGestureGeneration,
+              comparePresenterMotion.scopes[id] == scope,
+              let route = compareScrollRoutes[id], route.visit == comparePresentation?.visit,
+              route.visit.owner == scope.owner, route.visit.configuration == scope.configuration,
+              route.column.id == id, route.column.destination == scope.columnDestination, route.column.edition == scope.edition,
+              let visible = comparePresenterCoverage[id], !visible.paused, visible.reporter == route.reporter,
+              visible.visit == route.visit, visible.column == route.column else { return false }
+        return route.receiver?.scrollPresenter(input) == true
+    }
+
     @discardableResult
     func scrollPresenter(from tabID: String, edition: ChapterEdition, input: PresenterRelativeScroll) -> Bool {
         guard presenterOpen, let tab = activeTab, tab.id == tabID, tab.tabType == .bible,

@@ -663,6 +663,15 @@ struct ReaderStudyPreview: Identifiable, Sendable {
 }
 
 
+enum ReaderScrollRange {
+    /// SwiftUI ScrollGeometry already removes the margins from containerSize.
+    /// Adding the insets again invents scroll space, even when a chapter fits.
+    static func extent(content: CGFloat, container: CGFloat) -> CGFloat {
+        guard content.isFinite, container.isFinite, container > 0 else { return 0 }
+        return max(0, content - container)
+    }
+}
+
 /// Follow positions include the whitespace before the next verse, so a source
 /// and audience with different wrapping still move continuously across rows.
 enum PresenterFollowSpan {

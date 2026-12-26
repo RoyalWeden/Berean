@@ -16,6 +16,29 @@ struct ComparePresentationConfiguration: Equatable {
 
 typealias Bracket = ComparePresenterBracket
 
+// At the top on macOS a 44 pt picker sits below 52 pt of system chrome.
+// The coordinate space can see just the picker, neither inset, or both.
+for header in [CGFloat(44), 56, 64, 88] {
+    let inset = header + 52
+    for offset in [CGFloat(0), 16, 480, 1_200, -18] {
+        for origin in [0, header, inset] {
+            for drift in [CGFloat(0), 0.5, -0.5] {
+                precondition(Bracket.readingOrigin(frameOrigin: origin - offset + drift,
+                                                    offset: offset, topInset: inset, header: header) == origin)
+            }
+            precondition(Bracket.readingOrigin(frameOrigin: origin - offset + 9,
+                                                offset: offset, topInset: inset, header: header) == nil)
+        }
+    }
+}
+for invalid in [CGFloat.nan, .infinity, -.infinity] {
+    precondition(Bracket.readingOrigin(frameOrigin: invalid, offset: 0, topInset: 96, header: 44) == nil)
+    precondition(Bracket.readingOrigin(frameOrigin: 44, offset: invalid, topInset: 96, header: 44) == nil)
+    precondition(Bracket.readingOrigin(frameOrigin: 44, offset: 0, topInset: invalid, header: 44) == nil)
+    precondition(Bracket.readingOrigin(frameOrigin: 44, offset: 0, topInset: 96, header: invalid) == nil)
+}
+print("Compare reading line: 180 layouts and offsets, 60 stale frames, 12 invalid metrics")
+
 let installed = [2, 8, 15]
 let frames: [Int: Bracket.Frame] = [
     2: .init(start: 10, end: 35),
@@ -99,6 +122,10 @@ motion.publish([.init(scope: active, position: live), .init(scope: sibling, posi
 precondition(motion.samples[column]?.position == live)
 precondition(motion.samples[otherColumn]?.position == .opening,
              "Duplicate editions must publish independently")
+motion.publish(live, in: active, restoring: true)
+precondition(motion.samples[column]?.restoring == true && motion.samples[otherColumn]?.restoring == false)
+motion.publish(live, in: active)
+precondition(motion.samples[column]?.restoring == false, "A fresh operator movement must end restoration, even at the same position")
 for stale in [
     scope(workspace: "other"), scope(tab: "other"), scope(owner: UUID()), scope(visit: 2),
     scope(config: .init(passage: "psa119", syncScrolling: false)), scope(layout: "stacked"),
@@ -190,3 +217,31 @@ precondition(Bracket.position(at: 5, viewportHeight: 150, orderedVerses: install
                               atOpening: false, atEnd: false, endBlend: 0.5) == nil,
              "An offscreen first verse is not a visible chapter header")
 print("Compare Presenter passed 602 short-source samples, stacked sections, missing rows and end-blend validation")
+
+// A wheel roll has no lifetime. Trackpad packets do, even across momentum,
+// layout transfers and an intervening navigation back to the same passage.
+var wheel = ComparePresenterWheel()
+let independent = scope(layout: "independent")
+var deliveries = 0
+precondition(!wheel.handle(.wheel, from: nil, vertical: true) { fatalError("no scope") })
+precondition(!wheel.handle(.wheel, from: independent, vertical: false) { fatalError("horizontal") })
+precondition(!wheel.handle(.wheel, from: independent, vertical: true) { false })
+precondition(wheel.handle(.wheel, from: independent, vertical: true) { true })
+precondition(!wheel.handle(.changed, from: independent, vertical: true) { fatalError("missing finger-down") })
+for next in [scope(workspace: "other", layout: "independent"), scope(tab: "sibling", layout: "independent"),
+             scope(owner: UUID(), layout: "independent"), scope(visit: 4, layout: "independent"),
+             scope(layout: "independent", rendering: "new width"), scope(layout: "stacked"),
+             scope(layout: "independent", column: otherColumn), scope(layout: "independent", destination: "next")] {
+    precondition(!wheel.handle(.began, from: independent, vertical: false) { fatalError("zero phase") })
+    precondition(wheel.handle(.changed, from: independent, vertical: true) { deliveries += 1; return true })
+    precondition(wheel.handle(.changed, from: next, vertical: true) { fatalError("wrong source") })
+    precondition(wheel.handle(.finished, from: independent, vertical: true) { fatalError("resurrected") })
+    precondition(!wheel.handle(.changed, from: next, vertical: true) { fatalError("after end") })
+}
+precondition(deliveries == 8)
+precondition(!wheel.handle(.began, from: independent, vertical: true) { false })
+precondition(!wheel.handle(.changed, from: independent, vertical: true) { fatalError("stealing a native scroll") })
+precondition(wheel.handle(.began, from: independent, vertical: true) { true })
+precondition(wheel.handle(.changed, from: independent, vertical: true) { false })
+precondition(wheel.handle(.finished, from: independent, vertical: true) { fatalError("stale after hold") })
+print("Presenter wheel and momentum ownership passed, including eight invalidations")

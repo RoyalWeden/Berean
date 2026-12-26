@@ -5,6 +5,15 @@ func close(_ actual: CGFloat, _ expected: CGFloat, tolerance: CGFloat = 1 / 256)
     precondition(abs(actual - expected) <= tolerance, "Expected \(expected), received \(actual)")
 }
 
+// Observed top/bottom bounds for Compare with its floating controls.
+for (content, container, bottom) in [(CGFloat(536), CGFloat(650), CGFloat(0)),
+                                     (650, 650, 0), (9_994, 650, 9_344),
+                                     (968, 568, 400), (19_492, 568, 18_924),
+                                     (569.5, 568, 1.5), (.infinity, 568, 0), (500, 0, 0)] {
+    close(ReaderScrollRange.extent(content: content, container: container), bottom)
+}
+print("Reader scroll extents passed: short, exact, long, fractional and incomplete viewports")
+
 let ordinarySize = CGSize(width: 823, height: 540)
 let four = presenterPaneFrames(in: ordinarySize, count: 4, minimumWidth: 260)
 precondition(four == [CGRect(x: 8, y: 8, width: 399.5, height: 258),

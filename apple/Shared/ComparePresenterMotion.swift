@@ -3,6 +3,18 @@ import Foundation
 import Observation
 
 enum ComparePresenterBracket {
+    /// Named content coordinates can exclude window chrome while ScrollGeometry
+    /// includes it. Accept only a measured origin belonging to this layout,
+    /// never a frame from the preceding scroll pass.
+    static func readingOrigin(frameOrigin: CGFloat, offset: CGFloat, topInset: CGFloat, header: CGFloat) -> CGFloat? {
+        guard frameOrigin.isFinite, offset.isFinite, topInset.isFinite, header.isFinite, header >= 0 else { return nil }
+        let origin = frameOrigin + offset
+        if abs(origin - header) <= 1 { return header }
+        if abs(origin) <= 1 { return 0 }
+        if topInset >= 0, abs(origin - topInset) <= 1 { return topInset }
+        return nil
+    }
+
     struct Frame: Equatable {
         let start: CGFloat
         let end: CGFloat
@@ -81,6 +93,37 @@ struct ComparePresenterMotionScope: Equatable {
 }
 
 #if os(macOS)
+/// A trackpad release may keep sending momentum after a pane changes. Only
+/// the exact source at finger-down may start a relay. Once the audience owns
+/// a gesture, its tail cannot also scroll the operator or a replacement pane.
+struct ComparePresenterWheel {
+    enum Packet { case wheel, began, changed, finished }
+
+    private var origin: ComparePresenterMotionScope?
+    private var consumed = false
+
+    mutating func handle(_ packet: Packet, from scope: ComparePresenterMotionScope?,
+                         vertical: Bool, send: () -> Bool) -> Bool {
+        if packet == .wheel {
+            self = Self()
+            return scope != nil && vertical && send()
+        }
+        if packet == .began {
+            origin = scope
+            consumed = false
+        }
+        defer { if packet == .finished { self = Self() } }
+        guard let origin, origin == scope else {
+            self.origin = nil
+            return consumed
+        }
+        guard vertical else { return consumed }
+        if send() { consumed = true }
+        else { self.origin = nil }
+        return consumed
+    }
+}
+
 #if !COMPARE_PRESENTER_MOTION_TEST
 @Observable
 #endif
@@ -89,6 +132,9 @@ final class ComparePresenterMotion {
     struct Sample: Equatable {
         let scope: ComparePresenterMotionScope
         let position: ComparePresenterBracket.Position
+        // Placing a saved row can emit several valid positions as it lays
+        // out. None of those is an instruction to take back an audience pane.
+        var restoring = false
     }
 
     private(set) var scopes: [UUID: ComparePresenterMotionScope] = [:]
@@ -110,10 +156,10 @@ final class ComparePresenterMotion {
         samples = samples.filter { scopes[$0.key] == $0.value.scope }
     }
 
-    func publish(_ position: ComparePresenterBracket.Position, in scope: ComparePresenterMotionScope) {
+    func publish(_ position: ComparePresenterBracket.Position, in scope: ComparePresenterMotionScope, restoring: Bool = false) {
         let id = scope.columnIdentity
         guard scopes[id] == scope else { return }
-        let next = Sample(scope: scope, position: position)
+        let next = Sample(scope: scope, position: position, restoring: restoring)
         if samples[id] != next { samples[id] = next }
     }
 

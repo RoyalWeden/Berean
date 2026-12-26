@@ -22,6 +22,7 @@ private struct PresenterScriptureFollow: Equatable {
     let position: AppModel.PresenterAnchor.Position
     var tracksMotion = false
     var comparisonScope: ComparePresenterMotionScope?
+    var restoringComparison = false
     var reveal: PresenterSelectionTarget?
 
     var nearEnd: Bool {
@@ -356,6 +357,7 @@ struct PresenterView: View {
             app.presenterOpen = false
             app.presenterCoverage = nil
             app.comparePresenterCoverage = [:]
+            app.compareScrollRoutes.removeAll()
             app.presenterAnchor = nil
             app.presenterNoteViewport = nil
             app.presenterSelection = nil
@@ -854,7 +856,8 @@ private struct CompareAudienceFollow<Content: View>: View {
             position = .verse(verse, fraction: fraction, endBlend: blend)
         case .end: position = .end
         }
-        return PresenterScriptureFollow(position: position, tracksMotion: true, comparisonScope: scope)
+        return PresenterScriptureFollow(position: position, tracksMotion: true, comparisonScope: scope,
+                                        restoringComparison: sample.restoring)
     }
 }
 
@@ -938,7 +941,6 @@ private struct PresenterScriptureViewport<Content: View>: View {
     @State private var lastNonNilFollow: PresenterScriptureFollow?
     @State private var lastCoverageContext: PresenterCoverageContext?
     @State private var pendingSiblingContext: PresenterCoverageContext?
-    @State private var pendingSiblingFollow: PresenterScriptureFollow?
     @State private var awaitingResumeFollow = false
     @State private var localReflow: LocalReflow?
     @State private var localScrollPhase = false
@@ -957,8 +959,7 @@ private struct PresenterScriptureViewport<Content: View>: View {
             self.layout = layout
             visible = geometry.visibleRect
             offset = geometry.contentOffset.y + geometry.contentInsets.top
-            end = max(0, geometry.contentSize.height + geometry.contentInsets.top
-                + geometry.contentInsets.bottom - geometry.containerSize.height)
+            end = ReaderScrollRange.extent(content: geometry.contentSize.height, container: geometry.containerSize.height)
         }
     }
 
@@ -1012,12 +1013,17 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .onChange(of: follow, initial: true) { old, next in
             deferredFollow.intent = nil
             let changedSiblings = lastCoverageContext.map { preservesComparedPane(coverageContext, previous: $0) } ?? false
-            let pendingSiblingUpdate = pendingSiblingContext == coverageContext && pendingSiblingFollow == next
-            pendingSiblingContext = nil
-            pendingSiblingFollow = nil
-            let sameIntent = next?.tracksMotion == true || next?.position == lastNonNilFollow?.position
-            let keptSibling = !isPaused && !awaitingResumeFollow && next != nil && sameIntent && (changedSiblings || pendingSiblingUpdate)
-            if changedSiblings { lastCoverageContext = coverageContext }
+            if changedSiblings && !isPaused && !awaitingResumeFollow {
+                pendingSiblingContext = coverageContext
+                lastCoverageContext = coverageContext
+            }
+            // The surviving pane can receive nil, an estimated row, the
+            // opening edge and then a precise crop. Keep its local page
+            // through that entire restore, until the operator actually moves.
+            let pendingSiblingUpdate = pendingSiblingContext == coverageContext
+            let keptSibling = !isPaused && !awaitingResumeFollow && pendingSiblingUpdate &&
+                (next?.restoringComparison == true || (next != nil && next?.position == lastNonNilFollow?.position))
+            if let next, !next.restoringComparison { pendingSiblingContext = nil }
             if let next { lastNonNilFollow = next; awaitingResumeFollow = false }
             let returning = blankReturn.keepsLocalPosition(from: old, to: next,
                 local: localOwnership, held: isHeld, visible: isVisible)
@@ -1108,7 +1114,6 @@ private struct PresenterScriptureViewport<Content: View>: View {
                 observedComparisonFollow = nil
                 awaitingResumeFollow = true
                 pendingSiblingContext = nil
-                pendingSiblingFollow = nil
             }
             updateSourceScrollRoute()
             restartCoverage()
@@ -1116,11 +1121,15 @@ private struct PresenterScriptureViewport<Content: View>: View {
         .onChange(of: coverageRevision) { _, _ in restartCoverage() }
         .onChange(of: coverageContext, initial: true) { old, next in
             if !isPaused && !awaitingResumeFollow && preservesComparedPane(next, previous: old) {
-                claimLocalViewport()
-                pendingSiblingContext = next
-                pendingSiblingFollow = follow
+                if lastCoverageContext != next {
+                    claimLocalViewport()
+                    pendingSiblingContext = next
+                }
+            } else if pendingSiblingContext != next {
+                pendingSiblingContext = nil
             }
             lastCoverageContext = next
+            updateSourceScrollRoute()
             restartCoverage()
         }
         .onChange(of: isVisible) { _, visible in
@@ -1131,6 +1140,10 @@ private struct PresenterScriptureViewport<Content: View>: View {
         }
         .onDisappear {
             if app.presenterScrollRoute?.receiver === motion { app.presenterScrollRoute = nil }
+            if case .comparison(_, let column, _) = coverageContext,
+               app.compareScrollRoutes[column.id]?.receiver === motion {
+                app.compareScrollRoutes.removeValue(forKey: column.id)
+            }
             motion.sourceScrollEnabled = false
             motion.detach()
             motion.onUserScroll = nil
@@ -1145,6 +1158,13 @@ private struct PresenterScriptureViewport<Content: View>: View {
 
     private func updateSourceScrollRoute() {
         motion.sourceScrollEnabled = !isPaused && isVisible
+        if case .comparison(let visit, let column, let reporter) = coverageContext {
+            if motion.sourceScrollEnabled {
+                app.compareScrollRoutes[column.id] = .init(visit: visit, column: column, reporter: reporter, receiver: motion)
+            } else if app.compareScrollRoutes[column.id]?.receiver === motion {
+                app.compareScrollRoutes.removeValue(forKey: column.id)
+            }
+        }
         if let readerTabID, motion.sourceScrollEnabled {
             app.presenterScrollRoute = PresenterScrollRoute(tabID: readerTabID, edition: edition, receiver: motion)
         } else if app.presenterScrollRoute?.receiver === motion {
