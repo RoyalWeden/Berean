@@ -1,0 +1,99 @@
+// Appended only to the disposable QA targets by prepare.py.
+#if !DEBUG || !(os(macOS) || (os(iOS) && targetEnvironment(simulator)))
+#error("Study-navigation fixtures require a Debug macOS or iOS Simulator build.")
+#else
+import Foundation
+
+@MainActor
+enum StudyNavigationDebugHost {
+    private static let profile = "__QA_PROFILE__"
+    private static var started = false
+
+    private enum Fixture: String {
+        case routes, markers, live, verseNested = "verse-nested", verseDirect = "verse-direct"
+
+        static func requested(in arguments: [String]) -> Self {
+            let markers = arguments.contains("--markers-74")
+            let live = arguments.contains("--live-74")
+            let verse = arguments.contains("--note-return-74")
+            let direct = arguments.contains("--direct-74")
+            guard [markers, live, verse].filter({ $0 }).count <= 1, !direct || verse else {
+                fatalError("Select one study-navigation fixture. --direct-74 requires --note-return-74.")
+            }
+            if markers { return .markers }
+            if live { return .live }
+            if verse { return direct ? .verseDirect : .verseNested }
+            return .routes
+        }
+    }
+
+    #if targetEnvironment(simulator)
+    // Called by the staged UserLibrary before opening preferences or the database.
+    nonisolated static func requireSimulator() {
+        let allowed = "__QA_SIMULATOR__"
+        let process = ProcessInfo.processInfo
+        guard !allowed.isEmpty,
+              Bundle.main.bundleIdentifier == "com.berean.native.ios.dev",
+              process.environment["SIMULATOR_UDID"] == allowed,
+              process.arguments.contains("--study-73"),
+              process.arguments.filter({ $0.hasPrefix("--study-simulator=") }) == ["--study-simulator=" + allowed]
+        else { fatalError("Study-navigation QA requires the pinned simulator and explicit launch arguments.") }
+    }
+    #endif
+
+    static func start(_ app: AppModel) async {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--study-73"), !started else { return }
+        let fixture = Fixture.requested(in: arguments)
+        #if os(macOS)
+        guard Bundle.main.bundleIdentifier == "com.berean.native.mac.dev",
+              UserLibrary.directory.lastPathComponent == "BereanNativeQA-" + profile else {
+            fatalError("Study-navigation QA requires the pinned Mac profile.")
+        }
+        guard fixture == .routes || fixture == .markers else {
+            fatalError("Live viewport and verse-editor checks require the pinned simulator.")
+        }
+        let directory = UserLibrary.directory
+        #else
+        requireSimulator()
+        let directory = URL.documentsDirectory
+        #endif
+
+        started = true
+        let file = directory.appendingPathComponent("study-navigation-\(profile)-\(fixture.rawValue).txt")
+        var report = ""
+        func log(_ line: String) {
+            report += line + "\n"
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try report.write(to: file, atomically: true, encoding: .utf8)
+            } catch { fatalError("Could not write study-navigation report: \(error)") }
+        }
+
+        log("START")
+        try? await Task.sleep(for: .milliseconds(800))
+        guard !Task.isCancelled else { log("FAIL cancelled"); return }
+        switch fixture {
+        case .routes:
+            if StudyRouteCheck.run(app, log: log) == nil { log("FAIL no route") }
+        case .markers:
+            await ReaderMarkerCheck.run(app, log: log)
+        case .live, .verseNested, .verseDirect:
+            #if targetEnvironment(simulator)
+            if fixture == .live {
+                await LiveViewportCheck.run(app, log: log)
+            } else {
+                await VerseNoteCheck.run(app, direct: fixture == .verseDirect, log: log)
+            }
+            #else
+            fatalError("This fixture requires the pinned simulator.")
+            #endif
+        }
+        log("DONE")
+        #if os(macOS)
+        try? await Task.sleep(for: .milliseconds(400))
+        NSApplication.shared.terminate(nil)
+        #endif
+    }
+}
+#endif
