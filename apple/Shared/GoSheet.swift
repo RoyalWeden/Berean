@@ -10,6 +10,8 @@ struct GoSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Closes the sheet through the presenter's binding (`dismiss()` alone left the sheet up after a navigation).
     let newTab: Bool
+    enum Presentation { case tools, trail, messages }
+    let presentAfterClose: (Presentation) -> Void
     var close: (() -> Void)? = nil
     @State private var text = ""
     @State private var creatingSticky = false
@@ -170,7 +172,8 @@ struct GoSheet: View {
         var out: [(title: String, symbol: String, tint: Color, run: () -> Void)] = [
             ("Scripture", "book", .blue, { openRecentPassage(lastPassage) }),
             ("Notes", "note.text", .orange, { app.openNotesHome(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
-            ("Study Trail", "point.topleft.down.to.point.bottomright.curvepath", .blue, { app.showStudyTrail = true }),
+            ("Study Tools", "books.vertical", .blue, { presentAfterClose(.tools) }),
+            ("Study Trail", "point.topleft.down.to.point.bottomright.curvepath", .blue, { presentAfterClose(.trail) }),
             ("History", "clock", .secondary, { app.openHistory(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
             ("Lexicon", "character.book.closed", .green, { app.openLexiconSearch(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
             ("New Note", "square.and.pencil", .orange, {
@@ -182,7 +185,7 @@ struct GoSheet: View {
             ("YouTube", "play.rectangle", .secondary, { app.openYouTube(newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }),
         ]
         #if os(iOS)
-        out.insert(("Messages", "bubble.left.and.text.bubble.right", .blue, { app.chatShown = true }), at: 3)
+        out.insert(("Messages", "bubble.left.and.text.bubble.right", .blue, { presentAfterClose(.messages) }), at: 4)
         #endif
         return out
     }

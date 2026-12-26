@@ -68,6 +68,7 @@ struct MacRootView: View {
         .background { ToolbarDimOverlay(isVisible: app.commandPaletteShown, opacity: paletteDimOpacity) }
         .disabled(app.commandPaletteShown)
         .studyTrailSheet(app: app)
+        .studyToolsSheet(app: app)
         .sheet(isPresented: $showsArchive) { MacArchivedTabsSheet() }
         .overlay(alignment: .bottomTrailing) { CrashReportBanner() }
         .overlay(alignment: .top) {

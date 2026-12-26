@@ -99,6 +99,12 @@ struct BereanSidebar: View {
             }
             Divider().padding(.horizontal, 12)
             HStack(spacing: 2) {
+                Button { app.showStudyTools = true } label: {
+                    Label("Study Tools", systemImage: "books.vertical")
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .contentShape(.rect)
+                }
+                .help("Open Study Tools")
                 Button { app.showStudyTrail = true } label: {
                     Label("Study Trail", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                         .frame(maxWidth: .infinity, minHeight: 32)

@@ -6,6 +6,7 @@ enum CommandSearch {
     private static func names(for title: String) -> [String] {
         switch title {
         case "Messages": [title, "Berean Chat", "Chat", "Messaging", "Conversations"]
+        case "Study Tools": [title, "Research Tools", "Toolbox"]
         case "Study Trail": [title, "Study Trails", "Trail", "Trails"]
         default: [title]
         }

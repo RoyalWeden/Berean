@@ -1994,6 +1994,7 @@ struct ScriptureView: View {
             Button("Cross References", systemImage: "arrow.triangle.branch") {
                 openInspector("crossrefs", verse: selectedVerse ?? selection.min(), selectedVerses: selection.sorted())
             }
+            Button("Study Tools", systemImage: "books.vertical") { app.showStudyTools = true }
             compareSelectionButton
         }
         selectedVerseExportActions(st)

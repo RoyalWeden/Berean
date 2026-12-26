@@ -49,7 +49,7 @@ struct MessageComposer: NSViewRepresentable {
         input.textContainer?.widthTracksTextView = true
         input.textContainer?.containerSize.height = .greatestFiniteMagnitude
         input.setAccessibilityLabel("Message")
-        input.setAccessibilityHelp("Return sends. Shift-Return inserts a new line.")
+        input.setAccessibilityHelp("Return saves on this device. Shift-Return inserts a new line.")
         input.delegate = context.coordinator
         scroll.documentView = input
         return scroll

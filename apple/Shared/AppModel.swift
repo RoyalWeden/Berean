@@ -375,6 +375,9 @@ final class AppModel {
     var chatsRevision = 0
     var chatShown = false   // iPhone sheet
     var pdfsRevision = 0
+    var showStudyTools = false
+    /// Local, uncommitted passage offers. Only the chosen conversation can insert an offer.
+    var studyMessageDraft: StudyMessageDraft?
     var showStudyTrail = false
     /// A trail to open when the Study Trail sheet appears (deep link `trail/<id>`).
     var studyTrailOpenRequest: String?
@@ -853,6 +856,7 @@ final class AppModel {
     func deleteSession(_ id: String) {
         guard sessions.count > 1, let i = sessions.firstIndex(where: { $0.id == id }) else { return }
         sessions.remove(at: i)
+        studyMessageDraft?.discard(workspace: id)
         workspaceSpaces.removeValue(forKey: id)
         workspaceRecentTabIDs.removeValue(forKey: id)
         UserLibrary.defaults.set(workspaceRecentTabIDs, forKey: "nativeWorkspaceRecentTabIDs")
@@ -2960,6 +2964,7 @@ final class AppModel {
 
     func openNativeDevURL(_ url: URL) {
         guard url.scheme?.lowercased() == DeepLink.nativeDevScheme else { return }
+        showStudyTools = false
         openBereanLink(DeepLink.parse(url.absoluteString, hermas: hermasEdition))
     }
 

@@ -16,6 +16,7 @@ struct ChatView: View {
     var onDone: (() -> Void)? = nil
     enum Selection: Hashable { case all, chat(String) }
     @State private var selection: Selection? = .all
+    @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     @State private var chats: [ChatsService.Chat] = []
     @State private var search = ""
     @State private var renaming: ChatsService.Chat?
@@ -41,7 +42,7 @@ struct ChatView: View {
         let unpinned = conversations.filter { $0.pinnedAt == nil }
         let folders = Set(unpinned.compactMap(\.folder)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
         let loose = unpinned.filter { $0.folder == nil }
-        NavigationSplitView {
+        NavigationSplitView(preferredCompactColumn: $compactColumn) {
             List(selection: $selection) {
                 Label("All Messages", systemImage: "tray.full")
                     .font(.body.weight(.medium)).padding(.vertical, 6).tag(Selection.all)
@@ -101,6 +102,14 @@ struct ChatView: View {
             default: ChatThreadView(chatId: nil)
             }
         }
+        #if os(iOS)
+        .onAppear {
+            if app.studyMessageDraft?.pending(in: app.currentSessionId).first != nil {
+                if selection == nil { selection = .all }
+                compactColumn = .detail
+            }
+        }
+        #endif
         .task(id: app.chatsRevision) { chats = (try? app.chats?.all()) ?? [] }
         .alert("Rename Conversation", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $newTitle)
@@ -238,7 +247,7 @@ struct ChatThreadView: View {
     @State private var highlighted: ChatsService.MessageAddress?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
-    @State private var composerFocused = false
+    @State private var focusRequest: UInt64 = 0
     @ScaledMetric(relativeTo: .body) private var scaledComposerRowHeight: CGFloat = 34
     #else
     @State private var composerFocused = false
@@ -280,7 +289,7 @@ struct ChatThreadView: View {
             .overlay {
                 if items.isEmpty {
                     ContentUnavailableView(search.isEmpty ? "No Messages" : "No Results", systemImage: "bubble.left.and.text.bubble.right",
-                                           description: Text(search.isEmpty ? "Keep quick thoughts, references and questions together." : "Try another word."))
+                                           description: Text(search.isEmpty ? "Keep your thoughts and references on this device. No one else receives them." : "Try another word."))
                 }
             }
             .onChange(of: items.last?.id) { previous, id in
@@ -414,10 +423,10 @@ struct ChatThreadView: View {
             }
             if editing?.id == ChatsService.MessageAddress(chatID: chat.id, messageID: m.id) {
                 #if os(macOS)
-                MessageComposer(text: $editText, focused: $editingFocused) { saveEdit(chat) }
+                MessageComposer(text: $editText.readableStudyLinks, focused: $editingFocused) { saveEdit(chat) }
                     .padding(.horizontal, 8).background(.quaternary, in: .rect(cornerRadius: 10))
                 #else
-                TextField("Message", text: $editText, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...8)
+                TextField("Local message", text: $editText.readableStudyLinks, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...8)
                 #endif
                 HStack {
                     Button("Cancel") { editing = nil }
@@ -474,14 +483,14 @@ struct ChatThreadView: View {
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
         .accessibilityElement(children: .contain)
         .accessibilityActions {
-            Button("Reply") { replyTo = .init(chat: chat, message: m); composerFocused = true }
-            Button("Copy") { Clipboard.copy(m.content.isEmpty ? m.preview : m.content) }
+            Button("Reply") { replyTo = .init(chat: chat, message: m); focusComposer() }
+            Button("Copy") { Clipboard.copy(StudyMessageDraft.readable(m.content.isEmpty ? m.preview : m.content)) }
             if note { Button("Edit") { editText = m.content; editing = .init(chat: chat, message: m) } }
             Button("Delete") { deleteMessage(chat, m) }
         }
         .contextMenu {
-            Button("Reply", systemImage: "arrowshape.turn.up.left") { replyTo = .init(chat: chat, message: m); composerFocused = true }
-            Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(m.content.isEmpty ? m.preview : m.content) }
+            Button("Reply", systemImage: "arrowshape.turn.up.left") { replyTo = .init(chat: chat, message: m); focusComposer() }
+            Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(StudyMessageDraft.readable(m.content.isEmpty ? m.preview : m.content)) }
             if note {
                 Button("Edit", systemImage: "pencil") { editText = m.content; editing = .init(chat: chat, message: m) }
             }
@@ -531,7 +540,15 @@ struct ChatThreadView: View {
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
         .accessibilityLabel("Message destination")
         .accessibilityValue(title)
-        .help("Choose where to send this message")
+        .help("Choose a local conversation")
+    }
+
+    private func focusComposer() {
+        #if os(iOS)
+        focusRequest &+= 1
+        #else
+        composerFocused = true
+        #endif
     }
 
     private var composer: some View {
@@ -547,18 +564,24 @@ struct ChatThreadView: View {
             } else if chatId == nil {
                 destinationMenu
             }
+            if let pending = app.studyMessageDraft?.pending(in: app.currentSessionId), let first = pending.first {
+                StudyMessageOffer(passage: first, count: pending.count, workspace: app.currentSessionId) { passage in
+                    draft = StudyMessageDraft.appending(passage, to: draft)
+                    focusComposer()
+                }
+            }
             HStack(alignment: .bottom, spacing: 4) {
                 composerInput
                     .frame(maxWidth: .infinity, minHeight: composerRowHeight)
                 Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill")
+                    Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 27)).foregroundStyle(.tint)
                         .frame(width: min(composerRowHeight, 44), height: composerRowHeight)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.interactivePlain)
-                .accessibilityLabel("Send")
-                .help("Send")
+                .accessibilityLabel("Save message on this device")
+                .help("Save to this local conversation")
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 #if os(iOS)
                 .keyboardShortcut(.return, modifiers: .command)
@@ -573,21 +596,21 @@ struct ChatThreadView: View {
 
     @ViewBuilder private var composerInput: some View {
         #if os(iOS)
-        ChatMessageEditor(text: $draft, focused: $composerFocused, minimumHeight: composerRowHeight)
+        ChatMessageEditor(text: $draft.readableStudyLinks, focusRequest: focusRequest, minimumHeight: composerRowHeight)
             .overlay(alignment: .leading) {
                 if draft.isEmpty {
-                    Text("Message").foregroundStyle(.tertiary)
+                    Text("Local message").foregroundStyle(.tertiary)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
             .font(.body)
         #else
-        MessageComposer(text: $draft, focused: $composerFocused, submit: send)
+        MessageComposer(text: $draft.readableStudyLinks, focused: $composerFocused, submit: send)
             .overlay(alignment: .leading) {
-                if draft.isEmpty { Text("Message").foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true) }
+                if draft.isEmpty { Text("Local message").foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true) }
             }
-            .help("Return sends. Shift-Return inserts a new line.")
+            .help("Return saves on this device. Shift-Return inserts a new line.")
         #endif
     }
 
@@ -692,7 +715,7 @@ private struct ChatComposerSurface: ViewModifier {
 /// table separators or code while the user is composing a message.
 private struct ChatMessageEditor: UIViewRepresentable {
     @Binding var text: String
-    @Binding var focused: Bool
+    let focusRequest: UInt64
     let minimumHeight: CGFloat
 
     func makeUIView(context: Context) -> UITextView {
@@ -713,12 +736,30 @@ private struct ChatMessageEditor: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
         updateInsets(view)
+        let coordinator = context.coordinator
+        let request = focusRequest
+        let needsFocus = coordinator.handledRequest != request
         if view.text != text {
             view.text = text
+            if needsFocus { view.selectedRange = NSRange(location: text.utf16.count, length: 0) }
             view.invalidateIntrinsicContentSize()
         }
-        if focused, !view.isFirstResponder { view.becomeFirstResponder() }
-        else if !focused, view.isFirstResponder { view.resignFirstResponder() }
+        guard needsFocus else { return }
+        coordinator.handledRequest = request
+        // Inserting a passage removes the offer in this same update. Entering
+        // UIKit's responder chain synchronously here can cycle SwiftUI's graph.
+        // Reply and Insert each request focus once. Normal taps and keyboard
+        // dismissal belong to UIKit and never write a second focus binding.
+        DispatchQueue.main.async { [weak view, weak coordinator] in
+            guard let view, let coordinator, view.delegate === coordinator,
+                  coordinator.handledRequest == request, view.window?.isKeyWindow == true,
+                  !view.isFirstResponder else { return }
+            view.becomeFirstResponder()
+        }
+    }
+
+    static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
+        view.delegate = nil
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
@@ -739,16 +780,14 @@ private struct ChatMessageEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ChatMessageEditor
-        init(_ parent: ChatMessageEditor) { self.parent = parent }
+        var handledRequest: UInt64
+        init(_ parent: ChatMessageEditor) {
+            self.parent = parent
+            handledRequest = parent.focusRequest
+        }
         func textViewDidChange(_ textView: UITextView) {
             parent.text = textView.text
             textView.invalidateIntrinsicContentSize()
-        }
-        func textViewDidBeginEditing(_ textView: UITextView) {
-            if !parent.focused { parent.focused = true }
-        }
-        func textViewDidEndEditing(_ textView: UITextView) {
-            if parent.focused { parent.focused = false }
         }
     }
 }
@@ -764,5 +803,50 @@ private extension ChatsService.Message {
         if !plain.isEmpty { return plain }
         if source.contains("![") && !NoteImages.find(in: source).isEmpty { return "Image" }
         return preview
+    }
+}
+
+private extension Binding where Value == String {
+    var readableStudyLinks: Binding<String> {
+        Binding(get: { StudyMessageDraft.readable(wrappedValue) },
+                set: { wrappedValue = StudyMessageDraft.editing($0, previous: wrappedValue) })
+    }
+}
+
+private struct StudyMessageOffer: View {
+    @Environment(AppModel.self) private var app
+    let passage: StudyToolsPassage
+    let count: Int
+    let workspace: String
+    let insert: (StudyToolsPassage) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(count == 1 ? "From Scripture" : "\(count) references waiting")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(passage.label).font(.subheadline.weight(.medium)).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Button("Insert") { consume(adding: true) }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .accessibilityHint("Append to this draft without saving the message")
+            Button("Discard reference", systemImage: "xmark.circle.fill") { consume(adding: false) }
+                .labelStyle(.iconOnly).buttonStyle(.interactivePlain).foregroundStyle(.secondary)
+                .help("Discard this reference")
+                #if os(iOS)
+                .frame(width: 44, height: 44)
+                #endif
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(Color.accentColor.opacity(0.075), in: .rect(cornerRadius: 16))
+    }
+
+    private func consume(adding: Bool) {
+        guard app.currentSessionId == workspace,
+              app.studyMessageDraft?.pending(in: workspace).first == passage else { return }
+        if adding { insert(passage) }
+        app.studyMessageDraft?.remove(passage, in: workspace)
     }
 }

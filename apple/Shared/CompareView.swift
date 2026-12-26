@@ -3771,6 +3771,7 @@ struct CompareView: View {
                 Button("Add Note", systemImage: "square.and.pencil", action: noteForComparisonSelection)
                 Button("Cross References", systemImage: "arrow.triangle.branch") { openComparisonSelection(inspector: "crossrefs") }
                 #endif
+                Button("Study Tools", systemImage: "books.vertical") { app.showStudyTools = true }
                 Button("Open in Reader", systemImage: "book.pages") { openComparisonSelection() }
                 if let share {
                     ShareLink(item: share, preview: SharePreview(share.reference)) { Label("Share Selected Verses", systemImage: "square.and.arrow.up") }

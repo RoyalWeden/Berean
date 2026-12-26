@@ -190,6 +190,7 @@ struct BereanMacApp: App {
             CommandMenu("Go") {
                 Group {
                     Button("History") { app.openHistory() }.keyboardShortcut("y")
+                    Button("Study Tools…") { app.showStudyTools = true }
                     Button("Study Trail") { app.showStudyTrail = true }
                     Button("Messages") { app.chatWindowRequest += 1 }
                     Button("Getting Started Checklist") { app.gettingStartedShown = true }

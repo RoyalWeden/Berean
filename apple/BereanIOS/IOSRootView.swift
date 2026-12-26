@@ -180,6 +180,7 @@ struct IOSRootView: View {
         let newTab: Bool
     }
     @State private var goRequest: GoRequest?
+    @State private var pendingGoPresentation: GoSheet.Presentation?
     @State private var presenterRequest: IOSPresenterRequest?
     @State private var showSettings = false
     @State private var pendingGuide: SettingsView.Guide?
@@ -302,6 +303,7 @@ struct IOSRootView: View {
             }
         }
         .studyTrailSheet(app: app)
+        .studyToolsSheet(app: app)
         .task(id: readerEdition) {
             availableEdition = nil
             guard let source = readerEdition else { return }
@@ -319,6 +321,8 @@ struct IOSRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .bereanExternalRoute)) { _ in
             pendingGuide = nil
+            pendingGoPresentation = nil
+            app.showStudyTools = false
             showTabs = false; goRequest = nil; showSettings = false; showScriptureDisplay = false
             presenterRequest = nil
             chapterTagTarget = nil; showArchive = false
@@ -392,10 +396,25 @@ struct IOSRootView: View {
                     }
             }
         }
-        .sheet(item: $goRequest) { request in
-            GoSheet(newTab: request.newTab, close: { goRequest = nil }).presentationDetents([.large])
+        .sheet(item: $goRequest, onDismiss: finishGo) { request in
+            GoSheet(newTab: request.newTab, presentAfterClose: { pendingGoPresentation = $0 },
+                    close: { goRequest = nil })
+                .presentationDetents([.large])
         }
         .modifier(IOSAppNoticePresenter(canPresent: canPresentAppNotice))
+    }
+
+    // Present from the root only after Go has released its sheet. A concurrent
+    // external route cancels this handoff instead of reopening a stale tool.
+    private func finishGo() {
+        guard let destination = pendingGoPresentation else { return }
+        pendingGoPresentation = nil
+        guard canPresentAppNotice else { return }
+        switch destination {
+        case .tools: app.showStudyTools = true
+        case .trail: app.showStudyTrail = true
+        case .messages: app.chatShown = true
+        }
     }
 
     private func finishSettings() {
@@ -412,6 +431,7 @@ struct IOSRootView: View {
         !showSettings && pendingGuide == nil && !showTabs && goRequest == nil && !showArchive && !showScriptureDisplay
             && chapterTagTarget == nil && presenterRequest == nil && !app.chatShown && !app.onboardingShown
             && !app.gettingStartedShown && app.idiomDraft == nil && !app.showStudyTrail
+            && !app.showStudyTools && pendingGoPresentation == nil
     }
 
     private func beginHistorySwipe() -> Bool {
@@ -824,6 +844,7 @@ struct IOSRootView: View {
                 Button("Presenter", systemImage: "play.rectangle.on.rectangle", action: openPresenter)
                     .disabled(!canOpenPresenter)
                     .accessibilityHint(canOpenPresenter ? "Preview this chapter or saved note without changing your study" : "Open a Scripture chapter or saved note to present it")
+                Button("Study Tools", systemImage: "books.vertical") { app.showStudyTools = true }
                 Button("Study Trail", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { app.showStudyTrail = true }
                 Button("Messages", systemImage: "bubble.left.and.text.bubble.right") { app.chatShown = true }
             }
@@ -849,11 +870,7 @@ struct IOSRootView: View {
                 }
             }
             Section {
-                Menu("Study Tools", systemImage: "books.vertical") {
-                    Button("Getting Started", systemImage: "checklist") { app.gettingStartedShown = true }
-                    Button { app.openCalendar() } label: { Label("Calendar", systemImage: "calendar") }
-                    Button("History", systemImage: "clock.arrow.circlepath") { app.openHistory() }
-                    Button("Tags", systemImage: "tag") { app.openTags() }
+                Menu("Media", systemImage: "play.rectangle.on.rectangle") {
                     Button("PDFs", systemImage: "doc.richtext") { app.openPdfLibrary() }
                     Button("YouTube", systemImage: "play.rectangle") { app.openYouTube() }
                 }

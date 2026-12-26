@@ -1055,6 +1055,7 @@ struct CommandPalette: View {
             ("Today's Note", "calendar", { inNewTab in app.openTodayDailyNote(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
             ("Calendar", "calendar", { inNewTab in app.openCalendar(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
             ("Notes", "tray.full", { inNewTab in app.openNotesHome(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
+            ("Study Tools", "books.vertical", { _ in app.showStudyTools = true }),
             ("Study Trail", "point.topleft.down.to.point.bottomright.curvepath", { _ in app.showStudyTrail = true }),
             ("History", "clock", { inNewTab in app.openHistory(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
             ("Tags", "tag", { inNewTab in app.openTags(newTab: inNewTab, preferActiveTab: preferActiveTab) }),
