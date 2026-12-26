@@ -855,8 +855,7 @@ struct ScriptureView: View {
 
     private func openChapterStudy() {
         if chapterStudy?.opensCrossReferences == true {
-            crossRefSource = "notes"
-            openInspector("crossrefs")
+            openInspector("crossrefs", noteLinks: true)
         } else {
             openInspector("notes")
         }
@@ -2270,8 +2269,7 @@ struct ScriptureView: View {
             onChapterNotes: openChapterStudy,
             onNumberingInfo: { numberingExplanation = ChapterMap.readerNumberingNote(st.bookId, st.chapter, textId: st.translation) },
             onCitations: { verse in
-                crossRefSource = "notes"
-                openInspector("crossrefs", verse: verse, from: ChapterEdition(st))
+                openInspector("crossrefs", verse: verse, from: ChapterEdition(st), noteLinks: true)
             },
             onVerseTap: { verseClick($0, shift: false) },
             onTextSelection: { clearVerseSelection() },
@@ -2906,17 +2904,20 @@ struct ScriptureView: View {
                            verse: verse, readerSelection: selected)
     }
 
-    func openInspector(_ tab: String, verse: Int? = nil, selectedVerses: [Int] = [], from origin: ChapterEdition? = nil) {
+    func openInspector(_ tab: String, verse: Int? = nil, selectedVerses: [Int] = [], from origin: ChapterEdition? = nil,
+                       noteLinks: Bool = false) {
         guard let tool = InspectorTool(rawValue: tab), app.activeTab?.id == tabId else { return }
         let reader = state
         let source = ChapterEdition(reader)
         guard !reader.compareMode, origin == nil || origin == source else { return }
         #if os(macOS)
         if let preview = app.studyPreviewIfNeeded(tool, in: tabId, source: source, verse: verse, selected: selectedVerses) {
+            if noteLinks { preview.referenceSource = "notes" }
             separateStudy = preview
             return
         }
         #endif
+        if noteLinks { crossRefSource = "notes" }
         app.showPassageStudy(tool, in: tabId, source: source, verse: verse, selected: selectedVerses)
     }
 
@@ -3627,8 +3628,7 @@ extension ScriptureView {
             onChapterNotes: openChapterStudy,
             onNumberingInfo: { numberingExplanation = ChapterMap.readerNumberingNote(st.bookId, st.chapter, textId: st.translation) },
             onCitations: { verse in
-                crossRefSource = "notes"
-                openInspector("crossrefs", verse: verse, from: ChapterEdition(st))
+                openInspector("crossrefs", verse: verse, from: ChapterEdition(st), noteLinks: true)
             },
             onVerseClick: { v, shift in verseClick(v, shift: shift) },
             onCopySelectedVerses: { confirmSelectionCopy(.verses) },

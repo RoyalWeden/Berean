@@ -1523,7 +1523,18 @@ struct CrossRefsView: View {
     let sourceTabID: String
     var performDestination: ((@escaping () -> Void) -> Void)?
     var ordinaryOpeningIntent: TabOpeningIntent = .automatic
-    @AppStorage("crossrefSource") private var source = "tske"
+    /// A temporary study preview has its own source. Switching it must not
+    /// change the inspector underneath or the next ordinary lookup.
+    var previewSource: String?
+    @State private var localSource: String?
+    @AppStorage("crossrefSource") private var preferredSource = "tske"
+    private var source: String {
+        get { localSource ?? previewSource ?? preferredSource }
+        nonmutating set {
+            if previewSource != nil { localSource = newValue }
+            else { preferredSource = newValue }
+        }
+    }
     @State private var loadedReference: String?
     @State private var groups: [ReferenceGroup] = []
     var sharedDisclosure: ReferenceDisclosure?
@@ -1770,8 +1781,10 @@ struct CrossRefsView: View {
             } else if mode == .preview {
                 // Keep the next group close. Only build rows for the first two
                 // references until the reader asks for the whole collection.
-                let rows = groups.lazy.flatMap(\.rows).prefix(ReferenceDisclosure.previewLimit)
-                referenceRows(Array(rows), fromVerse: number)
+                let preview = ReferenceDisclosure.previewGroups(groups, count: { $0.rows.count })
+                groupedReferenceRows(preview.map { group, limit in
+                    ReferenceGroup(verse: group.verse, heading: group.heading, rows: Array(group.rows.prefix(limit)))
+                })
                 Button {
                     disclosure.set(true, verses: [number], scope: sectionKey)
                 } label: {
@@ -1879,7 +1892,7 @@ struct CrossRefsView: View {
 
     private func tskeGroups(_ groups: [TskeGroup], verse: Int) -> [ReferenceGroup] {
         groups.filter { !$0.refs.isEmpty }.map {
-            ReferenceGroup(verse: verse, heading: $0.isReciprocal ? "Reciprocal" : $0.heading, rows: $0.refs.map(ReferenceRow.init))
+            ReferenceGroup(verse: verse, heading: $0.isReciprocal ? "Referenced by" : $0.heading, rows: $0.refs.map(ReferenceRow.init))
         }
     }
 

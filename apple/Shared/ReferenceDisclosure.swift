@@ -6,6 +6,22 @@ import Observation
 final class ReferenceDisclosure {
     enum Mode: Equatable { case closed, preview, open }
     static let previewLimit = 2
+
+    /// Return at most two rows in source order, with their original groups.
+    /// A heading can change the meaning of a link (e.g. one pointing here).
+    static func previewGroups<Group>(_ groups: [Group], count: (Group) -> Int) -> [(group: Group, limit: Int)] {
+        var result: [(Group, Int)] = []
+        var remaining = previewLimit
+        for group in groups {
+            let take = min(count(group), remaining)
+            guard take > 0 else { continue }
+            result.append((group, take))
+            remaining -= take
+            if remaining == 0 { break }
+        }
+        return result
+    }
+
     private var choices: [String: [Int: Bool]] = [:]
     private var order: [String] = []
 

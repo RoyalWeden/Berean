@@ -503,6 +503,7 @@ extension AppModel {
     let verse: Int?
     let selected: [Int]
     var word: (number: String, verse: Int?)?
+    var referenceSource: String?
 
     init(visit: NavigationGestureVisit, tool: InspectorTool, source: ChapterEdition,
          verse: Int?, selected: [Int], word: String?) {
@@ -575,13 +576,17 @@ struct PassageStudySheet: ViewModifier {
         case .lexicon: "Study Words"
         case .crossrefs: "Cross References"
         }
-        let description = detail.passage.label + " · " + textInfo(source.text).short
+        let description = detail.passage.label + (source.text == "kjva" ? "" : " · " + textInfo(source.text).short)
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.headline)
-                    Text(description).font(.callout).foregroundStyle(.secondary)
-                        .lineLimit(2).truncationMode(.middle).help(description)
+                    if detail.tool == .lexicon {
+                        Text(description).font(.callout).foregroundStyle(.secondary)
+                            .lineLimit(2).truncationMode(.middle).help(description)
+                    } else if source.text != "kjva" && source.text != "lxx" {
+                        Text(textInfo(source.text).name).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                    }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
@@ -603,9 +608,9 @@ struct PassageStudySheet: ViewModifier {
                                                   verse: word.verse)
                     ReaderWordDefinition(word: passage.label, numbers: [word.number], open: { id in
                         finish(detail) { app.openLexicon(id, intent: .currentTab) }
-                    }, done: { detail.word = nil }, doneTitle: "Back to Words")
+                    }, done: { detail.word = nil }, doneTitle: "Back to Words", studySheet: true)
                     .id(word.number)
-                    .padding()
+                    .padding(.horizontal, 18).padding(.vertical, 14)
                     Divider()
                 }
                 SelectedVersesStrongsView(bookId: source.book, chapter: source.chapter,
@@ -615,14 +620,16 @@ struct PassageStudySheet: ViewModifier {
                         detail.word = (number, verse)
                     }, openSearch: {
                         finish(detail) { app.openLexiconSearch(intent: .currentTab) }
-                    })
+                    }, inPreview: true, emphasizedNumber: detail.word?.number, emphasizedVerse: detail.word?.verse)
             } else {
                 CrossRefsView(bookId: source.book, chapter: source.chapter, verse: detail.verse, textId: source.text,
                               selectedVerses: detail.selected, sourceTabID: tabID,
-                              performDestination: { action in finish(detail, action) })
+                              performDestination: { action in finish(detail, action) },
+                              previewSource: detail.referenceSource ?? UserLibrary.defaults.string(forKey: "crossrefSource") ?? "tske")
             }
         }
-        .frame(minWidth: 396, idealWidth: 470, minHeight: 380, idealHeight: 540, alignment: .top)
+        .frame(minWidth: 396, idealWidth: 470, minHeight: 380,
+               idealHeight: detail.tool == .lexicon && detail.selected.count <= 1 ? 430 : 540, alignment: .top)
         .accessibilityIdentifier("Study.Preview")
     }
 
@@ -1823,6 +1830,9 @@ struct SelectedVersesStrongsView: View {
     let verses: [Int]
     let openWord: (String, Int) -> Void
     let openSearch: () -> Void
+    var inPreview = false
+    var emphasizedNumber: String?
+    var emphasizedVerse: Int?
     @State private var rows: [(verse: Int, tokens: [StudyToken])] = []
     @State private var loaded: String?
     static let limit = 60
@@ -1866,10 +1876,12 @@ struct SelectedVersesStrongsView: View {
             }
             ForEach(rows, id: \.verse) { row in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter, verse: row.verse).label
-                         + (textId == "lxx" ? " LXX" : ""))
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
+                    if !inPreview || verses.count > 1 {
+                        Text(ResolvedPassage(textId: textId, bookId: bookId, chapter: chapter, verse: row.verse).label
+                             + (textId == "lxx" ? " LXX" : ""))
+                            .font(.subheadline.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                    }
                     verseText(row.tokens, verse: row.verse)
                     if indexed && !row.tokens.contains(where: { !$0.strongs.isEmpty }) {
                         Text("No Strong’s numbers for this verse.").font(.caption).foregroundStyle(.secondary)
@@ -1882,12 +1894,12 @@ struct SelectedVersesStrongsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(12)
+        .padding(inPreview ? 18 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func verseText(_ tokens: [StudyToken], verse: Int) -> some View {
-        let text = attributed(tokens)
+        let text = attributed(tokens, emphasis: verse == emphasizedVerse ? emphasizedNumber : nil)
         return Group {
             #if os(macOS)
             if text.runs.contains(where: { $0.link != nil }) {
@@ -1910,12 +1922,16 @@ struct SelectedVersesStrongsView: View {
         })
     }
 
-    private func attributed(_ tokens: [StudyToken]) -> AttributedString {
+    private func attributed(_ tokens: [StudyToken], emphasis: String?) -> AttributedString {
         var out = AttributedString()
         for t in tokens {
             var word = AttributedString(t.word)
             if t.isRedLetter { word.foregroundColor = .red }
             if t.isItalic { word.font = .body.italic() }
+            if let emphasis, t.strongs.contains(where: { $0 == emphasis || $0 == "(" + emphasis + ")" }) {
+                word.backgroundColor = Color.yellow.opacity(0.26)
+                word.font = t.isItalic ? .body.italic().weight(.semibold) : .body.weight(.semibold)
+            }
             out += word
             for (index, n) in t.strongs.enumerated() {
                 let num = n.replacingOccurrences(of: "(", with: "").replacingOccurrences(of: ")", with: "")

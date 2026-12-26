@@ -66,6 +66,7 @@ struct ReaderWordDefinition: View {
     let open: (String) -> Void
     let done: () -> Void
     var doneTitle = "Done"
+    var studySheet = false
     @State private var choice: String?
     @State private var resolved: String?
     @State private var entry: LexiconEntry?
@@ -74,6 +75,22 @@ struct ReaderWordDefinition: View {
 
     var body: some View {
         let current = number
+        Group {
+            if studySheet {
+                expandedDefinition(current)
+            } else {
+                quickDefinition(current)
+            }
+        }
+        .task(id: current) {
+            let result = await app.lexicon.entry(current)
+            guard !Task.isCancelled, number == current else { return }
+            entry = result
+            resolved = current
+        }
+    }
+
+    private func quickDefinition(_ current: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(word).font(.headline).lineLimit(1).truncationMode(.middle)
@@ -113,17 +130,51 @@ struct ReaderWordDefinition: View {
                 .foregroundStyle(Color.accentColor)
                 .accessibilityHint("Open the complete lexicon entry for \(current)")
         }
-        .task(id: current) {
-            let result = await app.lexicon.entry(current)
-            guard !Task.isCancelled, number == current else { return }
-            entry = result
-            resolved = current
+    }
+
+    /// The reader card shares space with Scripture. A separate study sheet has
+    /// room for the complete sense of the word and the verse it came from.
+    private func expandedDefinition(_ current: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                if resolved == current, let entry {
+                    Text(entry.lemma).font(.title2.weight(.medium)).textSelection(.enabled)
+                    Text(entry.transliteration).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                Spacer(minLength: 0)
+                Text(current).font(.body.monospacedDigit().weight(.medium))
+                    .foregroundStyle(.secondary).fixedSize()
+            }
+            if resolved == current, let entry {
+                let definition = Text(meaning(entry)).lineSpacing(3).textSelection(.enabled)
+                ViewThatFits(in: .vertical) {
+                    definition.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { definition.frame(maxWidth: .infinity, alignment: .leading) }
+                        .scrollIndicatorsFlash(onAppear: true)
+                }
+                .frame(maxHeight: 216, alignment: .topLeading)
+                .fixedSize(horizontal: false, vertical: true)
+            } else if resolved == current {
+                Text("No definition available for \(current).").foregroundStyle(.secondary)
+            } else {
+                ProgressView().controlSize(.small).accessibilityLabel("Looking up \(current)")
+            }
+            HStack(spacing: 4) {
+                Button(doneTitle, systemImage: "chevron.backward", action: done)
+                Spacer(minLength: 0)
+                Button("Entry and Occurrences", systemImage: "character.book.closed") { open(current) }
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHint("Open the complete lexicon entry for \(current)")
+            }
+            .buttonStyle(OptionButtonStyle())
+            .padding(.horizontal, -6)
         }
     }
 
     private func meaning(_ entry: LexiconEntry) -> String {
         let gloss = entry.gloss.trimmingCharacters(in: .whitespacesAndNewlines)
-        let meaning = gloss.isEmpty ? entry.definition : gloss
+        let definition = entry.definition.trimmingCharacters(in: .whitespacesAndNewlines)
+        let meaning = (studySheet && !definition.isEmpty) || gloss.isEmpty ? definition : gloss
         return app.wordReplacerEnabled ? WordReplacer.apply(meaning, rules: app.wordReplacerRules) : meaning
     }
 }

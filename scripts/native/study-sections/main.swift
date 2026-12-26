@@ -22,3 +22,14 @@ for i in 1...6 { disclosure.set(true, verses: [8], scope: "other-\(i)") }
 precondition(disclosure.mode(for: 7, scope: key, first: 7, count: 32) == .preview)
 precondition(disclosure.mode(for: 8, scope: "other-6", first: 8, count: 0) == .closed)
 print("Cross references: focus, preview, collapse and bounded state across source changes, 5,632 bulk transitions passed")
+
+// A direct link and a return link may straddle the two-row cutoff.
+let groups: [(label: String, rows: Int)] = [("empty", 0), ("See also", 1), ("Referenced by", 48), ("later", 5)]
+var visited = 0
+let preview = ReferenceDisclosure.previewGroups(groups) { visited += 1; return $0.rows }
+precondition(visited == 3 && preview.map(\.group.label) == ["See also", "Referenced by"])
+precondition(preview.map(\.limit) == [1, 1])
+let one = ReferenceDisclosure.previewGroups([3, 4], count: { $0 })
+precondition(one.count == 1 && one.first?.limit == ReferenceDisclosure.previewLimit)
+precondition(ReferenceDisclosure.previewGroups([0, 0], count: { $0 }).isEmpty)
+print("Cross references preserve group headings and stop after two rows")
