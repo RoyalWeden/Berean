@@ -1512,8 +1512,15 @@ final class AppModel {
                before.type != after.type || Self.navigationGestureLocation(before) != Self.navigationGestureLocation(after) {
                 advanceNavigationGestureGeneration()
             }
-            let locationChanged = (recordHistory || studyVerseFocus[tabId] != nil)
-                && Self.location(before) != Self.location(after)
+            // Visiting the verse this sheet is already attached to is still
+            // a distinct departure from its editor.
+            #if os(iOS)
+            let leftEditor = recordHistory && dismissedVerseNote?.tabID == tabId
+            #else
+            let leftEditor = false
+            #endif
+            let locationChanged = leftEditor || ((recordHistory || studyVerseFocus[tabId] != nil)
+                && Self.location(before) != Self.location(after))
             if recordHistory, locationChanged {
                 if scriptureHistoryRestore?.tabID == tabId { scriptureHistoryRestore = nil }
                 if let restore = compareHistoryRestore, restore.tabID == tabId {
@@ -1594,7 +1601,7 @@ final class AppModel {
     func historyPagePreview(forward: Bool) -> (title: String, image: UIImage?)? {
         guard let tab = activeTab, let target = navigationHistory.peek(in: tab.id, forward: forward) else { return nil }
         let image = navigationPageImages.pending(in: target.page) ?? target.page.data.flatMap { UIImage(data: $0) }
-        return (target.tab.navigationLabel, image)
+        return (target.verseNote == nil ? target.tab.navigationLabel : historyLabel(target), image)
     }
 
     private func captureHistoryPage(_ location: TabHistoryLocation, generation: UInt64) {
@@ -1623,6 +1630,7 @@ final class AppModel {
     private struct TabHistoryLocation: Equatable {
         #if os(iOS)
         let page = NavigationPageStore.Page()
+        var verseNote: VerseNoteVisit?
 
         // A cache miss must never turn the same destination into another visit.
         static func == (lhs: Self, rhs: Self) -> Bool {
@@ -1630,7 +1638,7 @@ final class AppModel {
                 && lhs.compareSelection == rhs.compareSelection && lhs.compareViewport == rhs.compareViewport
                 && lhs.searchViewport == rhs.searchViewport && lhs.calendarPage == rhs.calendarPage
                 && lhs.studyPane == rhs.studyPane && lhs.studyFocus == rhs.studyFocus
-                && lhs.lexiconBackStacks == rhs.lexiconBackStacks
+                && lhs.lexiconBackStacks == rhs.lexiconBackStacks && lhs.verseNote == rhs.verseNote
         }
         #endif
         var tab: BereanWorkspace.Tab
@@ -1651,6 +1659,19 @@ final class AppModel {
     // The inspector must finish dismissing before UIKit can replace its host.
     // Record it as open only in the outgoing visit, never in the destination.
     @ObservationIgnored private var dismissedStudySource: BereanWorkspace.Tab?
+
+    @ObservationIgnored private var dismissedVerseNote: (tabID: String, source: VerseNoteVisit)?
+
+    /// Called only by the guarded dismissal of a saved verse editor. Do not
+    /// attach its route to subsequent navigation, even if the link fails.
+    func followVerseNoteLink(from source: VerseNoteVisit, in tabID: String, perform: () -> Void) {
+        guard let reader = activeTab, reader.id == tabID, reader.tabType == .bible,
+              source.edition == ChapterEdition(BibleState(reader.state)),
+              !BibleState(reader.state).compareMode else { return }
+        dismissedVerseNote = (tabID, source)
+        defer { dismissedVerseNote = nil }
+        perform()
+    }
 
     func performAfterStudyDismissal(from tabID: String, _ action: () -> Void) {
         guard let reader = activeTab, reader.id == tabID, reader.tabType == .bible else { return }
@@ -1741,13 +1762,28 @@ final class AppModel {
                 ?? (saved == context ? CGFloat(tab.state["searchScrollTop"]?.numberValue ?? 0) : 0)
             snapshot.state["searchScrollTop"] = .number(Double(offset))
         }
-        return TabHistoryLocation(tab: snapshot, notesOptions: notesBrowseOptions[tab.id],
-                                  notesReturnTab: noteListReturnTabs[tab.id], compareSelection: compareSelection,
-                                  compareViewport: compareViewport, searchViewport: searchViewport,
-                                  calendarPage: tab.tabType == .calendar ? dailyCalendarPages[tab.id] : nil,
-                                  studyPane: tab.tabType == .bible ? studyPaneVisit(in: tab.id) : nil,
-                                  studyFocus: tab.tabType == .bible ? studyFocus(in: tab.id, state: BibleState(tab.state)) : nil,
-                                  lexiconBackStacks: tab.tabType == .bible ? lexiconPanelHistory[tab.id] : nil)
+        let location = TabHistoryLocation(tab: snapshot, notesOptions: notesBrowseOptions[tab.id],
+                                          notesReturnTab: noteListReturnTabs[tab.id], compareSelection: compareSelection,
+                                          compareViewport: compareViewport, searchViewport: searchViewport,
+                                          calendarPage: tab.tabType == .calendar ? dailyCalendarPages[tab.id] : nil,
+                                          studyPane: tab.tabType == .bible ? studyPaneVisit(in: tab.id) : nil,
+                                          studyFocus: tab.tabType == .bible ? studyFocus(in: tab.id, state: BibleState(tab.state)) : nil,
+                                          lexiconBackStacks: tab.tabType == .bible ? lexiconPanelHistory[tab.id] : nil)
+        #if os(iOS)
+        var visit = location
+        if tab.tabType == .bible {
+            if let source = dismissedVerseNote, source.tabID == tab.id {
+                visit.verseNote = source.source
+            } else if let restore = scriptureHistoryRestore, restore.tabID == tab.id,
+                      restore.edition == ChapterEdition(BibleState(tab.state)) {
+                // A rapid reversal may precede the first UIKit layout.
+                visit.verseNote = restore.verseNote
+            }
+        }
+        return visit
+        #else
+        return location
+        #endif
     }
 
     /// Explicit location editing keeps this tab's identity, pin and sidebar position,
@@ -1891,6 +1927,9 @@ final class AppModel {
                 scriptureReadingPositions[id, default: [:]][edition.key] = position
                 scriptureHistoryRestore = ScriptureHistoryRestore(tabID: id, edition: edition,
                     position: position ?? ScriptureReadingPosition(offset: 0, verse: state.verse))
+                #if os(iOS)
+                scriptureHistoryRestore?.verseNote = location.verseNote
+                #endif
             }
         }
         notesBrowseOptions[id] = location.notesOptions
@@ -2274,8 +2313,15 @@ final class AppModel {
         guard let current = activeTab, current.tabType == .bible else { return nil }
         if let fallback = detachedNoteReturn, fallback.generation == navigationGestureGeneration,
            fallback.target.readerTabId == current.id { return fallback.target }
-        guard let source = navigationHistory.peek(in: current.id, forward: false)?.tab,
-              source.tabType == .note, let noteID = source.state["noteId"]?.stringValue?.string else { return nil }
+        guard let previous = navigationHistory.peek(in: current.id, forward: false) else { return nil }
+        #if os(iOS)
+        if let origin = previous.verseNote {
+            return NoteReturn(readerTabId: current.id, chapterKey: ChapterEdition(BibleState(current.state)).key,
+                              noteId: origin.noteID, title: "Verse Note")
+        }
+        #endif
+        let source = previous.tab
+        guard source.tabType == .note, let noteID = source.state["noteId"]?.stringValue?.string else { return nil }
         let st = BibleState(current.state)
         return NoteReturn(readerTabId: current.id, chapterKey: "\(st.translation)|\(st.bookId)|\(st.chapter)",
                           noteId: noteID, title: source.navigationLabel)
@@ -2283,6 +2329,12 @@ final class AppModel {
 
     func returnToSourceNote(_ source: NoteReturn) {
         guard noteReturn == source else { return }
+        #if os(iOS)
+        if navigationHistory.peek(in: source.readerTabId, forward: false)?.verseNote?.noteID == source.noteId {
+            goBack()
+            return
+        }
+        #endif
         if detachedNoteReturn?.generation == navigationGestureGeneration {
             detachedNoteReturn = nil
             openNote(source.noteId, intent: .currentTab)
@@ -2540,6 +2592,9 @@ final class AppModel {
 
     private func historyLabel(_ location: TabHistoryLocation) -> String {
         let tab = location.tab
+        #if os(iOS)
+        if location.verseNote != nil { return "Verse Note · " + tab.navigationLabel }
+        #endif
         if tab.tabType == .note, tab.state["noteId"]?.stringValue == nil,
            let query = location.notesOptions?.query.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty {
             return "Notes · \(query)"

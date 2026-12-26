@@ -741,6 +741,9 @@ struct NoteDetailView: View {
     /// inside the editor, where the current native draft and baseline live.
     var returnFromSheet: (() -> Void)? = nil
     var sheetReturnTitle: String = "Verse Notes"
+    #if os(iOS)
+    var verseNoteOrigin: VerseNoteVisit?
+    #endif
     @State private var note: Note?
     @State private var title = ""
     @State private var formatRequest: NoteFormatRequest?
@@ -1905,7 +1908,17 @@ struct NoteDetailView: View {
     }
 
     private func routeFromEditor(_ action: @escaping () -> Void) {
-        if let performDestination { performDestination(action) } else { action() }
+        guard let performDestination else { action(); return }
+        #if os(iOS)
+        // Only a followed link owns a return to the editor. Explicitly moving
+        // the same note into Notes (or closing it) must not reopen the sheet.
+        if let origin = verseNoteOrigin, origin.noteID == noteId {
+            let model = app, tab = sourceTabID
+            performDestination { model.followVerseNoteLink(from: origin, in: tab, perform: action) }
+            return
+        }
+        #endif
+        performDestination(action)
     }
 
     func openLink(_ url: URL) {

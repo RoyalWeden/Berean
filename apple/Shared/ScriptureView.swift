@@ -12,11 +12,25 @@ import BereanReference
 import BereanWorkspace
 import BereanNotes
 
+#if os(iOS)
+/// A Back entry can own an editor above Scripture. Keep only its route, never
+/// a draft. The existing workspace/tab/note bookmark restores the actual caret.
+struct VerseNoteVisit: Equatable {
+    let edition: ChapterEdition
+    let verse: Int
+    let noteID: String
+    let direct: Bool
+}
+#endif
+
 struct ScriptureHistoryRestore {
     let tabID: String
     let edition: ChapterEdition
     let position: ScriptureReadingPosition
     let revision = UUID()
+    #if os(iOS)
+    var verseNote: VerseNoteVisit?
+    #endif
 }
 
 struct ScriptureReadingPosition: Equatable {
@@ -1158,6 +1172,21 @@ struct ScriptureView: View {
         guard isHistoryRestoreCurrent(restore.revision, for: state) else { return }
         app.scriptureHistoryRestore = nil
         if let position { app.saveScripturePosition(tabId: tabId, edition: restore.edition, position: position) }
+        #if os(iOS)
+        // UIKit has laid out the *return* passage. Resolve the row again so a
+        // stale callback cannot present an editor over a later visit.
+        guard let source = restore.verseNote, source.edition == restore.edition,
+              app.activeTab?.id == tabId, !state.compareMode, tappedVerse == nil,
+              let row = verses.first(where: { $0.verseNum == source.verse }) else { return }
+        guard let note = try? app.notes?.one(source.noteID), note.deletedAt == nil else {
+            app.userMessage = "The verse note is no longer available."
+            return
+        }
+        verseSheetDetent = .large
+        directVerseNoteID = source.direct ? source.noteID : nil
+        verseSheetPath = source.direct ? [.noteEditor(source.noteID)] : [.notes, .noteEditor(source.noteID)]
+        tappedVerse = TappedVerse(row: row)
+        #endif
     }
 
     private func restoreReaderPosition(_ state: BibleState) -> ScriptureReadingPosition? {
@@ -2400,7 +2429,9 @@ struct ScriptureView: View {
                             guard verseSheetPath.last == .noteEditor(id) else { return }
                             if directVerseNoteID == id { tappedVerse = nil }
                             else { verseSheetPath.removeLast() }
-                        }, sheetReturnTitle: directVerseNoteID == id ? "Scripture" : "Verse Notes")
+                        }, sheetReturnTitle: directVerseNoteID == id ? "Scripture" : "Verse Notes",
+                           verseNoteOrigin: VerseNoteVisit(edition: ChapterEdition(st), verse: item.row.verseNum,
+                                                         noteID: id, direct: directVerseNoteID == id))
                     }
                 }
             }
