@@ -1,4 +1,5 @@
 import SwiftUI
+import BereanBible
 import BereanNotes
 import BereanReference
 import BereanText
@@ -15,6 +16,7 @@ struct GoSheet: View {
     var close: (() -> Void)? = nil
     @State private var text = ""
     @State private var creatingSticky = false
+    @State private var samples: ScriptureDiscovery.Samples?
     @State private var noteLookup: NoteLookupResult?
     @State private var videoHits: (query: String, hits: [TranscriptService.SearchHit]) = ("", [])
     @State private var strongsPreview: (id: String, text: String)?
@@ -68,6 +70,12 @@ struct GoSheet: View {
             refreshNotes(query)
         }
         .onChange(of: app.notesRevision) { refreshNotes(trimmed) }
+        .task(id: sampleRequest) {
+            guard let request = sampleRequest else { samples = nil; return }
+            guard let result = try? await ScriptureDiscovery.Samples.load(request, app: app),
+                  !Task.isCancelled, request == sampleRequest else { return }
+            samples = result
+        }
         .task(id: trimmed) {
             let query = trimmed
             guard query.count >= 3, let searcher = app.transcriptSearcher else { videoHits = (query, []); return }
@@ -195,17 +203,75 @@ struct GoSheet: View {
             (trimmed.count > 4 && CommandSearch.isPreferred(trimmed, title: "New Sticky Note"))
     }
 
+    private var sampleRequest: ScriptureDiscovery? {
+        guard trimmed.count >= 3, !offersSticky, StickyQuery.filter(trimmed) == nil,
+              resolvedPassage == nil, StrongsId.normalize(trimmed) == nil,
+              !destinations.contains(where: { CommandSearch.isPreferred(trimmed, title: $0.title) }) else { return nil }
+        let request = ScriptureDiscovery(trimmed, app: app)
+        return request.offersSamples ? request : nil
+    }
+
+    private var scriptureResults: some View {
+        let request = ScriptureDiscovery(trimmed, app: app)
+        let scope = request.edition.map { textInfo($0).short } ?? "all texts"
+        let verses = samples?.request == request ? samples?.verses ?? [] : []
+        return Section {
+            Button {
+                finish { app.openSearch(request.query, reuseTab: !newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
+            } label: {
+                Label("Search \(scope) for \(ScriptureDisplayQuery.label(request.keyword))", systemImage: "magnifyingglass")
+            }
+            .disabled(request.keyword.utf16.count < 2)
+            ForEach(verses) { verse in
+                Button {
+                    guard sampleRequest == request else { return }
+                    finish { app.goToScripture(verse.passage, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
+                } label: { ScriptureDiscoveryRow(verse: verse) }
+            }
+        } header: {
+            HStack {
+                Text("Scripture")
+                Spacer(minLength: 8)
+                Text(request.parsed.matchTitle).textCase(nil)
+            }
+        }
+    }
+
+    @ViewBuilder private var lexiconResults: some View {
+        let request = ScriptureDiscovery(trimmed, app: app)
+        if request.offersLexicon {
+            let words = samples?.request == request ? samples?.words ?? [] : []
+            Section("Lexicon") {
+                ForEach(words, id: \.strongsNum) { word in
+                    Button {
+                        guard sampleRequest == request else { return }
+                        finish { app.openLexicon(word.strongsNum, reuseTab: !newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(word.lemma).font(.headline)
+                                Text(word.transliteration).font(.callout).foregroundStyle(.secondary)
+                                Spacer(minLength: 6)
+                                Text(word.strongsNum).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            Text(word.gloss).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                }
+                Button {
+                    finish { app.openLexiconSearch(request.query, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
+                } label: {
+                    Label("Search Lexicon for \(ScriptureDisplayQuery.label(request.query))", systemImage: "character.book.closed")
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var results: some View {
         if offersSticky {
             Button("New Sticky Note", systemImage: "plus.square") { focused = false; creatingSticky = true }
-        }
-        let commands = destinations.filter { CommandSearch.matches(trimmed, title: $0.title) }
-        if !commands.isEmpty {
-            Section("Commands") {
-                ForEach(commands, id: \.title) { d in
-                    Button { finish(d.run) } label: { Label { Text(d.title) } icon: { Image(systemName: d.symbol).foregroundStyle(d.tint) } }
-                }
-            }
         }
         if let ref = resolvedPassage {
             Section("Passage") {
@@ -243,35 +309,35 @@ struct GoSheet: View {
                 }
             }
         }
+        let commands = destinations.filter { CommandSearch.matches(trimmed, title: $0.title) }
+        if !commands.isEmpty {
+            Section("Commands") {
+                ForEach(commands, id: \.title) { d in
+                    Button { finish(d.run) } label: { Label { Text(d.title) } icon: { Image(systemName: d.symbol).foregroundStyle(d.tint) } }
+                }
+            }
+        }
         let lookup = noteLookup.flatMap { $0.query == trimmed && $0.revision == app.notesRevision ? $0 : nil }
         let noteHits = lookup?.notes ?? []
-        Section(StickyQuery.filter(trimmed) == nil ? "Notes" : "Sticky Notes") {
+        let sticky = StickyQuery.filter(trimmed) != nil
+        let exact = sticky ? [] : noteHits.filter { $0.displayTitle.caseInsensitiveCompare(trimmed) == .orderedSame }
+        let others = noteHits.filter { hit in !exact.contains(where: { $0.id == hit.id }) }
+        if !exact.isEmpty { Section("Top Hit") { noteRows(exact) } }
+        if !sticky { scriptureResults }
+        Section(sticky ? "Sticky Notes" : "Notes") {
             if lookup?.unavailable == true {
                 NoteLookupRetryNotice { refreshNotes(trimmed) }
             }
-            ForEach(noteHits) { note in
-                Button { finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) } } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(note.displayTitle)
-                            let excerpt = noteSearchPreview(note, query: StickyQuery.filter(trimmed) ?? trimmed)
-                            if !excerpt.isEmpty {
-                                Text(excerpt)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
-                        }
-                    } icon: { Image(systemName: note.pinned ? "pin.fill" : "note.text") }
-                }
-            }
+            noteRows(Array(others.prefix(sticky ? 6 : 3)))
             Button {
                 let query = trimmed
                 finish { app.openNotesSearch(query, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
             } label: {
-                Label("Search Notes for “\(trimmed)”", systemImage: "note.text")
+                Label("Search Notes for \(ScriptureDisplayQuery.label(trimmed))", systemImage: "note.text")
             }
         }
+        if sticky { scriptureResults }
+        lexiconResults
         // Transcript matches (original Q10: unified search includes YouTube transcripts).
         if videoHits.query == trimmed, !videoHits.hits.isEmpty {
             let videos = videoHits.hits
@@ -289,16 +355,6 @@ struct GoSheet: View {
                         } icon: { Image(systemName: "play.rectangle") }
                     }
                 }
-            }
-        }
-        Section("Scripture") {
-            let qualified = app.editionQualifiedQuery(trimmed)
-            let title = qualified.map { "Search \(textInfo($0.text).short) for “\($0.query)”" } ?? "Search for “\(trimmed)”"
-            Button {
-                let query = trimmed
-                finish { app.openSearch(query, reuseTab: !newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
-            } label: {
-                Label(title, systemImage: "magnifyingglass")
             }
         }
         let archived = newTab ? [] : app.matchingArchivedTabs(trimmed)
@@ -324,14 +380,23 @@ struct GoSheet: View {
                 }
             }
         }
-        if StrongsId.normalize(trimmed) == nil, !trimmed.contains(where: \.isNumber), trimmed.split(separator: " ").count <= 2 {
-            Section("Lexicon") {
-                Button {
-                    let query = trimmed
-                    finish { app.openLexiconSearch(query, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
-                } label: {
-                    Label("Search Lexicon for “\(trimmed)”", systemImage: "character.book.closed")
-                }
+    }
+
+    private func noteRows(_ notes: [Note]) -> some View {
+        ForEach(notes) { note in
+            Button { finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) } } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(note.displayTitle)
+                        let excerpt = noteSearchPreview(note, query: StickyQuery.filter(trimmed) ?? trimmed)
+                        if !excerpt.isEmpty {
+                            Text(excerpt)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                } icon: { Image(systemName: note.pinned ? "pin.fill" : "note.text") }
             }
         }
     }

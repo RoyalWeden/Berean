@@ -12,6 +12,28 @@ struct ScriptureDisplayQuery {
     let quoted: Bool
     let strongsResidualWords: [String]?
     var isSingleWord: Bool { !text.isEmpty && text.allSatisfy { $0.isLetter || $0.isNumber } }
+    var matchTitle: String {
+        if strongsResidualWords != nil { return "Strong’s" }
+        switch mode {
+        case .all: return isSingleWord ? "Prefix" : "All words"
+        case .any: return "Any word"
+        case .phrase: return isSingleWord ? "Whole word" : "Exact phrase"
+        }
+    }
+
+    /// The search engine keeps the actual quotes. The visible label uses
+    /// one pair, including while the user is still typing a quoted phrase.
+    static func label(_ source: String) -> String {
+        let query = JSText.trim(source)
+        if let first = query.first, first == "\"" || first == "“" {
+            let last = query.last
+            if query.count > 1, last == "\"" || last == "”" {
+                return "“" + String(query.dropFirst().dropLast()) + "”"
+            }
+            return query
+        }
+        return "“" + query + "”"
+    }
 
     init(_ source: String, mode: WordMode) {
         let query = JSText.trim(source)
@@ -72,11 +94,24 @@ struct ScriptureMatchDisplay {
 
     // Compact rows have a four-line budget. Never truncate the actual match
     // by re-tokenizing or slicing it with offsets from another string.
-    static func compactStart(in text: String, matches: [Range<String.Index>]) -> String.Index? {
+    static func compactStart(in text: String, matches: [Range<String.Index>], after lead: Int = 68) -> String.Index? {
         guard let first = matches.lazy.map(\.lowerBound).min(),
-              text.distance(from: text.startIndex, to: first) > 68 else { return nil }
+              text.distance(from: text.startIndex, to: first) > lead else { return nil }
         let prefix = text[..<first].split(whereSeparator: \.isWhitespace)
         return prefix.suffix(3).first?.startIndex ?? first
+    }
+
+    /// An explicit phrase matches only as a phrase, even when a restored
+    /// name also triggered a Strong's bridge. Mixed queries mark both parts.
+    func ranges(in snippet: ScriptureSearchSnippet) -> [Range<String.Index>] {
+        var marks = ranges(in: snippet.text)
+        if !isPhrase, !snippet.matchWordIndices.isEmpty {
+            let indices = Set(snippet.matchWordIndices)
+            for (index, word) in snippet.text.split(separator: " ").enumerated() where indices.contains(index) {
+                marks.append(word.startIndex..<word.endIndex)
+            }
+        }
+        return marks
     }
 
     func ranges(in text: String) -> [Range<String.Index>] {

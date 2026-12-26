@@ -182,6 +182,31 @@ extension AppModel {
         return (text, query[query.index(after: separator)...].trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// Direct addresses in the picker and Advanced Search use the same
+    /// edition as the visible scope. Never fall through to an unselected
+    /// edition when an address is absent there (for example John in LXX).
+    func resolveSearchPassage(_ query: String, in texts: [String]?, preferring current: String?) -> ResolvedPassage? {
+        guard let texts, editionQualifiedQuery(query) == nil else {
+            return resolvePassage(query, preferring: current)
+        }
+        guard let first = texts.first else { return nil }
+        let preferred = current.flatMap { texts.contains($0) ? $0 : nil } ?? first
+        if query.contains("://") {
+            guard let passage = resolvePassage(query, preferring: preferred), texts.contains(passage.textId) else { return nil }
+            return passage
+        }
+        if texts.count > 1 {
+            // The ordinary resolver already checks every book. A plain term
+            // shouldn't incur one failed parse per selected text on every redraw.
+            guard let candidate = resolvePassage(query, preferring: preferred) else { return nil }
+            if candidate.textId == preferred { return candidate }
+        }
+        for edition in [preferred] + texts.filter({ $0 != preferred }) {
+            if let passage = resolvePassage("\(edition): \(query)", preferring: edition) { return passage }
+        }
+        return nil
+    }
+
     func resolvePassage(_ raw: String, preferring current: String? = nil) -> ResolvedPassage? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.contains("://") { return resolvePastedPassages(trimmed, preferring: current) }

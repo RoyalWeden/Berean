@@ -695,6 +695,7 @@ struct CommandPalette: View {
     let resultsHeight: CGFloat
     let close: () -> Void
     @State private var text = ""
+    @State private var samples: ScriptureDiscovery.Samples?
     @State private var resultSelection: (query: String, id: Item.ID)?
     @State private var strongsPreview: (id: String, text: String)?
     @State private var passagePreview: (passage: ResolvedPassage, text: String)?
@@ -728,26 +729,19 @@ struct CommandPalette: View {
         let id: UUID
         let kind: BrowseKind
         let query: String
-        let keyword: String
-        let targets: [String]
+        let discovery: ScriptureDiscovery?
+        var keyword: String { discovery?.keyword ?? query }
         let notesRevision: Int?
         let retryRevision: Int
-        let replaceWords: Bool
-        let rules: [WordReplacerRule]
     }
 
     private struct BrowseResponse {
         let request: BrowseRequest
         var notes: [Note] = []
-        var verses: [BrowseVerse] = []
+        var verses: [ScriptureDiscovery.Verse] = []
         var excerpts: [String: String] = [:]
         var hasMore = false
         var unavailable = false
-    }
-
-    private struct BrowseVerse {
-        let passage: ResolvedPassage
-        let excerpt: String
     }
 
     private static let browseLimit = 20
@@ -767,6 +761,7 @@ struct CommandPalette: View {
         let detail: String
         let symbol: String
         var excerpt: String? = nil
+        var richExcerpt: AttributedString? = nil
         var offersOpenMenu = false
         var browseKind: BrowseKind? = nil
         var notePreview: Note? = nil
@@ -783,14 +778,10 @@ struct CommandPalette: View {
     private var browseRequest: BrowseRequest? {
         guard let browseMode else { return nil }
         let query = browseText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let qualified = browseMode.kind == .scripture ? app.editionQualifiedQuery(query) : nil
         return BrowseRequest(id: browseMode.id, kind: browseMode.kind, query: query,
-                             keyword: qualified?.query ?? query,
-                             targets: qualified.map { [$0.text] } ?? availableTexts.map(\.id),
+                             discovery: browseMode.kind == .scripture ? ScriptureDiscovery(query, app: app) : nil,
                              notesRevision: browseMode.kind == .notes ? app.notesRevision : nil,
-                             retryRevision: browseRetryRevision,
-                             replaceWords: browseMode.kind == .scripture && app.wordReplacerEnabled,
-                             rules: browseMode.kind == .scripture ? app.wordReplacerRules : [])
+                             retryRevision: browseRetryRevision)
     }
 
     private var currentBrowseResponse: BrowseResponse? {
@@ -857,41 +848,15 @@ struct CommandPalette: View {
                 response.unavailable = true
             }
         case .scripture:
-            let hits = await browseScripture(request)
-            guard !Task.isCancelled, request == browseRequest else { return }
-            response.hasMore = hits.count > Self.browseLimit
-            response.verses = hits.prefix(Self.browseLimit).map { hit in
-                let passage = ResolvedPassage(textId: hit.textId, bookId: hit.bookId, chapter: hit.chapter, verse: hit.verseNum)
-                let rendered = VerseDisplay.text(hit.text, tagged: hit.textTagged, textId: hit.textId,
-                                                 replacerEnabled: request.replaceWords, rules: request.rules)
-                return BrowseVerse(passage: passage, excerpt: String(JSText.collapseWhitespace(rendered).prefix(220)))
-            }
+            guard let discovery = request.discovery,
+                  let result = try? await discovery.verses(limit: Self.browseLimit, bible: app.bible, lexicon: app.lexicon),
+                  !Task.isCancelled, request == browseRequest else { return }
+            response.hasMore = result.hasMore
+            response.verses = discovery.rows(result.hits)
         }
         guard !Task.isCancelled, request == browseRequest else { return }
         unavailableNoteID = nil
         browseResponse = response
-    }
-
-    private func browseScripture(_ request: BrowseRequest) async -> [ScriptureHit] {
-        if let hits = await ScriptureSearch.strongs(request.keyword, lexicon: app.lexicon) {
-            let targets = Set(request.targets)
-            return Array(hits.lazy.filter { targets.contains($0.textId) }.prefix(Self.browseLimit + 1))
-        }
-        let phrase = request.keyword.hasPrefix("\"") && request.keyword.hasSuffix("\"") && request.keyword.count > 2
-        let words = phrase ? String(request.keyword.dropFirst().dropLast()) : request.keyword
-        var hits: [ScriptureHit] = []
-        // Stop once the preview is full. The shared engine retains edition order,
-        // word-replacement, phrase matching and its per-text database bound.
-        for text in request.targets {
-            guard !Task.isCancelled, request == browseRequest else { return [] }
-            let remaining = Self.browseLimit + 1 - hits.count
-            if remaining == 0 { break }
-            let result = await ScriptureSearch.run(words, in: [text], mode: phrase ? .phrase : .all,
-                                                  replacer: request.replaceWords, rules: request.rules,
-                                                  bible: app.bible, lexicon: app.lexicon)
-            hits.append(contentsOf: result.hits.prefix(remaining))
-        }
-        return hits
     }
 
     private static func boundedNoteSections(_ note: Note) -> [String] {
@@ -933,7 +898,7 @@ struct CommandPalette: View {
             let passage = verse.passage
             return Item(id: "browse-verse-\(passage.textId)|\(passage.bookId)|\(passage.chapter)|\(passage.verse ?? 0)",
                         group: "", title: passage.label, detail: textInfo(passage.textId).short, symbol: "text.quote",
-                        excerpt: verse.excerpt, offersOpenMenu: true, opensNewTab: needsNew,
+                        richExcerpt: verse.excerpt, offersOpenMenu: true, opensNewTab: needsNew,
                         actionLabel: needsNew ? "Open in New Tab" : "Change Current Tab") { inNewTab in
                 app.visitScripture(passage, intent: (mode.newTab || inNewTab) ? .newTab : .currentTab)
             }
@@ -959,6 +924,31 @@ struct CommandPalette: View {
     private func resolvePassage(_ query: String) -> ResolvedPassage? {
         let currentText = app.activeTab.flatMap { $0.tabType == .bible ? BibleState($0.state).translation : nil }
         return query.isEmpty ? nil : app.resolvePassage(query, preferring: currentText)
+    }
+
+    private var sampleRequest: ScriptureDiscovery? {
+        guard trimmed.count >= 3, StickyQuery.filter(trimmed) == nil, resolvePassage(trimmed) == nil,
+              StrongsId.normalize(trimmed) == nil else { return nil }
+        let request = ScriptureDiscovery(trimmed, app: app)
+        return request.offersSamples ? request : nil
+    }
+
+    private func sampleItems(_ samples: ScriptureDiscovery.Samples, preferActiveTab: Bool) -> [Item] {
+        let verses = samples.verses.map { verse in
+            Item(id: "sample-verse-" + verse.id, group: "Scripture", title: verse.passage.label,
+                 detail: textInfo(verse.hit.textId).short, symbol: "text.quote", richExcerpt: verse.excerpt,
+                 offersOpenMenu: true) { inNewTab in
+                app.goToScripture(verse.passage, newTab: inNewTab, preferActiveTab: preferActiveTab)
+            }
+        }
+        let words = samples.words.map { word in
+            Item(id: "sample-word-" + word.strongsNum, group: "Lexicon", title: word.lemma,
+                 detail: word.transliteration + " · " + word.strongsNum, symbol: "character.book.closed",
+                 excerpt: word.gloss, offersOpenMenu: true) { inNewTab in
+                app.openLexicon(word.strongsNum, reuseTab: !inNewTab, preferActiveTab: preferActiveTab)
+            }
+        }
+        return verses + words
     }
 
     private func items(for trimmed: String, noteHits: [Note]) -> [Item] {
@@ -1014,13 +1004,25 @@ struct CommandPalette: View {
         for n in exactNotes.prefix(stickyFilter == nil ? 3 : 6) {
             out.append(noteItem(n, group: "Top Hit"))
         }
+        let discovery = ScriptureDiscovery(trimmed, app: app)
         if !trimmed.isEmpty, StrongsId.normalize(trimmed) == nil {
-            let qualified = app.editionQualifiedQuery(trimmed)
-            let scope = qualified.map { textInfo($0.text).short } ?? "all texts"
-            let words = qualified?.query ?? trimmed
-            out.append(Item(id: "search", group: "Search", title: "Search \(scope) for “\(words)”", detail: qualified == nil ? "Scripture and other writings" : "", symbol: "magnifyingglass", offersOpenMenu: true, browseKind: .scripture) { inNewTab in app.openSearch(trimmed, reuseTab: !inNewTab, preferActiveTab: preferActiveTab) })
-            out.append(Item(id: "notes-search", group: "Search", title: "Search Notes for “\(trimmed)”", detail: "Titles and text",
+            let scope = discovery.edition.map { textInfo($0).short } ?? "all texts"
+            out.append(Item(id: "search", group: "Search", title: "Search \(scope) for \(ScriptureDisplayQuery.label(discovery.keyword))",
+                            detail: discovery.parsed.matchTitle, symbol: "magnifyingglass", offersOpenMenu: true,
+                            browseKind: .scripture) { inNewTab in
+                app.openSearch(trimmed, reuseTab: !inNewTab, preferActiveTab: preferActiveTab)
+            })
+            out.append(Item(id: "notes-search", group: "Search", title: "Search Notes for \(ScriptureDisplayQuery.label(trimmed))", detail: "Titles and text",
                             symbol: "note.text", offersOpenMenu: true, browseKind: .notes) { inNewTab in app.openNotesSearch(trimmed, newTab: inNewTab, preferActiveTab: preferActiveTab) })
+        }
+        if let samples, samples.request == discovery, samples.request == sampleRequest {
+            out.append(contentsOf: sampleItems(samples, preferActiveTab: preferActiveTab))
+        }
+        if discovery.offersLexicon {
+            out.append(Item(id: "lexicon-search", group: "Lexicon", title: "Search Lexicon for \(ScriptureDisplayQuery.label(trimmed))", detail: "",
+                            symbol: "character.book.closed", offersOpenMenu: true) { inNewTab in
+                app.openLexiconSearch(trimmed, newTab: inNewTab, preferActiveTab: preferActiveTab)
+            })
         }
         for n in noteHits.filter({ hit in !exactNotes.contains { $0.id == hit.id } }).prefix(6) {
             out.append(noteItem(n, group: "Notes"))
@@ -1093,11 +1095,6 @@ struct CommandPalette: View {
             // Typing a command's name (or its start, 3+ letters) means the command: it goes first, so Return runs it
             // instead of searching Scripture for those words. A passage ("Go to") still wins over a command.
             if CommandSearch.isPreferred(trimmed, title: t) { leading.append(item) } else { out.append(item) }
-        }
-        if !trimmed.isEmpty, StrongsId.normalize(trimmed) == nil, !trimmed.contains(where: \.isNumber),
-           trimmed.split(separator: " ").count <= 2 {
-            out.append(Item(id: "lexicon-search", group: "Lexicon", title: "Search Lexicon for “\(trimmed)”", detail: "",
-                            symbol: "character.book.closed", offersOpenMenu: true) { inNewTab in app.openLexiconSearch(trimmed, newTab: inNewTab, preferActiveTab: preferActiveTab) })
         }
         if !leading.isEmpty {
             let at = out.firstIndex { $0.group != "Recent" && $0.group != "Go to" && $0.group != "Open in Other Workspaces" } ?? out.count
@@ -1278,6 +1275,13 @@ struct CommandPalette: View {
         .onChange(of: actionsShown) { if !actionsShown { requestFocus() } }
         .onChange(of: selected?.id) { actionsShown = false }
         .task(id: request) { if let request { await loadBrowseResults(request) } }
+        .task(id: mode == nil ? sampleRequest : nil) {
+            guard browseMode == nil, let request = sampleRequest else { return }
+            guard request != samples?.request,
+                  let result = try? await ScriptureDiscovery.Samples.load(request, app: app),
+                  !Task.isCancelled, browseMode == nil, request == sampleRequest else { return }
+            samples = result
+        }
         // The location request owns this palette's identity. Its text and
         // native selection exist before the field is mounted/focused, so a
         // later timed selection cannot append to or overwrite the user's input.
@@ -1391,7 +1395,11 @@ struct CommandPalette: View {
                             .lineLimit(1).layoutPriority(1)
                     }
                 }
-                if let excerpt = item.excerpt, !excerpt.isEmpty {
+                if let excerpt = item.richExcerpt {
+                    Text(excerpt).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(mode == nil ? 1 : 2)
+                        .padding(.leading, 30)
+                } else if let excerpt = item.excerpt, !excerpt.isEmpty {
                     Text(excerpt).font(.callout).foregroundStyle(.secondary)
                         .lineLimit(mode == nil ? 1 : 2)
                         .padding(.leading, 30)

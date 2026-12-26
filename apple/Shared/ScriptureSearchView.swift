@@ -291,9 +291,9 @@ struct ScriptureSearchView: View {
 
     /// The verse a reference-shaped query names, when cross-reference mode applies.
     private var crossRefTarget: ResolvedPassage? {
-        let passageQuery = scope?.count == 1 && app.editionQualifiedQuery(query) == nil
-            ? scope.map { "\($0[0]): \(query)" } ?? query : query
-        guard wordsInsteadOf != query, !displayQuery.quoted, let p = app.resolvePassage(passageQuery), p.verse != nil, p.verseGroups.count <= 1 else { return nil }
+        guard wordsInsteadOf != query, !displayQuery.quoted,
+              let p = app.resolveSearchPassage(query, in: scope, preferring: currentText),
+              p.verse != nil, p.verseGroups.count <= 1 else { return nil }
         return p
     }
     @State private var highlightCache = SearchHighlightCache()
@@ -1045,7 +1045,8 @@ struct ScriptureSearchView: View {
         // A chapter reference in the search field goes to the passage, as everywhere else. A single-verse reference
         // stays here and shows that verse's cross references (the original Search tab's auto cross-reference mode),
         // with an Open button for the passage itself.
-        if !q.hasPrefix("\""), !q.hasPrefix("“"), StrongsId.normalize(q) == nil, let passage = app.resolvePassage(q, preferring: currentText),
+        if !q.hasPrefix("\""), !q.hasPrefix("“"), StrongsId.normalize(q) == nil,
+           let passage = app.resolveSearchPassage(q, in: scope, preferring: currentText),
            passage.verse == nil || passage.verseGroups.count > 1 {
             app.visitScripture(passage, returningTo: tabId, intent: .currentTab)
             return
@@ -1196,15 +1197,7 @@ struct ScriptureSearchView: View {
         Text(single ? "Whole word" : "Exact phrase").tag(WordMode.phrase)
     }
 
-    private var matchTitle: String {
-        let parsed = displayQuery
-        if parsed.strongsResidualWords != nil { return "Strong’s" }
-        switch parsed.mode {
-        case .all: return parsed.isSingleWord ? "Prefix" : "All words"
-        case .any: return "Any word"
-        case .phrase: return parsed.isSingleWord ? "Whole word" : "Exact phrase"
-        }
-    }
+    private var matchTitle: String { displayQuery.matchTitle }
 
     @ViewBuilder private var matchMenu: some View {
         if displayQuery.quoted || displayQuery.strongsResidualWords != nil {
@@ -1365,11 +1358,11 @@ struct ScriptureSearchView: View {
                 } else if !limitedEditions.isEmpty {
                     Text("No matches in the loaded results. Narrow the search to check for more.")
                 } else if let focusText {
-                    Text("Nothing in \(textInfo(focusText).name) matches “\(query)” with the current filters.")
+                    Text("Nothing in \(textInfo(focusText).name) matches \(ScriptureDisplayQuery.label(query)) with the current filters.")
                 } else if testament != "all" || !bookFilter.isEmpty || !tagSelection.ids.isEmpty {
-                    Text("Nothing matches “\(query)” with the current filters.")
+                    Text("Nothing matches \(ScriptureDisplayQuery.label(query)) with the current filters.")
                 } else {
-                    Text(scope == nil ? "Nothing in any text matches “\(query)”." : "Nothing in \(scopeLabel) matches “\(query)”.")
+                    Text(scope == nil ? "Nothing in any text matches \(ScriptureDisplayQuery.label(query))." : "Nothing in \(scopeLabel) matches \(ScriptureDisplayQuery.label(query)).")
                 }
             } actions: {
                 if incompatibleBooks { Button("Clear Book Filter") { set("bookIds", nil) } }
@@ -1672,18 +1665,10 @@ struct ScriptureSearchView: View {
         let snippet = snippetCache.snippet(for: hit, replacerEnabled: app.wordReplacerEnabled, rules: app.wordReplacerRules,
                                            windowed: resultContext == 0 && !matches.isPhrase)
         let s = snippet.text
-        // A restored name can also match via the Strong’s bridge. When
-        // searching for a phrase, mark only occurrences in that phrase.
-        let indices = matches.isPhrase ? Set<Int>() : Set(snippet.matchWordIndices)
         var a = AttributedString(s)
-        if !indices.isEmpty {
-            for (index, word) in s.split(separator: " ").enumerated() where indices.contains(index) {
-                mark(word.startIndex..<word.endIndex, in: &a)
-            }
-        }
-        let ranges = matches.ranges(in: s)
+        let ranges = matches.ranges(in: snippet)
         for range in ranges { mark(range, in: &a) }
-        if resultContext == 0, indices.isEmpty,
+        if resultContext == 0, matches.isPhrase || snippet.matchWordIndices.isEmpty,
            let start = ScriptureMatchDisplay.compactStart(in: s, matches: ranges),
            let index = AttributedString.Index(start, within: a) {
             return AttributedString("… ") + AttributedString(a[index...])
