@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC73j.** Project stored note ranges to reader verses, including merged Psalms, before tackling word-link focus, live tab shelf reveal and device memory. Rerun the 132 ordered routes when navigation changes. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73i.** Measure first Compare presentation without a screenshot in the critical path. Add chapter-step tests when the inspector differs from the reader. Consolidate Notes and References entry points on iPhone without converting a selected Compare column into a single reader. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73h.** Restore the exact Notes scope, query and result on Back, including holds and the iPhone sheet handoff. Exercise older edited and trashed targets, earlier and later pages, multiple workspaces, and the app route matrix. Keep the Notes document test extraction boundary separate from the inspector UI. [Evidence and scope](DESIGN-DELIVERY.md).

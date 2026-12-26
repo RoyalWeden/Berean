@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC73j.** Keep the selection source separate from a held study passage. Reclaim only unowned tab state. A shelf preview must never be passed to an editor. Keep the previous app recoverable even if rollback fails. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73i.** Use one stable presentation host for compact study. Dismiss before routing, check the original visit, and remember an explicit user close. Restore by note identity in the latest sorted results. Keep unseen audience content private while waiting for valid columns. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73h.** History thumbnails belong to a rendered visit and stay memory-only. Skip unseen pages. Compress at most one at a time and keep only the newest waiting page. Match and sort the library before paging, keep list previews bounded and open full notes by ID. Keep native reads independent of the editor connection. [Evidence and scope](DESIGN-DELIVERY.md).

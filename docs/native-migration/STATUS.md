@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC73j.** Signed 246eab34. Compare study follows the right column, and closing tabs now drops stale caches. KJVA / LXX Psalm notes remain shifted across editions. Applications still running eaf1a17a. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73i.** Mac and iPhone returned to the exact study match. Back and Forward work from the iPhone note margin. The audience no longer reports an unavailable passage before Compare finishes. Signed build 82aefc75. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73h.** 40/40 iOS Back images after capturing only the applied visit. All Notes no longer stops at 500 entries. 622 release tests, 64 selected simulator tests and 47 offline installer tests passed on the checkpoint. [Evidence and scope](DESIGN-DELIVERY.md).

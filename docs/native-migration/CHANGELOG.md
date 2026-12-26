@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC73j.** Study a specific comparison column, follow your study selection back, and keep more room for open tabs by releasing old history and limiting note previews. Device discovery now confirms stale connections. [Evidence and scope](DESIGN-DELIVERY.md).
+
 **December 26 · CC73i.** Back from a study result returns to the same note and search. A swipe can start at the edge of a note. Compare waits for its panes before announcing a missing passage. Phone detection gives a late response time to arrive and retains guidance when a phone disappears. [Evidence and scope](DESIGN-DELIVERY.md).
 
 **December 26 · CC73h.** Go To avoids unnecessary screenshots, and history shows the right page on quick changes. Scripture Notes can find old entries anywhere in the library. One menu controls verse, chapter and library search and date ordering. [Evidence and scope](DESIGN-DELIVERY.md).
