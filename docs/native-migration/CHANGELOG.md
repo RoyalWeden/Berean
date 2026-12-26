@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC74l.** Paired iPhone tabs now leave room for chapter controls and identify verse ranges, LXX and searches. Closing the pair keeps the tabs. Large workspaces avoid rebuilding the full tab list for a single document lookup. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74k.** Drag a tab to the edge of the Mac reading area to see the proposed split. Move to the center to cancel. Notes and search results are easier to read in neighboring panes. Workspace labels skip unnecessary tab previews. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74j.** The Mac sidebar reveals the active tab and uses less memory in large workspaces. Closing a nested split keeps you beside the document you removed. Returning to a note preserves its first line. [Evidence](DESIGN-DELIVERY.md).

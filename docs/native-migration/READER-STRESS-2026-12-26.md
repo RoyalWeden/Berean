@@ -67,3 +67,9 @@ The isolated iPhone simulator repeated the LXX Psalm 3 selection and Strong’s 
 - At Genesis 48 there were 41 compressed previews using 9,763,443 bytes. After branching, two remained. Cleanup left one with 231,064 bytes. At 30 s footprint was 66.5 MiB and RSS 482.3 MiB, both higher than the simpler earlier run. This sequence also exercised Notes, the editor and lexicon. No conclusion about total device memory from differing workloads.
 - The new queue retains at most a running and a latest pending frame. The Swift 6 harness in scripts/native/navigation-pages holds the encoder, tests immediate access, replacement, trim, a dropped history entry, failure and oversized images. An encode finishing after release cannot restore evicted content.
 - Ignored evidence in build/apple/cc73/iphone-stress-{4,5,6}.txt and before-*.jpg. Temporary probes only in the isolated simulator build, removed before delivery. No user content or device required.
+
+## CC74l · Mac Compare with a cropped first row
+
+A real wheel exercise in the isolated Mac app moved down twice, then reversed. The top row was verse 34 at −8.5 pt, scroll y 1950. Search → Back → Forward → Back kept the same crop on both returns.
+
+In a scripted fast reversal, the first attempt appeared to save verse 22 instead of 28. Investigation found a delayed cleanup in the temporary input driver clearing a newer simulated scroll. Guarded the driver by generation and repeated six times, including three reversals separated by 120 ms. Each run showed verse 28 after the reversal and on both returns, with at most 0.23 pt drift in the visible line. Raw offsets sometimes changed from 1616 to 1598 or 1603 as virtual rows acquired measured heights. Test the visible verse and crop. No production scrolling change for this result.

@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74l.** Codex owns the ordered phone-pair matrix, Compare return trace and preview latency checks. Claude can test accessibility text sizes, VoiceOver and real iPhone copy → Back, plus multi-monitor Presenter. Update both checkpoint headers directly before handing off. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74k.** Codex owns iPhone pairs and the rapid Compare return fixture. Claude can separately check long sidebar drags with a trackpad, immediate post-launch rendering, VoiceOver, physical phone swipes and Presenter on multiple displays. Update both handoff headers before changing ownership. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74j.** Codex owns local split gestures, the scale fixture, Mac note restoration and rapid Compare returns. Claude can independently test VoiceOver with paired editors, physical phone chapter swipes and the audience view across monitors. Read and update HANDOFF at every change of ownership. Do not duplicate active work or merge the review stack. [Evidence](DESIGN-DELIVERY.md).

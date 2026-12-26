@@ -1,5 +1,7 @@
 # Berean native completion checklist
 
+**December 26 · CC74l.** Completed the mounted 14-document phone pair and Mac split matrices. Checked return, blocked changes and preserving tab order. Physical iPhone and VoiceOver checks remain. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
 
 ## December 26 · CC73g

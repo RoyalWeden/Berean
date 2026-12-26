@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74l.** Size the paired iPhone strip above the native navigation stack. Both overlay and inset versions obscured the toolbar or first selected verse on the tested simulator. Re-resolve IDs through the live workspace and respect editor departure failure. Keep test markers exclusively in a temporary copy. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74k.** Use a single window-local gesture for sidebar ordering and page splitting. On release check the source, destination and document identities again. Compute only the two distinct titles needed by a closed workspace button. Preserve full search and workspace identity. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74j.** An inactive pane remains readable. Only the focused editor owns input. Keep document offsets relative to their content origin. Cache only live workspace identities and sizing metadata with explicit invalidation. Never tie note ownership to a stale preview or copy a draft to history. [Evidence](DESIGN-DELIVERY.md).

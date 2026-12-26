@@ -1,3 +1,52 @@
+// The Mac and phone fixtures must exercise the same tabs and stored IDs.
+#if DEBUG && (os(macOS) || targetEnvironment(simulator))
+import Foundation
+
+@MainActor
+enum StudyPaneDocuments {
+    struct Document {
+        let id: String
+        let name: String
+        let marker: String?
+    }
+
+    static func make(_ app: AppModel, log: @MainActor (String) -> Void) -> [Document]? {
+        let markA = UUID().uuidString, markB = UUID().uuidString
+        guard let noteA = app.newNote(title: "Creation", content: markA + "\n\nJohn 1:1", openEditor: false),
+              let noteB = app.newNote(title: "Wisdom", content: markB + "\n\nProverbs 8", openEditor: false) else {
+            log("FAIL fixture notes")
+            return nil
+        }
+        let routes: [(String, String?, () -> Void)] = [
+            ("John", nil, { app.openScripture(bookId: "JHN", chapter: 1, textId: "kjva", intent: .currentTab) }),
+            ("Psalm", nil, { app.openScripture(bookId: "PSA", chapter: 3, textId: "lxx", intent: .newTab) }),
+            ("Search", nil, { app.openSearch("lovingkindness", intent: .newTab) }),
+            ("Filtered", nil, { app.openBookSearch("hope", bookId: "ROM", textId: "kjva", intent: .newTab) }),
+            ("Lexicon", nil, { app.openLexicon("G3056", intent: .newTab) }),
+            ("Words", nil, { app.openLexiconSearch("wisdom", intent: .newTab) }),
+            ("Creation", markA, { app.openNote(noteA, intent: .newTab) }),
+            ("Wisdom", markB, { app.openNote(noteB, intent: .newTab) }),
+            ("Notes", nil, { app.openNotesHome(intent: .newTab) }),
+            ("Note search", nil, { app.openNotesSearch("Creation", intent: .newTab) }),
+            ("History", nil, { app.openHistory(intent: .newTab) }),
+            ("Tags", nil, { app.openTags(intent: .newTab) }),
+            ("Calendar", nil, { app.openCalendar(intent: .newTab) }),
+            ("Settings", nil, { _ = app.openTab(.settings, in: .search, title: "Settings", state: JSObject()) })
+        ]
+        var documents: [Document] = []
+        for (name, marker, open) in routes {
+            open()
+            guard let id = app.activeTab?.id, !documents.contains(where: { $0.id == id }) else {
+                log("FAIL opening \(name)")
+                return nil
+            }
+            documents.append(Document(id: id, name: name, marker: marker))
+        }
+        return documents
+    }
+}
+#endif
+
 // Only staged by prepare.py. Exercise the window's real canvas and hosted
 // editors. Geometry alone cannot prove which documents actually mounted.
 #if DEBUG && os(macOS)
@@ -23,11 +72,7 @@ struct StudyPaneProbe: NSViewRepresentable {
 
 @MainActor
 enum StudyPaneCheck {
-    private struct Document {
-        let id: String
-        let name: String
-        let marker: String?
-    }
+    private typealias Document = StudyPaneDocuments.Document
 
     private static func mounted(_ window: NSWindow, source: Document, target: Document) -> String? {
         guard let root = window.contentView else { return "no content" }
@@ -207,38 +252,7 @@ enum StudyPaneCheck {
             await scale(app, panes: panes, window: window, workspace: workspace, log: log)
             return
         }
-        let markA = UUID().uuidString, markB = UUID().uuidString
-        guard let noteA = app.newNote(title: "Creation", content: markA + "\n\nJohn 1:1", openEditor: false),
-              let noteB = app.newNote(title: "Wisdom", content: markB + "\n\nProverbs 8", openEditor: false) else {
-            log("FAIL fixture notes")
-            return
-        }
-        let routes: [(String, String?, () -> Void)] = [
-            ("John", nil, { app.openScripture(bookId: "JHN", chapter: 1, textId: "kjva", intent: .currentTab) }),
-            ("Psalm", nil, { app.openScripture(bookId: "PSA", chapter: 3, textId: "lxx", intent: .newTab) }),
-            ("Search", nil, { app.openSearch("lovingkindness", intent: .newTab) }),
-            ("Filtered", nil, { app.openBookSearch("hope", bookId: "ROM", textId: "kjva", intent: .newTab) }),
-            ("Lexicon", nil, { app.openLexicon("G3056", intent: .newTab) }),
-            ("Words", nil, { app.openLexiconSearch("wisdom", intent: .newTab) }),
-            ("Creation", markA, { app.openNote(noteA, intent: .newTab) }),
-            ("Wisdom", markB, { app.openNote(noteB, intent: .newTab) }),
-            ("Notes", nil, { app.openNotesHome(intent: .newTab) }),
-            ("Note search", nil, { app.openNotesSearch("Creation", intent: .newTab) }),
-            ("History", nil, { app.openHistory(intent: .newTab) }),
-            ("Tags", nil, { app.openTags(intent: .newTab) }),
-            ("Calendar", nil, { app.openCalendar(intent: .newTab) }),
-            ("Settings", nil, { _ = app.openTab(.settings, in: .search, title: "Settings", state: JSObject()) })
-        ]
-        var documents: [Document] = []
-        for (name, marker, open) in routes {
-            open()
-            guard let id = app.activeTab?.id, !documents.contains(where: { $0.id == id }) else {
-                log("FAIL opening \(name)")
-                return
-            }
-            documents.append(Document(id: id, name: name, marker: marker))
-        }
-
+        guard let documents = StudyPaneDocuments.make(app, log: log) else { return }
         let order = app.orderedTabs.map(\.id)
         let edges: [PaneLayout.Edge] = [.left, .right, .top, .bottom]
         var checks = 0

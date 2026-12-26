@@ -11,7 +11,8 @@ from uuid import UUID, uuid4
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SOURCE_TREES = ("apple", "Packages/BereanKit")
-FIXTURES = ("RouteCheck.swift", "MarkerCheck.swift", "LiveViewportCheck.swift", "VerseNoteCheck.swift", "DraftDepartureCheck.swift", "PaneCheck.swift")
+FIXTURES = ("RouteCheck.swift", "MarkerCheck.swift", "LiveViewportCheck.swift", "VerseNoteCheck.swift", "DraftDepartureCheck.swift", "PaneCheck.swift",
+            "PairCheck.swift")
 ROOT_ANCHORS = {
     "apple/BereanMac/MacRootView.swift": "        .background { NativeDividerCursorRegions() }",
     "apple/BereanIOS/IOSRootView.swift": (
@@ -97,7 +98,15 @@ def prepare(destination, profile, simulator):
 
     for relative, anchor in ROOT_ANCHORS.items():
         path = destination / relative
-        parameters = "app, panes: panes" if path.name == "MacRootView.swift" else "app"
+        if path.name == "MacRootView.swift":
+            parameters = "app, panes: panes"
+        else:
+            parameters = "app, phone: self"
+            anchor_id = "                .id(tab.id)\n        } else {\n            ContentUnavailableView"
+            probe = ("                .overlay { StudyPhonePaneProbe(tab: tab.id).frame(width: 2, height: 2)"
+                     ".allowsHitTesting(false).accessibilityHidden(true) }\n")
+            path.write_text(replace_once(path.read_text(encoding="utf-8"), anchor_id, probe + anchor_id, relative),
+                            encoding="utf-8")
         task = anchor + "\n        .task { await StudyNavigationDebugHost.start(" + parameters + ") }"
         staged = replace_once(path.read_text(encoding="utf-8"), anchor, task, relative)
         if path.name == "IOSRootView.swift" and not simulator:

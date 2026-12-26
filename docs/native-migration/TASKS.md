@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74l.** Phone pairing matrix complete. Recheck accessibility sizes and rotation on hardware. Measure repeated sidebar switches in a 500-tab workspace and preview capture with glass controls and a selection visible. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74k.** Use the new drop fixture alongside direct mounting. Check interrupted drags, edge hold, scrolling to a row that began offscreen, immediate post-launch layout and stale targets. Keep PDF deferred. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74j.** Retest nested focus with a pinned and a filtered source. Keep a separate check for the narrow-window switcher, duplicate editors and notes with long scroll offsets. The 500-tab sample still shows measurable switch cost. [Evidence](DESIGN-DELIVERY.md).

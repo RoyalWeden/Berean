@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC74l.** Fixed the paired iPhone switcher covering the reader and document toolbars. A first attempt also hid the selected line. Verify long titles, two different ranges in the same chapter and controls when rotated. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74k.** Fixed a Mac drag that could finish before the provider delivered any drop. Verify edge-dwell behavior and the earliest post-launch frame independently of the 182-pair geometry and release checks. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74j.** Separated two Mac note bugs. SwiftUI disabled state did not protect the hosted NSTextView, and restoring a raw clip coordinate hid the first 65 points. Include both in the mounted suite. Continue measuring slow switches in very large workspaces. [Evidence](DESIGN-DELIVERY.md).

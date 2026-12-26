@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74l.** `cd943662` keeps the complete iPhone document toolbar available when two tabs are paired. Both platforms passed the navigation matrix, including a refused note departure and retry. Mac splits and iPhone pairs each passed all 182 mounted combinations. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74k.** Mac drag previews and cancellation passed through all 182 pairs. Physical mouse coverage includes a four-pane layout and repositioning an already displayed tab. Remaining edge cases are listed in CC74k. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74j.** Mac large-workspace and split-editor regressions have reproducible tests. The native editor no longer accepts inactive input or hides the top of a short note on return. [Evidence](DESIGN-DELIVERY.md).
