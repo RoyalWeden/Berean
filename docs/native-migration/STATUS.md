@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74n.** Short work labels, iPhone contrast and the movement explanation verified on Mac and simulator through `45078afd`. The 500-tab reveal check is now repeatable. The signed checkpoint still needs refreshing. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74m.** History motion and large-workspace selection tested at `1b61e982`. Mac reader mounting and first iPhone snapshot still need work. Last signed owner checkout `847b5ca1`. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74l.** `cd943662` keeps the complete iPhone document toolbar available when two tabs are paired. Both platforms passed the navigation matrix, including a refused note departure and retry. Mac splits and iPhone pairs each passed all 182 mounted combinations. [Evidence](DESIGN-DELIVERY.md).

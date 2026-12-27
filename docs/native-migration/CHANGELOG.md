@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC74n.** Compare distinguishes volumes and printed sections, and explains when two passages cannot scroll together. Floating iPhone controls stay legible over the text. Large workspaces reuse a bounded set of tab locations. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74m.** Back and Forward on iPhone update only the moving previews while dragging. Mac keeps a visible tab stationary when selecting it and centres an offscreen tab. Large workspaces reuse the active tab’s location. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74l.** Paired iPhone tabs now leave room for chapter controls and identify verse ranges, LXX and searches. Closing the pair keeps the tabs. Large workspaces avoid rebuilding the full tab list for a single document lookup. [Evidence](DESIGN-DELIVERY.md).

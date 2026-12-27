@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC74n.** Mac dark column titles render correctly in the actual window. Live iPhone simulator control contrast improved. A simulated flick travelled surprisingly far and repeated Mac Scripture tabs still recreate toolbar items. Keep both investigations open. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74m.** Resolved repeated full-screen updates during iPhone history progress and unwanted Mac recentering of visible tabs. Full Mac reader switches can still stall, and a dark iPhone title shows red lettering through the buttons. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74l.** Fixed the paired iPhone switcher covering the reader and document toolbars. A first attempt also hid the selected line. Verify long titles, two different ranges in the same chapter and controls when rotated. [Evidence](DESIGN-DELIVERY.md).

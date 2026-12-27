@@ -1,5 +1,7 @@
 # Berean native completion checklist
 
+**December 26 · CC74n.** Passed the two-column title and independent movement walkthrough on Mac and simulator and the 500-tab reveal check. Hardware gesture sensitivity, high contrast, large text and rapid-switch isolation still need evidence. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74m.** Verified memory-warning cancellation and retry, live and cold history, two note returns, ordered pairs, 500-tab reveal and a real simulator swipe sequence. Hardware memory, first preview and full Mac switch cost remain open. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74l.** Completed the mounted 14-document phone pair and Mac split matrices. Checked return, blocked changes and preserving tab order. Physical iPhone and VoiceOver checks remain. [Evidence](DESIGN-DELIVERY.md).

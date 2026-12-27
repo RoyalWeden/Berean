@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74n.** Verify reader isolation during rapid Mac switches. Measure scroll phases on relinking before changing momentum. Recheck iPhone on device with red-letter text, Larger Text and Reduce Transparency. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74m.** Next, isolate Mac reader switching from toolbar and text layout. Protect tab-local focus, find state, edition and position. Verify iPhone local glass over red text in light and dark appearance. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74l.** Phone pairing matrix complete. Recheck accessibility sizes and rotation on hardware. Measure repeated sidebar switches in a 500-tab workspace and preview capture with glass controls and a selection visible. [Evidence](DESIGN-DELIVERY.md).

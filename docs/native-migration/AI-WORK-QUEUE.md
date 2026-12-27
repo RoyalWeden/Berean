@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74n.** Codex owns Mac toolbar lifetimes and the iPhone Compare motion trace. Claude can independently check physical dark and light glass, larger type, VoiceOver for distinct works, and trackpad momentum. Start from HANDOFF, claim files before editing and record outcomes for the next worker. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74m.** Codex is validating the large-workspace selection path and phone history animation isolation. Claude can check VoiceOver and portrait to landscape transitions in paired studies, plus live phone copy → Back and multi-display Presenter. Coordinate file ownership first. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74l.** Codex owns the ordered phone-pair matrix, Compare return trace and preview latency checks. Claude can test accessibility text sizes, VoiceOver and real iPhone copy → Back, plus multi-monitor Presenter. Update both checkpoint headers directly before handing off. [Evidence](DESIGN-DELIVERY.md).
