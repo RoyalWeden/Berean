@@ -78,6 +78,20 @@ precondition(mixedHTML.components(separatedBy: "<p class=\"reference-block\">").
 precondition(mixedBlocks.allSatisfy { $0.isCurrent(in: mixedSource) })
 print("Actual Print keeps document-wide link context around unchanged Scripture block ranges PASS")
 
+let headingTitle = notePreviewTitle(" ## The **Λόγος** and *light* ## ")
+precondition(String(headingTitle.characters) == "The Λόγος and light")
+let titleHit = noteMatchedText(headingTitle, query: "λογο")!
+precondition(titleHit.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true && $0.backgroundColor != nil })
+let titleLinks = notePreviewTitle("[John](berean://verse/John.1.1), [[Creation]], ==the Word== and `word`")
+precondition(String(titleLinks.characters) == "John, Creation, the Word and word")
+precondition(titleLinks.runs.allSatisfy { $0.link == nil })
+precondition(titleLinks.runs.contains { $0.backgroundColor != nil })
+precondition(titleLinks.runs.contains { $0.inlinePresentationIntent?.contains(.code) == true })
+for title in ["1 John", "3. Promises", "#study", "   ", "שָׁלוֹם"] {
+    precondition(String(notePreviewTitle(title).characters) == (title == "   " ? "Untitled" : title))
+}
+print("Rich, noninteractive heading and note titles preserve meaningful text and matched emphasis PASS")
+
 let richMatch = notePreviewExcerpt(String(repeating: "old ", count: 80) + "**Λόγος** and *light* קוֹל", singleLine: true)
 let matched = noteMatchedText(richMatch, query: "λογο light", excerpt: true)!
 precondition(String(matched.characters).hasPrefix("…"))

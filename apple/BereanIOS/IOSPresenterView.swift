@@ -225,7 +225,7 @@ struct IOSPresenterView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Saved note").font(.caption).foregroundStyle(.secondary)
-                Text(note.displayTitle)
+                Text(notePreviewTitle(note.displayTitle))
                     .font(.title.bold())
                     .accessibilityAddTraits(.isHeader)
                 RichNotePreview(source: note.content, textId: note.textId, identity: note.id, interactive: false)

@@ -1720,7 +1720,7 @@ struct NotesHomeView: View {
     private static func noteTitle(_ note: Note) -> some View {
         HStack(spacing: 6) {
             if let icon = note.icon { Text(icon).accessibilityHidden(true) }
-            Text(rowTitle(note))
+            Text(notePreviewTitle(rowTitle(note)))
         }
     }
 

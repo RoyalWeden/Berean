@@ -31,7 +31,7 @@ struct NoteRowView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Circle().fill(Color.noteColor(note.color)).frame(width: 8, height: 8)
-                let title = AttributedString(note.displayTitle)
+                let title = notePreviewTitle(note.displayTitle)
                 Text(noteMatchedText(title, query: query) ?? title).font(.headline).lineLimit(1)
                 if note.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary) }
                 Spacer()
@@ -3046,6 +3046,18 @@ private func notePreviewRule(_ line: String) -> Bool {
     let marks = line.filter { !$0.isWhitespace }
     guard marks.count >= 3, let mark = marks.first, "-*_".contains(mark) else { return false }
     return marks.allSatisfy { $0 == mark }
+}
+
+/// A title may be a copied heading, inline Markdown or a plain book name.
+/// Keep literal hashtags and numbered titles. A link here is part of the
+/// enclosing row's label, never a second navigation target.
+func notePreviewTitle(_ source: String) -> AttributedString {
+    let line = source.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !line.isEmpty else { return AttributedString("Untitled") }
+    let title = line.hasPrefix("#") ? notePreviewHeading(line)?.text ?? line : line
+    guard title.contains(where: { "*_`[<~=\\&".contains($0) }) else { return AttributedString(title) }
+    let result = styledNotePreviewInline(title, interactive: false)
+    return result.characters.allSatisfy(\.isWhitespace) ? AttributedString("Untitled") : result
 }
 
 /// Preserve rich runs when bringing a search hit into the first two lines.

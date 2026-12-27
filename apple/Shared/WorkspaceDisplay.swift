@@ -297,7 +297,7 @@ struct WorkspaceTabsPage: View {
                 HStack(spacing: 10) {
                     Image(systemName: tab.symbol).foregroundStyle(tab.tint).frame(width: 22)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(tab.navigationLabel).foregroundStyle(.primary).lineLimit(2)
+                        tab.navigationLabelText.foregroundStyle(.primary).lineLimit(2)
                         let position = indices[tab.id].map { "Tab \($0)" }
                         let location = tab.shelfReadingPlace()?.detail
                             ?? tab.studyLocation.flatMap { tab.navigationLabel.contains($0) ? nil : $0 }
@@ -351,5 +351,14 @@ struct TabMoveMenu: View {
                 }
             }
         }
+    }
+}
+
+extension BereanWorkspace.Tab {
+    var hasNoteDocumentTitle: Bool { tabType == .note && state["noteId"]?.stringValue != nil }
+
+    /// Folder names, search syntax and stored workspace labels stay literal.
+    var navigationLabelText: Text {
+        hasNoteDocumentTitle ? Text(notePreviewTitle(navigationLabel)) : Text(navigationLabel)
     }
 }

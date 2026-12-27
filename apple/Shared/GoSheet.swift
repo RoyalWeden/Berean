@@ -373,7 +373,7 @@ struct GoSheet: View {
                     Button { finish { app.restoreArchivedTab(match.tab.id, from: match.groupID) } } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(match.tab.navigationLabel)
+                                match.tab.navigationLabelText
                                 Text("Restore in New Tab · \(match.groupTitle)").font(.caption).foregroundStyle(.secondary)
                             }
                         } icon: { Image(systemName: "archivebox") }
@@ -396,7 +396,7 @@ struct GoSheet: View {
             Button { finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) } } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(note.displayTitle)
+                        Text(notePreviewTitle(note.displayTitle))
                         let excerpt = noteSearchPreview(note, query: StickyQuery.filter(trimmed) ?? trimmed)
                         if !excerpt.isEmpty {
                             Text(excerpt)

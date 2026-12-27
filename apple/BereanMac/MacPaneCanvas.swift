@@ -183,7 +183,7 @@ struct MacPaneCanvas: View {
                 Button { focus(id) } label: {
                     HStack(spacing: 7) {
                         Image(systemName: tab.symbol).foregroundStyle(tab.tint)
-                        Text(tab.navigationLabel).lineLimit(1)
+                        tab.navigationLabelText.lineLimit(1)
                         if tab.scriptureEditionLabel == "LXX" {
                             Text("LXX").font(.caption).foregroundStyle(.secondary).fixedSize()
                         }
@@ -261,7 +261,7 @@ private struct PaneDropOutline: View {
                     HStack(spacing: 10) {
                         Image(systemName: tab.symbol).font(.title2).foregroundStyle(tab.tint)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(tab.navigationLabel).font(.headline)
+                            tab.navigationLabelText.font(.headline)
                             Text(action).font(.callout).foregroundStyle(.secondary)
                         }
                         .lineLimit(1)
@@ -294,7 +294,7 @@ struct SidebarDragLabel: View {
             if frame.contains(drag.point) {
                 HStack(spacing: 8) {
                     Image(systemName: tab.symbol).foregroundStyle(tab.tint)
-                    Text(tab.navigationLabel).lineLimit(1)
+                    tab.navigationLabelText.lineLimit(1)
                 }
                 .font(.system(size: 13, weight: .medium))
                 .padding(.horizontal, 14).frame(height: 34)

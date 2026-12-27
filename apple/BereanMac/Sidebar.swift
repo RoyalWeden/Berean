@@ -505,7 +505,7 @@ struct BereanSidebar: View {
                             ForEach(workspaces) { workspace in
                                 HStack(spacing: 8) {
                                     Button { openWorkspaceSearchResult(workspace) } label: {
-                                        searchResultLabel(title: workspace.displayName, detail: workspace.switcherDetail(matching: query),
+                                        searchResultLabel(title: Text(workspace.displayName), detail: workspace.switcherDetail(matching: query),
                                                           symbol: workspace.isSaved ? "square.stack.3d.up" : WorkspaceIcon.symbol(workspace.icon),
                                                           tint: .secondary, showsArrow: workspace.isSaved)
                                     }
@@ -538,7 +538,7 @@ struct BereanSidebar: View {
                         Section("Open Tabs") {
                             ForEach(matches) { match in
                                 Button { openWorkspaceTab(match) } label: {
-                                    searchResultLabel(title: match.tab.navigationLabel,
+                                    searchResultLabel(title: match.tab.navigationLabelText,
                                                       detail: match.searchDetail,
                                                       symbol: match.tab.symbol, tint: match.tab.tint)
                                 }
@@ -555,11 +555,11 @@ struct BereanSidebar: View {
         .onAppear { workspaceSearchFocused = true }
     }
 
-    private func searchResultLabel(title: String, detail: String, symbol: String, tint: Color, showsArrow: Bool = true) -> some View {
+    private func searchResultLabel(title: Text, detail: String, symbol: String, tint: Color, showsArrow: Bool = true) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).foregroundStyle(tint).frame(width: 20)
             VStack(alignment: .leading) {
-                Text(title).lineLimit(1)
+                title.lineLimit(1)
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -937,7 +937,7 @@ struct SidebarTabRow: View {
         let badgeWidth: CGFloat = showsEdition ? (tab.isPinned ? 52 : 26) : (tab.isPinned ? 18 : 0)
         HStack(spacing: 8) {
             Image(systemName: comparing ? "rectangle.split.2x1" : tab.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(tab.tint).frame(width: 18)
-            let name = Text(title)
+            let name = tab.navigationLabelText
                 .font(.system(size: 13, weight: isActive ? .medium : .regular))
                 .foregroundStyle(isActive ? .primary : .secondary)
                 .lineLimit(1)
@@ -1110,7 +1110,7 @@ struct MacArchivedTabsSheet: View {
                                 dismiss()
                             } label: {
                                 HStack {
-                                    Label(tab.navigationLabel, systemImage: tab.symbol)
+                                    Label { tab.navigationLabelText } icon: { Image(systemName: tab.symbol) }
                                     Spacer()
                                     Text(tab.navigationDetail).foregroundStyle(.secondary)
                                 }

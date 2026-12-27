@@ -742,14 +742,14 @@ struct IOSRootView: View {
                     let selected = tab.id == app.activeTab?.id
                     let position = tab.id == tabs.first?.id ? 1 : 2
                     let same = tabs.first?.navigationLabel == tabs.last?.navigationLabel
-                    let title = tab.tabType == .search ? (tab.studyLocation ?? tab.navigationLabel) : tab.navigationLabel
+                    let title = tab.tabType == .search ? Text(tab.studyLocation ?? tab.navigationLabel) : tab.navigationLabelText
                     let lxx = tab.tabType == .bible && ChapterMap.isLxx(BibleState(tab.state).translation)
                     Button { focusPair(tab.id) } label: {
                         HStack(spacing: 5) {
                             Image(systemName: tab.symbol)
                                 .font(.footnote.weight(.medium))
                                 .accessibilityHidden(true)
-                            Text(title)
+                            title
                                 .lineLimit(2).truncationMode(.middle)
                                 .multilineTextAlignment(.center)
                             if lxx { Text("LXX").font(.caption2.weight(.medium)).fixedSize() }
@@ -1731,7 +1731,7 @@ struct TabCardsSheet: View {
                     .accessibilityLabel(tab.documentKind)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(tab.navigationLabel).foregroundStyle(.primary)
+                        tab.navigationLabelText.foregroundStyle(.primary)
                             .fontWeight(current ? .semibold : .regular)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                         if let sameTitleIndex {
@@ -1782,7 +1782,7 @@ struct TabCardsSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(tab.documentKind, systemImage: tab.symbol)
                 .font(.subheadline.weight(.medium)).foregroundStyle(tab.tint)
-            Text(tab.navigationLabel).font(.headline).lineLimit(3)
+            tab.navigationLabelText.font(.headline).lineLimit(3)
             TabCardPreview(tab: tab, style: .peek, copyNumber: copyNumber)
             if copyNumber == nil, let place = tab.shelfReadingPlace(), place.hasSelection {
                 Text(place.detail).font(.caption).foregroundStyle(.secondary)
@@ -1835,7 +1835,7 @@ struct TabCardsSheet: View {
                 .padding(.leading, 12).padding(.trailing, isSelecting ? 42 : 44)
                 .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(tab.navigationLabel).font(.headline).foregroundStyle(.primary)
+                    tab.navigationLabelText.font(.headline).foregroundStyle(.primary)
                         .lineLimit(2).multilineTextAlignment(.leading)
                     TabCardPreview(tab: tab, style: .grid, copyNumber: sameTitleIndex)
                     Spacer(minLength: 0)
@@ -1913,7 +1913,7 @@ private struct WorkspaceTabResults: View {
                     } label: {
                         Label {
                             VStack(alignment: .leading) {
-                                Text(match.tab.navigationLabel)
+                                match.tab.navigationLabelText
                                 Text(match.searchDetail)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -2097,7 +2097,7 @@ struct ArchivedTabsPage: View {
                         } label: {
                             Label {
                                 VStack(alignment: .leading) {
-                                    Text(tab.navigationLabel)
+                                    tab.navigationLabelText
                                     Text(tab.navigationDetail).font(.caption).foregroundStyle(.secondary)
                                 }
                             } icon: {

@@ -249,7 +249,7 @@ struct TabCleanupView: View {
                           indices: [String: Int], recentIDs: Set<String>) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 3) {
-                Text(tab.navigationLabel).lineLimit(2)
+                tab.navigationLabelText.lineLimit(2)
                 let number = indices[tab.id].map { "Tab \($0)" }
                 let detail = [number, tab.navigationDetail, tab.shelfReadingPlace()?.detail]
                     .compactMap { $0 }.joined(separator: " · ")

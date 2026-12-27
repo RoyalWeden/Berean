@@ -999,6 +999,7 @@ struct CommandPalette: View {
         var offersOpenMenu = false
         var browseKind: BrowseKind? = nil
         var notePreview: Note? = nil
+        var hasNoteTitle = false
         var opensNewTab = false
         var actionLabel: String? = nil
         var sourceRestore: (name: String, run: () -> Void)?
@@ -1222,7 +1223,7 @@ struct CommandPalette: View {
             }
             return Item(id: "note-\(note.id)", group: group, title: NotesHomeView.rowTitle(note),
                  detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
-                 excerpt: excerpts[note.id], offersOpenMenu: true) { inNewTab in
+                 excerpt: excerpts[note.id], offersOpenMenu: true, hasNoteTitle: true) { inNewTab in
                 app.openNote(note.id, newTab: inNewTab, preferActiveTab: preferActiveTab)
             }
         }
@@ -1267,7 +1268,8 @@ struct CommandPalette: View {
                     (name: name, run: { app.restoreArchivedTab(match.tab.id, from: match.groupID, toSource: true) })
                 }
                 out.append(Item(id: "archived-\(match.id)", group: "Archived Tabs", title: match.tab.navigationLabel,
-                                detail: match.groupTitle, symbol: "archivebox", sourceRestore: restore) { _ in
+                                detail: match.groupTitle, symbol: "archivebox", hasNoteTitle: match.tab.hasNoteDocumentTitle,
+                                sourceRestore: restore) { _ in
                     app.restoreArchivedTab(match.tab.id, from: match.groupID)
                 })
             }
@@ -1619,7 +1621,9 @@ struct CommandPalette: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 10) {
                     Image(systemName: item.symbol).frame(width: 20).foregroundStyle(.secondary).accessibilityHidden(true)
-                    Text(item.title).font(.system(size: 14)).lineLimit(1)
+                    let title = item.hasNoteTitle || item.notePreview != nil
+                        ? Text(notePreviewTitle(item.title)) : Text(item.title)
+                    title.font(.system(size: 14)).lineLimit(1)
                     if !item.detail.isEmpty {
                         Text(item.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                     }
@@ -1653,7 +1657,7 @@ struct CommandPalette: View {
         if let note {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(NotesHomeView.rowTitle(note)).font(.title3.weight(.semibold))
+                    Text(notePreviewTitle(NotesHomeView.rowTitle(note))).font(.title3.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Text(NotesHomeView.dateLabel(note.updatedAt)).font(.caption).foregroundStyle(.secondary)
                     ForEach(Array(Self.boundedNoteSections(note).enumerated()), id: \.offset) { index, source in
