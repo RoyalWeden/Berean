@@ -90,6 +90,17 @@ precondition(titleLinks.runs.contains { $0.inlinePresentationIntent?.contains(.c
 for title in ["1 John", "3. Promises", "#study", "   ", "שָׁלוֹם"] {
     precondition(String(notePreviewTitle(title).characters) == (title == "   " ? "Untitled" : title))
 }
+let savedHeading = "## All things through **the Word**"
+let titleAtRest = noteTitleDisplay(savedHeading, editing: false)!
+precondition(String(titleAtRest.characters) == "All things through the Word")
+precondition(titleAtRest.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+precondition(noteTitleDisplay(savedHeading, editing: true) == nil)
+precondition(noteNavigationTitle(savedHeading) == "All things through the Word")
+precondition(noteNavigationTitle("[*Light*](berean://verse/John.1.1)") == "Light")
+precondition(noteNavigationTitle("") == "Untitled")
+for literal in ["", "1 John", "שָׁלוֹם", "#study", "Two & three", "A_B"] {
+    precondition(noteTitleDisplay(literal, editing: false) == nil)
+}
 print("Rich, noninteractive heading and note titles preserve meaningful text and matched emphasis PASS")
 
 let richMatch = notePreviewExcerpt(String(repeating: "old ", count: 80) + "**Λόγος** and *light* קוֹל", singleLine: true)

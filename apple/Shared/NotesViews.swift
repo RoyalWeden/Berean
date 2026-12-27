@@ -898,6 +898,36 @@ struct NoteDetailView: View {
     @FocusState private var focus: Field?
     enum Field { case title, body }
 
+    private var editableTitle: some View {
+        let display = noteTitleDisplay(title, editing: focus == .title)
+        let font: Font = stickyOnTop == nil ? .largeTitle.bold() : .title2.bold()
+        // Keep one native field mounted. The label is inert, so a single
+        // click or tap still enters the original title, with undo and keyboard
+        // focus intact. Never put a display string into the draft.
+        return ZStack(alignment: .topLeading) {
+            TextField("Untitled", text: Binding(get: { title }, set: { value in
+                // Wrap visually, while keeping the existing single-line title format.
+                title = value.split(whereSeparator: \.isNewline).joined(separator: " ")
+            }), axis: .vertical)
+                .font(font).textFieldStyle(.plain)
+                .lineLimit(1...5)
+                .focused($focus, equals: .title)
+                .submitLabel(.next)
+                .onSubmit { focus = .body }
+                .onKeyPress(.return) { focus = .body; return .handled }
+                .onChange(of: Data(title.utf8)) { scheduleSave() }
+                .foregroundStyle(display == nil ? Color.primary : Color.clear)
+                .accessibilityValue(Text(display ?? AttributedString()), isEnabled: display != nil)
+            if let display {
+                Text(display)
+                    .font(font)
+                    .lineLimit(5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
     private func dailyHeader(_ note: Note) -> String? {
         guard note.type == "daily" || note.type == "journal", let key = NotesService.dailyDateKey(note.title) else { return nil }
         return NotesService.dailyDisplayTitle(key)
@@ -915,22 +945,12 @@ struct NoteDetailView: View {
                             Text(daily).font(stickyOnTop == nil ? .largeTitle.bold() : .title2.bold()).textSelection(.enabled)
                                 .accessibilityAddTraits(.isHeader)
                         } else if readingPane {
-                            Text(title.isEmpty ? "Untitled" : title)
+                            Text(notePreviewTitle(title))
                                 .font(.largeTitle.bold())
                                 .lineLimit(5)
                                 .accessibilityAddTraits(.isHeader)
                         } else {
-                            TextField("Untitled", text: Binding(get: { title }, set: { value in
-                                // Wrap visually, while keeping the existing single-line title format.
-                                title = value.split(whereSeparator: \.isNewline).joined(separator: " ")
-                            }), axis: .vertical)
-                                .font(stickyOnTop == nil ? .largeTitle.bold() : .title2.bold()).textFieldStyle(.plain)
-                                .lineLimit(1...5)
-                                .focused($focus, equals: .title)
-                                .submitLabel(.next)
-                                .onSubmit { focus = .body }
-                                .onKeyPress(.return) { focus = .body; return .handled }
-                                .onChange(of: Data(title.utf8)) { scheduleSave() }
+                            editableTitle
                         }
                     }
                     if let noteSaveError {
@@ -1014,7 +1034,7 @@ struct NoteDetailView: View {
             return true
         })
         #endif
-        .navigationTitle(note.flatMap(dailyHeader) ?? (title.isEmpty ? "Untitled" : title))
+        .navigationTitle(note.flatMap(dailyHeader) ?? noteNavigationTitle(title))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(returnFromSheet != nil)
@@ -3080,6 +3100,23 @@ func notePreviewTitle(_ source: String) -> AttributedString {
     guard title.contains(where: { "*_`[<~=\\&".contains($0) }) else { return AttributedString(title) }
     let result = styledNotePreviewInline(title, interactive: false)
     return result.characters.allSatisfy(\.isWhitespace) ? AttributedString("Untitled") : result
+}
+
+/// Plain titles, the empty placeholder and the active insertion point
+/// belong to the field. Only a title with markup needs a display copy.
+func noteTitleDisplay(_ source: String, editing: Bool) -> AttributedString? {
+    guard !editing, !source.isEmpty,
+          source.contains(where: { "#*_`[<~=\\&".contains($0) }) else { return nil }
+    let display = notePreviewTitle(source)
+    return display.characters.elementsEqual(source) ? nil : display
+}
+
+/// AppKit window names and accessibility labels take plain strings. Keep
+/// the original markup for editable drafts and rich row labels.
+func noteNavigationTitle(_ source: String) -> String {
+    guard !source.isEmpty else { return "Untitled" }
+    if let title = noteTitleDisplay(source, editing: false) { return String(title.characters) }
+    return source
 }
 
 /// Preserve rich runs when bringing a search hit into the first two lines.

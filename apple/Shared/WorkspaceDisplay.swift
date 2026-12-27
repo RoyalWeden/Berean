@@ -66,6 +66,11 @@ extension BereanWorkspace.Tab {
 
 extension BereanWorkspace.Tab {
     var navigationLabel: String {
+        let label = navigationLabelSource
+        return hasNoteDocumentTitle ? noteNavigationTitle(label) : label
+    }
+
+    private var navigationLabelSource: String {
         let fallback = title.isEmpty ? "Untitled" : title
         // Daily note tabs read as their long date; the stored tab title ("Daily — YYYY-MM-DD") is unchanged.
         if tabType == .note, title.hasPrefix("Daily — ") || title.hasPrefix("Journal — "),
@@ -359,6 +364,6 @@ extension BereanWorkspace.Tab {
 
     /// Folder names, search syntax and stored workspace labels stay literal.
     var navigationLabelText: Text {
-        hasNoteDocumentTitle ? Text(notePreviewTitle(navigationLabel)) : Text(navigationLabel)
+        hasNoteDocumentTitle ? Text(notePreviewTitle(navigationLabelSource)) : Text(navigationLabelSource)
     }
 }

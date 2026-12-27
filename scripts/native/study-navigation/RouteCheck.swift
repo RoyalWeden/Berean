@@ -264,6 +264,17 @@ enum StudyRouteCheck {
             }
         }
         checkSearchScope(app) { expect($0, $1) }
+        var document = BereanWorkspace.Tab(id: "fixture", spaceId: .notes, type: "note", title: "**Light**")
+        document.state["noteId"] = .string("example")
+        expect(document.navigationLabel == "Light" && document.title == "**Light**", "formatted title changed the source")
+        document.state["noteId"] = .null
+        document.state["listFolderId"] = .string("example")
+        expect(document.navigationLabel == "**Light**", "interpreted a literal folder name as markup")
+        var queryTab = target
+        queryTab.title = "Search"
+        queryTab.state["query"] = .string("**Light**")
+        expect(queryTab.navigationLabel == "Search: **Light**", "rendered literal search punctuation as markup")
+
         let plainLink = DeepLink.parse("berean://verse/Gen/1/1", hermas: app.hermasEdition)
         for edition in ["lxx", "kjva"] {
             let result = app.noteAttachment(plainLink, in: edition)

@@ -516,7 +516,7 @@ struct PresenterView: View {
             let fraction = !paused && !outputHidden && viewport?.noteId == note.id ? viewport?.fraction : nil
             PresenterNoteScroll(fraction: fraction) {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text(note.title.isEmpty ? "Untitled" : note.title)
+                    Text(notePreviewTitle(note.displayTitle))
                         .font(ScriptureFont.font(configuration.fontFamily, size: 22 * scale).weight(.semibold))
                     RichNotePreview(source: note.content, textId: note.textId, identity: note.id,
                                     interactive: false, configuration: configuration, bodySize: 18 * scale,

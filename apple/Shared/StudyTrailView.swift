@@ -1002,9 +1002,11 @@ private struct StudyTrailStopsView: View {
                 }
             case let .note(id):
                 if let note = try? app.notes?.one(id) {
-                    Button(note.displayTitle, systemImage: "note.text") {
+                    Button {
                         app.showStudyTrail = false
                         app.openNote(id)
+                    } label: {
+                        Label { Text(notePreviewTitle(note.displayTitle)) } icon: { Image(systemName: "note.text") }
                     }
                 } else {
                     Label("Unavailable Note", systemImage: "note.text").foregroundStyle(.secondary)
@@ -1267,12 +1269,12 @@ private struct StudyTrailStickiesView: View {
                             draft = Draft(id: note.id, kind: note.kind, title: note.title, body: note.body)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(note.title.isEmpty ? label(for: note.kind) : note.title)
+                                Text(notePreviewTitle(note.title.isEmpty ? label(for: note.kind) : note.title))
                                     .font(.headline)
                                 Text(anchorLabel(note))
                                     .font(.caption).foregroundStyle(.secondary)
                                 if !note.body.isEmpty {
-                                    Text(note.body).lineLimit(3)
+                                    Text(notePreviewExcerpt(note.body, limit: 240, singleLine: true)).lineLimit(3)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
