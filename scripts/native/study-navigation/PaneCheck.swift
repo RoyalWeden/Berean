@@ -256,7 +256,7 @@ enum StudyPaneCheck {
     static func run(_ app: AppModel, panes: MacStudyPanes, log: @MainActor (String) -> Void) async {
         let args = ProcessInfo.processInfo.arguments
         let drops = args.contains("--drops-74")
-        guard args.contains("--study-73"), drops || args.contains("--panes-74") || args.contains("--pane-scale-74"),
+        guard args.contains("--study-73"), drops || args.contains("--panes-74") || args.contains("--pane-scale-74") || args.contains("--reader-visits-74"),
               UserLibrary.directory.lastPathComponent == "BereanNativeQA-codex-study-73",
               Bundle.main.bundleIdentifier == "com.berean.native.mac.dev",
               let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 650 }) else {
@@ -279,6 +279,10 @@ enum StudyPaneCheck {
             window.setFrame(initialFrame, display: false)
         }
         window.setContentSize(.init(width: 1240, height: 780))
+        if args.contains("--reader-visits-74") {
+            await ReaderVisitCheck.run(app, window: window, log: log)
+            return
+        }
         if args.contains("--pane-scale-74") {
             await scale(app, panes: panes, window: window, workspace: workspace, log: log)
             return

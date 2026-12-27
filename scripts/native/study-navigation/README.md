@@ -37,6 +37,8 @@ swiftc -swift-version 6 -module-cache-path "$stage/sidebar-modules" \
 
 For an optional Mac scale check, run `"$mac" --study-73 --pane-scale-74`. Expect a `scale` report with 500 synthetic tabs, 300 validated previews and eight tab switches with unchanged order. Compare the same build configuration, viewport and machine across runs. Whole-process physical footprint and time spent evaluating previews are diagnostic samples. The timings exclude drag event delivery and painting. The same run then reveals seven near and distant destinations. Each selected row must be fully in view after layout, a visible neighbour must keep its position, and order must remain unchanged. Keep the QA sidebar visible during this check.
 
+For repeated reader switches, run `"$mac" --study-73 --reader-visits-74`. Expect a `visits` report with 32 checked switches and a 16-switch burst. Two tabs share Psalm 119:12–14 at different positions. The test reads the mounted TextKit selection and position, crosses Strong’s, a study panel, embedded notes, Reading, Focus and Compare, then fires an outgoing reader’s verse callback and a late scroll reflection. Both saved positions must survive the idle checkpoint. It does not measure display latency. Also try switching with Find, the passage picker and Scripture Display open. Check the incoming tab’s controls and confirm the prior popover closes.
+
 ## iPhone Simulator
 
 Use a checkout prepared with the dedicated simulator's exact UDID. With that simulator booted, build and install the copy.
