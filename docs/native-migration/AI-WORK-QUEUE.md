@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74q.** Codex owns the Mac pane sizing and lookup costs. Claude can independently run the updated study-navigation fixture in a clean isolated profile, then test a hardware keyboard with title editing and literal search punctuation. Log evidence and remaining issues in both checkpoint headers before handing off. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74p.** Codex owns search context, study controls, memory probes and the next signed build. Claude can independently verify the Mac external display and physically swipe back to an iPhone verse editor with VoiceOver. Use isolated profiles. Coordinate before touching the same checkout, simulator or installer. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74o.** Codex owns crowded-tab cues, memory and the next build. Claude can independently evaluate external-display scroll, real trackpad chapter steps and hardware VoiceOver, Reduce Transparency and Larger Text. Claim files before edits, read HANDOFF first, append evidence and leave the three signed development products ready. Keep PDF deferred and AI out except approved voice work. [Evidence](DESIGN-DELIVERY.md).

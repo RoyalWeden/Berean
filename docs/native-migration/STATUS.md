@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74q.** My Notes return, formatted titles and long-note search are in the branch through `af4d6e65`. All 666 package tests passed. Check Xcode 26 CI for the explicit iPhone initializer. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74p.** Passed the 70-position lifetime check on both apps. Scoped Notes now reads preview bodies by page. The local 663-test run and renderer checks passed. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74o.** Compare avoids redundant scroll writes. Mac document switches keep their toolbar and reject events from a detached reader. New mounted tests exercise different scroll offsets even for identical selections. [Evidence](DESIGN-DELIVERY.md).

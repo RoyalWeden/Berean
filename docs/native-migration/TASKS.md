@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74q.** Profile the Go To and floating search note lookups. Check whether study pane visibility changes the Mac window width. Repeat the navigation host after the latest title assertions. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74p.** Return to the expanded group in My Notes after a note or verse visit. Retest scrolling across long chapter lists and large note attachments. Check why each search result matched, especially when the match is far from the opening. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74o.** Improve identification of similar open studies without adding clutter or changing tab order. Keep the 500-tab measurements and the reader-switch fixture as regressions. Record visible UI and timing separately. [Evidence](DESIGN-DELIVERY.md).
