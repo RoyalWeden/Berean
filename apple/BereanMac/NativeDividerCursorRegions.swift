@@ -2,6 +2,20 @@ import AppKit
 import SwiftUI
 
 @MainActor enum NativeSplitDividerGeometry {
+    /// AppKit positions the leading edge of the divider. The trailing
+    /// pane starts one divider thickness later. Account for a glass sidebar
+    /// extending over the leading pane when reserving space for Scripture.
+    static func trailingPosition(in split: NSSplitView, preferredWidth: CGFloat, minimum: CGFloat) -> CGFloat? {
+        guard split.isVertical, split.arrangedSubviews.count == 2,
+              let primary = split.arrangedSubviews.first, primary.frame.width >= minimum,
+              preferredWidth.isFinite else { return nil }
+        let insets = primary.safeAreaInsets
+        let available = split.bounds.width - split.dividerThickness - insets.left - insets.right - minimum
+        guard available >= minimum else { return nil }
+        let width = min(available, max(minimum, preferredWidth))
+        return split.bounds.maxX - width - split.dividerThickness
+    }
+
     static func rects(in split: NSSplitView, outset: CGFloat = 3) -> [NSRect] {
         // Hosting systems also install decoration views in a split view. Only
         // arranged panes describe divider boundaries; overlapping decorations

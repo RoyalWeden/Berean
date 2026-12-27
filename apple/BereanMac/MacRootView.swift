@@ -26,35 +26,37 @@ struct MacRootView: View {
                 .toolbar(removing: .sidebarToggle)
                 .toolbar { ToolbarItemGroup(placement: .automatic) { if columns != .detailOnly { navGroup } } }
         } detail: {
-            detail
-                // The window owns one inspector. Switching document identities must not
-                // destroy/recreate a presented native inspector for each reader host.
-                .inspector(isPresented: inspectorBinding) {
-                    if let tab = app.activeTab, tab.tabType == .bible {
-                        StudyInspector(tabId: tab.id)
-                            .frame(minWidth: MacLayoutLimits.studyPanelMinimum)
-                            .inspectorColumnWidth(min: MacLayoutLimits.studyPanelMinimum, ideal: max(MacLayoutLimits.studyPanelMinimum, inspectorWidth), max: 520)
-                            .background {
-                                InspectorWidthReader(isPresented: activeInspectorState(for: tab.id)?.rightPanelOpen == true,
-                                                     preferredWidth: inspectorWidth,
-                                                     isCurrent: { activeInspectorState(for: tab.id)?.rightPanelOpen == true }) { width in
-                                    guard activeInspectorState(for: tab.id)?.rightPanelOpen == true,
-                                          width >= MacLayoutLimits.studyPanelMinimum, width <= 520,
-                                          abs(width - inspectorWidth) > 0.5 else { return }
-                                    inspectorWidth = width
-                                }
+            // Keep one content split even when the right column is empty.
+            // Presenting a window inspector on Back resizes the window and
+            // reflows the passage before its saved position can be restored.
+            HSplitView {
+                detail
+                    .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                if let tabID = visibleStudyTab {
+                    StudyInspector(tabId: tabID)
+                        .frame(minWidth: MacLayoutLimits.studyPanelMinimum, idealWidth: inspectorWidth,
+                               maxWidth: 520, maxHeight: .infinity)
+                        .background {
+                            StudyColumnWidthReader(preferredWidth: inspectorWidth,
+                                                   isCurrent: { visibleStudyTab == tabID }) { width in
+                                guard visibleStudyTab == tabID,
+                                      width >= MacLayoutLimits.studyPanelMinimum, width <= 520,
+                                      abs(width - inspectorWidth) > 0.5 else { return }
+                                inspectorWidth = width
                             }
-                    }
+                        }
+                        .background(.bar)
                 }
-                .transaction(value: "\(app.activeTab?.id ?? "")|\(inspectorBinding.wrappedValue)") { transaction in
-                    transaction.animation = nil
-                    transaction.disablesAnimations = true
+            }
+            .transaction(value: visibleStudyTab) { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .navigation) {
+                    if columns == .detailOnly { navGroup; PresenterLaunchButton() }
                 }
-                .toolbar {
-                    // With the sidebar hidden the same buttons sit right after the sidebar button.
-                    ToolbarItemGroup(placement: .navigation) { if columns == .detailOnly { navGroup; PresenterLaunchButton() } }
-
-                }
+            }
         }
         .transaction(value: app.activeTab?.id) { transaction in
             transaction.animation = nil
@@ -115,25 +117,9 @@ struct MacRootView: View {
         return .hidden
     }
 
-    private var inspectorBinding: Binding<Bool> {
-        // Keep the render's identity but read live state. Change Current Tab
-        // can reuse this ID for a different type while AppKit is dismissing.
-        let targetID = app.activeTab.flatMap { inspectorState(in: $0) == nil ? nil : $0.id }
-        return Binding(get: {
-            targetID.flatMap { activeInspectorState(for: $0)?.rightPanelOpen } ?? false
-        }, set: { presented in
-            guard let targetID, let reader = activeInspectorState(for: targetID),
-                  reader.rightPanelOpen != presented else { return }
-            app.update(targetID, recordHistory: false) { tab in
-                guard inspectorState(in: tab) != nil else { return }
-                tab.state["rightPanelOpen"] = .bool(presented)
-            }
-        })
-    }
-
-    private func activeInspectorState(for tabID: String) -> BibleState? {
-        guard let tab = app.activeTab, tab.id == tabID else { return nil }
-        return inspectorState(in: tab)
+    private var visibleStudyTab: String? {
+        guard let tab = app.activeTab, inspectorState(in: tab)?.rightPanelOpen == true else { return nil }
+        return tab.id
     }
 
     private func inspectorState(in tab: BereanWorkspace.Tab) -> BibleState? {
@@ -307,17 +293,15 @@ private final class PassThroughTintView: NSView {
 
 
 
-/// Measure the native inspector pane, including its host insets. Measuring the
-/// SwiftUI content and feeding that smaller width back as the ideal would shrink
-/// the pane repeatedly. This probe uses only public NSView/NSSplitView geometry.
-private struct InspectorWidthReader: NSViewRepresentable {
-    let isPresented: Bool
+/// Remember the whole column including its insets. Measuring just the
+/// contents causes a cumulative width loss on each return.
+private struct StudyColumnWidthReader: NSViewRepresentable {
     let preferredWidth: CGFloat
     let isCurrent: () -> Bool
     let changed: (CGFloat) -> Void
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) {
-        view.configure(isPresented: isPresented, preferredWidth: preferredWidth, isCurrent: isCurrent, changed: changed)
+        view.configure(preferredWidth: preferredWidth, isCurrent: isCurrent, changed: changed)
     }
     static func dismantleNSView(_ view: Probe, coordinator: Void) { view.stop() }
 
@@ -326,23 +310,16 @@ private struct InspectorWidthReader: NSViewRepresentable {
         private var queued = false
         private var lastWidth: CGFloat?
         private var settle: Timer?
-        private var isPresented = false
-        private var preferredWidth: CGFloat = 340
+        private var preferredWidth: CGFloat?
         private var pendingRestoreWidth: CGFloat?
         private var isCurrent: () -> Bool = { false }
 
-        func configure(isPresented: Bool, preferredWidth: CGFloat, isCurrent: @escaping () -> Bool,
+        func configure(preferredWidth: CGFloat, isCurrent: @escaping () -> Bool,
                        changed: @escaping (CGFloat) -> Void) {
             self.isCurrent = isCurrent
             self.changed = changed
+            if self.preferredWidth == nil { pendingRestoreWidth = preferredWidth }
             self.preferredWidth = preferredWidth
-            if isPresented && !self.isPresented { pendingRestoreWidth = preferredWidth }
-            if !isPresented {
-                pendingRestoreWidth = nil
-                settle?.invalidate()
-                settle = nil
-            }
-            self.isPresented = isPresented
             scheduleReport()
         }
 
@@ -351,7 +328,7 @@ private struct InspectorWidthReader: NSViewRepresentable {
             super.viewDidMoveToWindow()
             stop()
             guard window != nil else { return }
-            if isPresented { pendingRestoreWidth = preferredWidth }
+            pendingRestoreWidth = preferredWidth
             NotificationCenter.default.addObserver(self, selector: #selector(splitResized(_:)),
                 name: NSSplitView.didResizeSubviewsNotification, object: nil)
             scheduleReport()
@@ -369,6 +346,7 @@ private struct InspectorWidthReader: NSViewRepresentable {
         func stop() {
             settle?.invalidate()
             settle = nil
+            lastWidth = nil
             NotificationCenter.default.removeObserver(self, name: NSSplitView.didResizeSubviewsNotification, object: nil)
         }
         func scheduleReport() {
@@ -377,28 +355,24 @@ private struct InspectorWidthReader: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.queued = false
-                guard self.window != nil, self.isPresented, self.isCurrent() else { return }
+                guard self.window != nil, self.isCurrent() else { return }
                 var child: NSView = self
                 while let parent = child.superview {
                     if let split = parent as? NSSplitView, split.isVertical,
                        split.arrangedSubviews.last === child {
                         let width = child.frame.width
                         if let requested = self.pendingRestoreWidth {
-                            // The native inspector remembers its hidden minimum on a
-                            // Bible→Bible transition. Restore the visible width once,
-                            // after its real pane geometry exists; never fight later
-                            // resize input or continuously constrain a live divider.
-                            guard split.arrangedSubviews.count == 2, !child.isHidden,
-                                  !split.isSubviewCollapsed(child),
-                                  let primary = split.arrangedSubviews.first,
-                                  primary.frame.width >= MacLayoutLimits.studyPanelMinimum,
-                                  abs(child.frame.maxX - split.bounds.maxX) < 1,
-                                  width >= MacLayoutLimits.studyPanelMinimum else { return }
+                            // Restore once after the real panes have a usable width.
+                            // A drag or a window resize cancels this pending request.
+                            let minimum = MacLayoutLimits.studyPanelMinimum
+                            guard !child.isHidden, !split.isSubviewCollapsed(child),
+                                  abs(child.frame.maxX - split.bounds.maxX) < 1, width >= minimum,
+                                  let point = NativeSplitDividerGeometry.trailingPosition(
+                                    in: split, preferredWidth: requested, minimum: minimum
+                                  ) else { return }
                             self.pendingRestoreWidth = nil
-                            let available = split.bounds.width - MacLayoutLimits.studyPanelMinimum - split.dividerThickness
-                            let target = min(max(MacLayoutLimits.studyPanelMinimum, requested), min(520, available))
-                            if target >= MacLayoutLimits.studyPanelMinimum, abs(width - target) > 0.5 {
-                                split.setPosition(split.bounds.maxX - target, ofDividerAt: 0)
+                            if abs(child.frame.minX - split.dividerThickness - point) > 0.5 {
+                                split.setPosition(point, ofDividerAt: 0)
                                 self.scheduleReport()
                                 return
                             }
@@ -406,11 +380,10 @@ private struct InspectorWidthReader: NSViewRepresentable {
                         guard width > 0, self.lastWidth != width else { return }
                         self.lastWidth = width
                         self.settle?.invalidate()
-                        // Opening/closing uses intermediate native widths. Remember
-                        // only a settled pane, without changing its live animation target.
+                        // Commit a settled width without feeding each live drag back into SwiftUI.
                         let timer = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in
                             MainActor.assumeIsolated {
-                                guard let self, self.window != nil, self.isPresented, self.isCurrent(),
+                                guard let self, self.window != nil, self.isCurrent(),
                                       self.pendingRestoreWidth == nil, self.lastWidth == width else { return }
                                 self.changed(width)
                                 self.settle = nil

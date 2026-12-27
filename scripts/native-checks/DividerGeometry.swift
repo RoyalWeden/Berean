@@ -28,6 +28,23 @@ import AppKit
     precondition(rects.count == 1, "decorations must not become split panes")
     precondition(rects[0].width <= 7 && rects[0].contains(NSPoint(x: 350, y: 300)))
     precondition(!rects[0].contains(NSPoint(x: 600, y: 300)), "reader must keep its text cursor")
+    // Repeated measurements and restores must not lose one point per cycle.
+    for style: NSSplitView.DividerStyle in [.thin, .thick] {
+        split.dividerStyle = style
+        for requested: CGFloat in [320, 340, 445, 520] {
+            var saved = requested
+            for _ in 0..<12 {
+                let point = NativeSplitDividerGeometry.trailingPosition(in: split, preferredWidth: saved, minimum: 320)!
+                saved = split.bounds.maxX - point - split.dividerThickness
+                precondition(abs(saved - requested) < 0.01)
+            }
+        }
+        let limit = NativeSplitDividerGeometry.trailingPosition(in: split, preferredWidth: 980, minimum: 320)!
+        precondition(abs(limit - 320) < 0.01, "protect the reader when the window narrows")
+    }
+    split.dividerStyle = .thin
+    left.frame = NSRect(x: 0, y: 0, width: 350, height: 600)
+    right.frame = NSRect(x: 351, y: 0, width: 649, height: 600)
     let delegate = WiderDividerDelegate()
     split.delegate = delegate
     let effective = NativeSplitDividerGeometry.rects(in: split)
