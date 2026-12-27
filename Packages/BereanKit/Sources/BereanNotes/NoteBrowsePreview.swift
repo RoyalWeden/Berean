@@ -21,6 +21,9 @@ public enum NotePreviewWindow {
         var prefix = String(source.unicodeScalars.prefix(limit + 1))
         guard prefix.unicodeScalars.count > limit else { return prefix }
         prefix.removeLast() // remove the cluster straddling the SQLite scalar boundary
+        // Plain prose is the common case in a folder. Avoid running a link
+        // pattern for each clipped paragraph when neither marker can occur.
+        guard prefix.contains("[") || prefix.contains("/") else { return prefix }
         if let dangling = prefix.range(of: #"!?\[[^\]\r\n]*(?:\](?:\([^)]*)?)?\z|data:image/[^)]*\z"#,
                                        options: [.regularExpression, .caseInsensitive]) {
             prefix.removeSubrange(dangling.lowerBound...)

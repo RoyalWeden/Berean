@@ -304,6 +304,26 @@ public actor StudyNoteReader {
                                          offset: offset, returningTo: returningTo)
     }
 
+    public func noteList() throws -> NoteListSnapshot {
+        try notes().noteList()
+    }
+
+    public func searchPreview(_ key: NoteListKey, terms: [String]) throws -> QuickNotePreview {
+        let document = try notes().document(key)
+        try Task.checkCancellation()
+        return QuickNotePreview(document, terms: terms)
+    }
+
+    public func previewSource(_ key: NoteListKey) throws -> String {
+        let document = try notes().document(key)
+        try Task.checkCancellation()
+        return NotePreviewWindow.source(NoteBrowsePreview.source(for: document), terms: [], limit: 40_000)
+    }
+
+    public func shareText(_ keys: [NoteListKey], format: @Sendable (Note) -> String) throws -> String {
+        try notes().shareText(keys, format: format)
+    }
+
     /// The browser already has its own shelf. Resolve only IDs here, within
     /// one read snapshot across all words and supplementary idiom matches.
     public func matchingNoteIDs(_ query: String, mode: NotesWordMode = .all) throws -> Set<String> {

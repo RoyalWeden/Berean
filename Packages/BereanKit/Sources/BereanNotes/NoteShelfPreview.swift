@@ -41,12 +41,15 @@ public struct NoteShelfPreview: Equatable, Sendable {
 }
 
 extension NotesService {
+    static let previewWhitespace: String = {
+        let whitespaceScalars: [Int] = [9, 10, 11, 12, 13, 32, 0x85, 0xa0, 0x1680]
+            + Array(0x2000...0x200a) + [0x2028, 0x2029, 0x202f, 0x205f, 0x3000]
+        return String(String.UnicodeScalarView(whitespaceScalars.compactMap { UnicodeScalar($0) }))
+    }()
+
     /// Read only the fields required by a tab preview. Deleted notes never
     /// appear here. The full document remains available through one(_:).
     public func tabShelfPreview(_ id: String) throws -> NoteShelfPreview? {
-        let whitespaceScalars: [Int] = [9, 10, 11, 12, 13, 32, 0x85, 0xa0, 0x1680]
-            + Array(0x2000...0x200a) + [0x2028, 0x2029, 0x202f, 0x205f, 0x3000]
-        let whitespace = String(String.UnicodeScalarView(whitespaceScalars.compactMap { UnicodeScalar($0) }))
         let limit = NoteShelfPreview.scalarLimit
         // Extract only three text tags, even for a large or malformed JSON field.
         let tagColumns = (0..<3).map { index in
@@ -68,6 +71,6 @@ extension NotesService {
                    \(tagColumns)
             FROM notes n WHERE n.id = ? AND n.deleted_at IS NULL
             """
-        return try db.query(sql, [.text(whitespace), .text(whitespace), .text(id)]).first.map(NoteShelfPreview.init(row:))
+        return try db.query(sql, [.text(Self.previewWhitespace), .text(Self.previewWhitespace), .text(id)]).first.map(NoteShelfPreview.init(row:))
     }
 }

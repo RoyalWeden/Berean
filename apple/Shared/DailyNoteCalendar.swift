@@ -635,13 +635,13 @@ enum DailyNotePreferences {
         (calendar.component(.weekday, from: date) - calendar.firstWeekday + 7) % 7
     }
 
-    private static func entryKey(_ note: Note) -> String? {
+    private static func entryKey(_ note: some DatedNoteEntry) -> String? {
         guard let key = NotesService.dailyDateKey(note.title),
               NotesService.isValidDailyDateKey(key) else { return nil }
         return key
     }
 
-    static func orderedByDay(_ notes: [Note]) -> [Note] {
+    static func orderedByDay<Entry: DatedNoteEntry>(_ notes: [Entry]) -> [Entry] {
         // Parse legacy month names once per entry, never in the comparator.
         notes.map { (key: entryKey($0) ?? "", note: $0) }.sorted {
             if $0.key != $1.key { return $0.key > $1.key }
@@ -650,7 +650,7 @@ enum DailyNotePreferences {
         }.map(\.note)
     }
 
-    static func monthSection(_ note: Note) -> (String, String) {
+    static func monthSection(_ note: some DatedNoteEntry) -> (String, String) {
         guard let key = entryKey(note),
               let year = Int(key.prefix(4)), let month = Int(key.dropFirst(5).prefix(2)),
               let day = calendar.date(from: DateComponents(year: year, month: month, day: 1)) else {

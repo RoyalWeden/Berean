@@ -1,16 +1,17 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import BereanCore
 import BereanNotes
 import BereanReference
 
 /// Mounted Notes panes share a single consistent read. AppModel only holds
-/// a weak reference so leaving the last list releases its full library snapshot.
+/// a weak reference so leaving the last list releases its list snapshot.
 final class VisibleNotesSnapshot {
     let revision: Int
-    let value: NotesBrowseSnapshot
+    let value: NoteListSnapshot
     // Shared across mounted panes, and paid for only if a browser needs the index.
     fileprivate lazy var home = NotesHomeIndex(notes: value.notes, folders: value.folders)
-    init(revision: Int, value: NotesBrowseSnapshot) {
+    init(revision: Int, value: NoteListSnapshot) {
         self.revision = revision
         self.value = value
     }
@@ -25,18 +26,18 @@ private struct NotesHomeIndex {
     }
 
     var pins: [Pin] = []
-    var continuation: Note?
-    var recent: [Note] = []
+    var continuation: NoteListRow?
+    var recent: [NoteListRow] = []
     var counts: [String: Int] = [:]
     let parents: Set<String>
 
-    init(notes: [Note], folders: [NoteFolder]) {
+    init(notes: [NoteListRow], folders: [NoteFolder]) {
         parents = Set(folders.compactMap(\.parentId))
         for (index, note) in notes.enumerated() where note.deletedAt == nil {
             counts["all", default: 0] += 1
             if let folder = note.folderId {
                 counts[folder, default: 0] += 1
-            } else if let key = NotesService.systemFolder(note) {
+            } else if let key = note.systemFolder {
                 counts["sys:" + key, default: 0] += 1
             }
 
@@ -54,11 +55,11 @@ private struct NotesHomeIndex {
         }
     }
 
-    private static func canResume(_ note: Note) -> Bool {
+    private static func canResume(_ note: NoteListRow) -> Bool {
         // A bulk import, finished project or empty editor isn't a writing session.
         guard note.status != "archive", note.status != "complete",
               note.importedAt.map({ note.updatedAt > $0 }) ?? true else { return false }
-        return NoteBrowsePreview.source(for: note).contains { !$0.isWhitespace }
+        return note.hasWriting
     }
 
     func scrollTarget(for saved: String) -> String {
@@ -155,7 +156,7 @@ struct NotesHomeView: View {
     #endif
     let tabId: String
     @State private var visibleSnapshot: VisibleNotesSnapshot?
-    private var browseSnapshot: NotesBrowseSnapshot? { visibleSnapshot?.value }
+    private var browseSnapshot: NoteListSnapshot? { visibleSnapshot?.value }
     @State private var browseLoadFailed = false
     @State private var browseRetryRevision = 0
     @State private var localBrowseOptions: BrowseOptions
@@ -181,7 +182,7 @@ struct NotesHomeView: View {
     @State private var folderName = ""
     @State private var confirmEmptyTrash = false
     /// A trashed note awaiting "Delete Permanently" confirmation (irreversible, like Empty Trash).
-    @State private var pendingPurge: Note?
+    @State private var pendingPurge: NoteListRow?
     @State private var pendingTrash: [String] = []
     @State private var searchScroll = ScrollPosition(idType: String.self)
     @State private var restoredSearchVisit: ViewportVisit<SearchPosition>?
@@ -231,7 +232,7 @@ struct NotesHomeView: View {
         case all = "All Types", scripture = "Scripture", topic = "Topic", daily = "Daily"
         case idiom = "Idiom", youtube = "YouTube", esword = "e-Sword", biblegateway = "BibleGateway"
 
-        func matches(_ note: Note) -> Bool {
+        func matches(_ note: NoteListRow) -> Bool {
             let scripture = note.verseRef != nil || note.type == "verse"
             let daily = note.type == "daily" || note.type == "journal"
                 || (note.type == "general" && (note.title.hasPrefix("Daily — ") || note.title.hasPrefix("Journal — ")))
@@ -242,8 +243,8 @@ struct NotesHomeView: View {
             case .daily: return daily
             case .idiom: return note.type == "idiom"
             case .youtube: return note.type == "youtube"
-            case .esword: return note.tags.contains("esword")
-            case .biblegateway: return note.tags.contains("biblegateway")
+            case .esword: return note.isESword
+            case .biblegateway: return note.isBibleGateway
             }
         }
     }
@@ -321,7 +322,7 @@ struct NotesHomeView: View {
         }
     }
 
-    @ViewBuilder private func floatingBulkBar(_ visible: [Note], selectable: [Note]? = nil) -> some View {
+    @ViewBuilder private func floatingBulkBar(_ visible: [NoteListRow], selectable: [NoteListRow]? = nil) -> some View {
         if selecting, notesDock != nil {
             bulkBar(visible, selectable: selectable)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -596,7 +597,7 @@ struct NotesHomeView: View {
             localBrowseOptions = app.notesBrowseOptions[tabId] ?? BrowseOptions()
             appliedSearchSeed = app.notesSearchSeed
         }
-        .task(id: browseLoad) { load(browseLoad) }
+        .task(id: browseLoad) { await load(browseLoad) }
         .task(id: work) { await runSearch(work) }
         .alert("New Folder", isPresented: Binding(get: { newFolderParent != nil }, set: { if !$0 { newFolderParent = nil } })) {
             TextField("Name", text: $folderName)
@@ -658,9 +659,9 @@ struct NotesHomeView: View {
         loadedNotes ? Self.title(location, folders) : (app.findTab(tabId)?.title ?? Self.title(location, folders))
     }
 
-    private var notes: [Note] { browseSnapshot?.notes ?? [] }
+    private var notes: [NoteListRow] { browseSnapshot?.notes ?? [] }
     private var folders: [NoteFolder] { browseSnapshot?.folders ?? [] }
-    private var trash: [Note] { browseSnapshot?.trash ?? [] }
+    private var trash: [NoteListRow] { browseSnapshot?.trash ?? [] }
     private var loadedNotes: Bool { browseSnapshot != nil }
 
     private var currentBrowseLoad: BrowseLoad {
@@ -690,10 +691,10 @@ struct NotesHomeView: View {
         }
     }
 
-    private func load(_ request: BrowseLoad) {
+    private func load(_ request: BrowseLoad) async {
         guard !Task.isCancelled, canReadNotesHome, request == currentBrowseLoad else { return }
         do {
-            guard let service = app.notes else {
+            guard app.notes != nil, let reader = app.studyNoteReader else {
                 browseLoadFailed = true
                 return
             }
@@ -702,7 +703,14 @@ struct NotesHomeView: View {
                request.retryRevision == 0 {
                 shared = current
             } else {
-                shared = try VisibleNotesSnapshot(revision: request.notesRevision, value: service.browseSnapshot())
+                let value = try await reader.noteList()
+                // Another pane may have completed this revision while we waited.
+                if let current = app.visibleNotesSnapshot, current.revision == request.notesRevision,
+                   request.retryRevision == 0 {
+                    shared = current
+                } else {
+                    shared = VisibleNotesSnapshot(revision: request.notesRevision, value: value)
+                }
             }
             guard !Task.isCancelled, canReadNotesHome, request == currentBrowseLoad else { return }
             app.visibleNotesSnapshot = shared
@@ -785,7 +793,7 @@ struct NotesHomeView: View {
         location != "trash" && (!searchRequest.text.isEmpty || (hasFilters && (location == nil || (hasFolderScope && browseOptions.searchEverywhere))))
     }
 
-    private func passesFilters(_ note: Note) -> Bool {
+    private func passesFilters(_ note: NoteListRow) -> Bool {
         guard browseOptions.typeFilter.matches(note) else { return false }
         switch browseOptions.statusFilter {
         case "all": return true
@@ -1145,7 +1153,7 @@ struct NotesHomeView: View {
 
     /// The featured row uses the same formatted excerpt and menu as the list.
     /// Keep the linked passage visible even when it isn't part of the title.
-    private func writingLabel(_ note: Note) -> some View {
+    private func writingLabel(_ note: NoteListRow) -> some View {
         let excerpt = preview(note)
         return VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1168,7 +1176,7 @@ struct NotesHomeView: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func writingContext(_ note: Note) -> some View {
+    @ViewBuilder private func writingContext(_ note: NoteListRow) -> some View {
         if let ref = note.verseRef, !ref.isEmpty {
             let passage = verseLabel(ref, note.textId)
             // The attachment formatter already includes the edition.
@@ -1177,7 +1185,7 @@ struct NotesHomeView: View {
             Label(label, systemImage: "book").lineLimit(2)
         } else if let folder = note.folderId.flatMap({ id in folders.first { $0.id == id } }) {
             Label(folder.name, systemImage: "folder").lineLimit(1)
-        } else if let key = NotesService.systemFolder(note), let system = Self.system.first(where: { $0.key == key }) {
+        } else if let key = note.systemFolder, let system = Self.system.first(where: { $0.key == key }) {
             Label(system.name, systemImage: system.symbol)
         } else if let status = Self.statuses.first(where: { $0.id == note.status }) {
             Label(status.label, systemImage: "circle.dotted")
@@ -1457,16 +1465,16 @@ struct NotesHomeView: View {
 
     // MARK: folder view
 
-    var here: [Note] {
+    var here: [NoteListRow] {
         switch location {
         case "all": return notes
-        case let l? where l.hasPrefix("sys:"): let k = String(l.dropFirst(4)); return notes.filter { $0.folderId == nil && NotesService.systemFolder($0) == k }
+        case let l? where l.hasPrefix("sys:"): let k = String(l.dropFirst(4)); return notes.filter { $0.folderId == nil && $0.systemFolder == k }
         case let l?: return notes.filter { $0.folderId == l }
         default: return []
         }
     }
 
-    func sorted(_ ns: [Note]) -> [Note] {
+    func sorted(_ ns: [NoteListRow]) -> [NoteListRow] {
         switch sort {
         case "entry": return DailyNotePreferences.orderedByDay(ns)
         case "name": return ns.sorted { $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending }
@@ -1475,7 +1483,7 @@ struct NotesHomeView: View {
         }
     }
 
-    struct NoteSection: Identifiable { var id: String; var title: String; var notes: [Note] }
+    struct NoteSection: Identifiable { var id: String; var title: String; var notes: [NoteListRow] }
 
     var sections: [NoteSection] {
         let ns = here.filter(passesFilters)
@@ -1483,15 +1491,15 @@ struct NotesHomeView: View {
         let pinned = sorted(ns.filter(\.pinned))
         if !pinned.isEmpty { out.append(NoteSection(id: "pinned", title: "Pinned", notes: pinned)) }
         let rest = ns.filter { !$0.pinned }
-        func bucket(_ key: (Note) -> (String, String)) {
-            var order: [String] = [], map: [String: (String, [Note])] = [:]
+        func bucket(_ key: (NoteListRow) -> (String, String)) {
+            var order: [String] = [], map: [String: (String, [NoteListRow])] = [:]
             for n in sorted(rest) { let (id, t) = key(n); if map[id] == nil { order.append(id); map[id] = (t, []) }; map[id]!.1.append(n) }
             out += order.map { NoteSection(id: $0, title: map[$0]!.0, notes: map[$0]!.1) }
         }
         switch grouping {
         case "status": bucket { n in Self.statuses.first { $0.id == n.status }.map { ($0.id, $0.label) } ?? ("none", "No Status") }
         case "folder": bucket { n in n.folderId.flatMap { id in folders.first { $0.id == id } }.map { ($0.id, $0.name) } ?? ("none", "No Folder") }
-        case "type": bucket { n in NotesService.systemFolder(n) == "daily" ? ("daily", "Daily") : n.verseRef != nil ? ("verse", "Scripture") : ("topic", "Topic") }
+        case "type": bucket { n in n.systemFolder == "daily" ? ("daily", "Daily") : n.verseRef != nil ? ("verse", "Scripture") : ("topic", "Topic") }
         default:
             if sort == "name" { if !rest.isEmpty { out.append(NoteSection(id: "notes", title: "Notes", notes: sorted(rest))) } }
             else if sort == "entry" { bucket(DailyNotePreferences.monthSection) }
@@ -1697,12 +1705,16 @@ struct NotesHomeView: View {
 
     // MARK: rows
 
-    private func preview(_ note: Note) -> AttributedString {
-        if !searchRequest.text.isEmpty {
-            return noteSearchPreview(note, query: searchRequest.text, mode: searchRequest.mode)
-        }
-        let lead = NotePreviewWindow.source(NoteBrowsePreview.source(for: note), terms: [])
+    private func preview(_ note: NoteListRow) -> AttributedString {
+        let lead = NotePreviewWindow.source(note.lead, terms: [])
         return notePreviewExcerpt(lead, limit: 240, skippingFirstLineMatching: note.title)
+    }
+
+    private func searchExcerpt(_ row: NoteListRow) -> some View {
+        let search = searchRequest
+        return ListSearchExcerpt(row: row, request: .init(key: row.key, query: search.text,
+                                                         mode: search.mode, revision: search.revision),
+                                 reader: app.studyNoteReader)
     }
 
     static func dateLabel(_ ms: Int64) -> String {
@@ -1734,13 +1746,14 @@ struct NotesHomeView: View {
 
     /// A daily note reads as its long date ("Sabbath, November 14, 2026"); others use their title.
     static func rowTitle(_ n: Note) -> String {
-        if n.type == "daily" || n.type == "journal" || NotesService.systemFolder(n) == "daily",
-           let key = NotesService.dailyDateKey(n.title),
-           let long = NotesService.dailyDisplayTitle(key) { return long }
-        return n.displayTitle
+        noteListTitle(title: n.title, type: n.type, folder: NotesService.systemFolder(n))
     }
 
-    private static func noteTitle(_ note: Note) -> some View {
+    static func rowTitle(_ n: NoteListRow) -> String {
+        noteListTitle(title: n.title, type: n.type, folder: n.systemFolder)
+    }
+
+    private static func noteTitle(_ note: NoteListRow) -> some View {
         HStack(spacing: 6) {
             if let icon = note.icon { Text(icon).accessibilityHidden(true) }
             Text(notePreviewTitle(rowTitle(note)))
@@ -1748,7 +1761,7 @@ struct NotesHomeView: View {
     }
 
     /// Floating actions for the selected notes.
-    func bulkBar(_ visible: [Note], selectable: [Note]? = nil) -> some View {
+    func bulkBar(_ visible: [NoteListRow], selectable: [NoteListRow]? = nil) -> some View {
         let selectableIDs = Set((selectable ?? visible).map(\.id))
         let allSelected = !selectableIDs.isEmpty && selectableIDs.isSubset(of: selectedNotes)
         let ids = visible.map(\.id).filter(selectedNotes.contains)
@@ -1775,7 +1788,9 @@ struct NotesHomeView: View {
             } label: { Label("Move", systemImage: "folder") }
             .disabled(ids.isEmpty)
             let chosen = visible.filter { selectedNotes.contains($0.id) }
-            ShareLink(item: chosen.map { noteReadableShareText(note: $0, title: Self.rowTitle($0)) }.joined(separator: "\n\n")) {
+            let shareTitle = chosen.count == 1 ? chosen.first.map(Self.rowTitle) ?? "Note" : "\(chosen.count) Notes"
+            ShareLink(item: SharedListNotes(reader: app.studyNoteReader, keys: chosen.map(\.key), useDailyTitles: true),
+                      preview: SharePreview(shareTitle)) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
             .disabled(ids.isEmpty)
@@ -1802,7 +1817,7 @@ struct NotesHomeView: View {
 
     /// Original NotesBoardView: a kanban lane per status (canonical order/colours); notes without a
     /// status stay off the board; dropping a card on another lane sets its status.
-    private func statusBoard(_ notes: [Note]) -> some View {
+    private func statusBoard(_ notes: [NoteListRow]) -> some View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(Self.statuses, id: \.id) { status in
@@ -1857,7 +1872,7 @@ struct NotesHomeView: View {
     static let boardLaneWidth: CGFloat = 200
     #endif
 
-    @ViewBuilder private func noteCollection(_ notes: [Note], searchPosition: SearchPosition? = nil) -> some View {
+    @ViewBuilder private func noteCollection(_ notes: [NoteListRow], searchPosition: SearchPosition? = nil) -> some View {
         if layout == "gallery" {
             LazyVGrid(columns: galleryColumns, alignment: .leading, spacing: 14) {
                 ForEach(notes) { note in
@@ -1877,7 +1892,7 @@ struct NotesHomeView: View {
         }
     }
 
-    private func noteCard(_ n: Note) -> some View {
+    private func noteCard(_ n: NoteListRow) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 6) {
                 Self.noteTitle(n).font(.headline).lineLimit(2)
@@ -1891,16 +1906,16 @@ struct NotesHomeView: View {
                 }
             }
             if searchRequest.text.isEmpty {
-                MarkdownText(NoteBrowsePreview.source(for: n), maxBlocks: 5, interactive: false)
+                MarkdownText(n.lead, maxBlocks: 5, interactive: false)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(String(notePreviewExcerpt(NoteBrowsePreview.source(for: n), limit: 400).characters))
+                    .accessibilityLabel(String(notePreviewExcerpt(n.lead, limit: 400).characters))
                     .font(.subheadline).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(height: 88, alignment: .topLeading)
                     .clipped()
             } else {
-                Text(preview(n))
+                searchExcerpt(n)
                     .font(.subheadline).foregroundStyle(.secondary)
                     .lineLimit(4).frame(maxWidth: .infinity, alignment: .topLeading)
             }
@@ -1932,7 +1947,7 @@ struct NotesHomeView: View {
         let folderId: String?
         let updatedAt: Int64
 
-        init(_ note: Note) {
+        init(_ note: NoteListRow) {
             id = note.id
             pinned = note.pinned
             status = note.status
@@ -1942,7 +1957,7 @@ struct NotesHomeView: View {
     }
     #endif
 
-    func noteRow(_ n: Note, searchPosition: SearchPosition? = nil, gallery: Bool = false, continuation: Bool = false) -> some View {
+    func noteRow(_ n: NoteListRow, searchPosition: SearchPosition? = nil, gallery: Bool = false, continuation: Bool = false) -> some View {
         Button {
             if selecting {
                 withAnimation(.snappy(duration: 0.2)) {
@@ -1978,9 +1993,13 @@ struct NotesHomeView: View {
                                 Text(st.label).font(.caption2.weight(.medium)).foregroundStyle(st.color).padding(.horizontal, 6).padding(.vertical, 1).background(st.color.opacity(0.15), in: .capsule)
                             }
                         }
-                        let snippet = preview(n)
-                        if !snippet.characters.isEmpty {
-                            Text(snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        if searchRequest.text.isEmpty {
+                            let snippet = preview(n)
+                            if !snippet.characters.isEmpty {
+                                Text(snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        } else {
+                            searchExcerpt(n).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                         }
                         if location == "all" || location == nil || !browseOptions.query.isEmpty, let f = n.folderId.flatMap({ id in folders.first { $0.id == id } }) {
                             Label(f.name, systemImage: "folder").font(.caption2).foregroundStyle(.tertiary)
@@ -2012,19 +2031,20 @@ struct NotesHomeView: View {
         #endif
     }
 
-    func notePeek(_ n: Note) -> some View {
+    #if os(iOS)
+    func notePeek(_ n: NoteListRow) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Self.noteTitle(n).font(.headline)
             Text(Self.dateLabel(n.updatedAt)).font(.caption).foregroundStyle(.secondary)
             Divider()
-            if NoteBrowsePreview.source(for: n).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !n.hasWriting {
                 Text("Empty note")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
-                    RichNotePreview(source: NoteBrowsePreview.source(for: n), textId: n.textId, identity: n.id, maxBlocks: 16)
+                    ListLongPressPreview(row: n, reader: app.studyNoteReader)
                         .font(.callout)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -2037,8 +2057,9 @@ struct NotesHomeView: View {
         // Carry the model explicitly for asynchronous rich reference cards.
         .environment(app)
     }
+    #endif
 
-    private func openNoteFromList(_ note: Note, searchPosition: SearchPosition?, newTab: Bool = false) {
+    private func openNoteFromList(_ note: NoteListRow, searchPosition: SearchPosition?, newTab: Bool = false) {
         guard ownsNotesHome else { return }
         if let searchPosition {
             app.notesSearchReturnRows[tabId, default: [:]][searchPosition] = note.id
@@ -2054,18 +2075,23 @@ struct NotesHomeView: View {
                      matching: search?.text, phrase: search?.mode == .phrase)
     }
 
-    @ViewBuilder func noteMenu(_ n: Note, searchPosition: SearchPosition?) -> some View {
+    @ViewBuilder func noteMenu(_ n: NoteListRow, searchPosition: SearchPosition?) -> some View {
         Button("Open") { openNoteFromList(n, searchPosition: searchPosition) }
         Button("Open in New Tab", systemImage: "plus.square.on.square") {
             openNoteFromList(n, searchPosition: searchPosition, newTab: true)
         }
         Menu {
-            ShareLink(item: noteReadableShareText(note: n), subject: Text(n.displayTitle)) {
+            ShareLink(item: SharedListNotes(reader: app.studyNoteReader, keys: [n.key]),
+                      subject: Text(n.displayTitle), preview: SharePreview(Self.rowTitle(n))) {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
             Button("Print…", systemImage: "printer") {
-                let document = NotePresentationDocument(note: n)
-                printNote(title: Self.rowTitle(n), body: document.body, preface: document.preface)
+                guard let source = try? app.notes?.document(n.key) else {
+                    app.userMessage = "This note changed or is unavailable. Open it again before printing."
+                    return
+                }
+                let document = NotePresentationDocument(note: source)
+                printNote(title: Self.rowTitle(source), body: document.body, preface: document.preface)
             }
             Button("Export as Markdown…", systemImage: "arrow.down.document") { app.exportNote(n.id) }
         } label: {
@@ -2073,7 +2099,7 @@ struct NotesHomeView: View {
         }
         Divider()
         Button(n.pinned ? "Unpin" : "Pin to Sticky Notes") { app.attempt("Couldn’t change the pin") { try app.notes?.setPinned(n.id, !n.pinned) } }
-        if NotesService.systemFolder(n) == nil || n.folderId != nil {
+        if n.systemFolder == nil || n.folderId != nil {
             Menu("Move to Folder") {
                 Button("No Folder") { moveNotes([n.id], to: nil) }.disabled(n.folderId == nil)
                 ForEach(NoteFolder.rows(folders), id: \.0.id) { f, d in
@@ -2093,14 +2119,26 @@ struct NotesHomeView: View {
         Button("Move to Trash", role: .destructive) { requestTrash([n]) }
     }
 
-    private func requestTrash(_ chosen: [Note]) {
+    private func requestTrash(_ chosen: [NoteListRow]) {
         guard !chosen.isEmpty else { return }
         let ids = chosen.map(\.id)
-        if app.confirmNoteDelete && chosen.contains(where: { !JSText.trim(NoteBrowsePreview.source(for: $0)).isEmpty }) {
-            pendingTrash = ids
-        } else {
-            moveToTrash(ids)
+        if app.confirmNoteDelete {
+            // Clipping can hide an entire image. Keep the exact legacy deletion
+            // rule for a real document, even if its leading excerpt is blank.
+            guard let service = app.notes else { app.userMessage = "The notes library is unavailable."; return }
+            do {
+                if try chosen.contains(where: {
+                    !JSText.trim(NoteBrowsePreview.source(for: try service.document($0.key))).isEmpty
+                }) {
+                    pendingTrash = ids
+                    return
+                }
+            } catch {
+                app.userMessage = "A note changed or is unavailable. Select it again before moving it to Trash."
+                return
+            }
         }
+        moveToTrash(ids)
     }
 
     private func moveToTrash(_ ids: [String]) {
@@ -2149,6 +2187,93 @@ struct NotesHomeView: View {
         #endif
     }
 }
+
+/// Fetch the full records only when the system actually requests a share.
+/// A clipped preview can never be exported. Preserve the visible row order.
+private struct SharedListNotes: Transferable {
+    let reader: StudyNoteReader?
+    let keys: [NoteListKey]
+    var useDailyTitles = false
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .utf8PlainText) { request in
+            guard let reader = request.reader else { throw NoteListError.changed }
+            let text = try await reader.shareText(request.keys) { note in
+                noteReadableShareText(note: note, title: request.useDailyTitles ? noteListTitle(
+                    title: note.title, type: note.type, folder: NotesService.systemFolder(note)
+                ) : nil)
+            }
+            return Data(text.utf8)
+        }
+    }
+}
+
+private func noteListTitle(title: String, type: String, folder: String?) -> String {
+    if type == "daily" || type == "journal" || folder == "daily",
+       let key = NotesService.dailyDateKey(title),
+       let long = NotesService.dailyDisplayTitle(key) { return long }
+    return title.isEmpty ? "Untitled" : title
+}
+
+/// A distant match can be well beyond the list's leading excerpt. Only visible
+/// rows ask the read-only service for the same short windows as Go and ⌘K.
+private struct ListSearchExcerpt: View {
+    struct Request: Equatable {
+        let key: NoteListKey
+        let query: String
+        let mode: NotesWordMode
+        let revision: Int
+    }
+
+    let row: NoteListRow
+    let request: Request
+    let reader: StudyNoteReader?
+    @State private var result: (request: Request, excerpt: AttributedString)?
+
+    var body: some View {
+        let read = request
+        let terms = NotePreviewWindow.terms(read.query, phrase: read.mode == .phrase)
+        if row.clipped || row.type == "idiom" {
+            Group {
+                if let result, result.request == read {
+                    if !result.excerpt.characters.isEmpty { Text(result.excerpt) }
+                } else {
+                    Text(" ").accessibilityHidden(true)
+                }
+            }
+            .task(id: read) {
+                guard result?.request != read else { return }
+                let preview = try? await reader?.searchPreview(read.key, terms: terms)
+                guard !Task.isCancelled else { return }
+                let excerpt = preview.map {
+                    NoteSearchSnippet($0, title: row.title, query: read.query, mode: read.mode, terms: terms).row
+                } ?? AttributedString()
+                result = (read, excerpt)
+            }
+        } else {
+            let preview = QuickNotePreview(singleSource: row.lead, terms: terms)
+            let snippet = NoteSearchSnippet(preview, title: row.title, query: read.query, mode: read.mode, terms: terms).row
+            if !snippet.characters.isEmpty { Text(snippet) }
+        }
+    }
+}
+
+#if os(iOS)
+private struct ListLongPressPreview: View {
+    let row: NoteListRow
+    let reader: StudyNoteReader?
+    @State private var source: (key: NoteListKey, text: String)?
+
+    var body: some View {
+        let text = source?.key == row.key ? source?.text ?? row.lead : row.lead
+        RichNotePreview(source: text, textId: row.textId, identity: row.id, maxBlocks: 16)
+            .task(id: row.key) {
+                guard row.clipped, let text = try? await reader?.previewSource(row.key), !Task.isCancelled else { return }
+                source = (row.key, text)
+            }
+    }
+}
+#endif
 
 /// Rectangular glass belongs to a group, while rows retain one consistent hover target.
 private struct NotesHomeGlassSurface: ViewModifier {

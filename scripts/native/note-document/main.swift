@@ -155,3 +155,43 @@ precondition(noteMatchedText(richMatch, query: "Λόγος and", mode: .phrase) 
 precondition(noteMatchedText(richMatch, query: "missing") == nil)
 precondition(noteMatchedText(AttributedString("See 🍇"), query: "🍇") != nil)
 print("Notes search emphasis, phrase boundaries and rich excerpt checks passed")
+
+// Verify the real Transferable can be consumed as text by a system item
+// provider. No pasteboard, external share service or user library is used.
+func checkListTransfers() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let path = dir.appendingPathComponent("sharing.sqlite").path
+    let db = try SQLiteConnection(readWritePath: path, create: true)
+    try Migrator.migrate(db)
+    let service = NotesService(db: db, now: { 39 })
+    let earlier = String(repeating: "Reading through the chapter. ", count: 240)
+    let first = try service.create(.init(id: "long", type: "idiom", title: "Study",
+                                          content: earlier + "\n\nA **final** line.",
+                                          idiomMeaning: "A *separate* meaning.")).note
+    let day = try service.create(.init(id: "day", type: "daily", title: "Daily — 2026-12-22",
+                                       content: "A **daily** reflection.")).note
+    let reader = StudyNoteReader(databasePath: path)
+    let rows = try await reader.noteList().notes
+    let longKey = rows.first { $0.id == first.id }!.key
+    let dailyKey = rows.first { $0.id == day.id }!.key
+
+    func receive(_ keys: [NoteListKey], bulk: Bool) async throws -> String {
+        let provider = NSItemProvider()
+        provider.register(SharedListNotes(reader: reader, keys: keys, useDailyTitles: bulk))
+        precondition(provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier))
+        return try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadTransferable(type: String.self) { continuation.resume(with: $0) }
+        }
+    }
+
+    let single = try await receive([longKey], bulk: false)
+    precondition(single == noteReadableShareText(note: first))
+    precondition(single.contains("A separate meaning.") && single.hasSuffix("A final line."))
+    let ordered = try await receive([dailyKey, longKey], bulk: true)
+    let dailyTitle = NotesService.dailyDisplayTitle("2026-12-22")
+    precondition(ordered == noteReadableShareText(note: day, title: dailyTitle) + "\n\n" + single)
+    print("System text transfer delivered a full idiom, the last line and ordered daily notes PASS")
+}
+try await checkListTransfers()

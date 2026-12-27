@@ -36,6 +36,14 @@ public struct QuickNotePreview: Equatable, Sendable {
     public let lead: String
     public let sections: [String]
 
+    /// Complete, short, single-body rows have all the source already.
+    public init(singleSource: String, terms: [String]) {
+        lead = NotePreviewWindow.source(singleSource, terms: [], limit: 4096)
+        let window = NotePreviewWindow.source(singleSource, terms: terms, limit: 4096)
+        candidates = NotePreviewWindow.containsHit(window, terms: terms) ? [window] : []
+        sections = []
+    }
+
     public init(_ note: Note, terms: [String], browse: Bool = false) {
         let document = NotePresentationDocument(note: note)
         var sources = document.sections
