@@ -4,9 +4,9 @@
 
 **Development builds.** `a1acfd5b` is signed for Mac, iPhone and simulator in `~/Berean-native`. Check the [build receipt](INSTALL-READY-HANDOFF.md). For the next build fast-forward the clean checkout only after pushing the tested branch. Never quit an open owner app, replace the original or install a fixture.
 
-**What changed.** `7665f9ad` avoids repeated Compare position writes and serialization during scroll. `dcf8132e` preserves the Mac toolbar on reader switches and isolates selection, popovers and position for each document. `ed66e904` adds a repeatable late-scroll and stale-click regression.
+**What changed.** `5df94176` distinguishes identical chapter tabs by reading position. `a2aa9a85` checks what happens to the actual reader objects under pressure. `da1c687a` pages verse and chapter notes from their attachments. `8c0430e3` formats note titles without changing saved content. `39d584c4` keeps scope visible while searching, and `fcad8190` gives floating phone fields the reader’s contrast treatment.
 
-**Verification and next steps.** 660 Swift tests passed. Check [window results](DESIGN-DELIVERY.md) and the [stress protocol](READER-STRESS-2026-12-26.md). Keep testing crowded workspaces on both platforms. The handset and external monitors require a separate pass.
+**Verification and next steps.** 663 Swift tests and the note-document renderer passed. [Mac and simulator](DESIGN-DELIVERY.md) restored the search and selected note in one tab. Fix My Notes losing the expanded verse on return. The [reader lifetime fixture](READER-STRESS-2026-12-26.md) checked 70 positions on each platform. Check the software keyboard on a real phone.
 
 **Continuation rule for every AI.** Update both checkpoint headers, task owners, evidence, issues and decisions continuously. Never assume a route in Swift was exercised. See [checklist](COMPLETION-CHECKLIST.md) and [queue](AI-WORK-QUEUE.md). Keep isolated QA, restore input and selection, leave verified signed builds and give both launch commands at every handoff. No production data, sync, identity, keyboard capture or signing changes. No AI except voice, no Apple voice fallback, retain old messages, PDF expansion deferred. Check CI. No merge, retarget or ready action. Owner sequence 22 → retarget and green 23 → 24.
 

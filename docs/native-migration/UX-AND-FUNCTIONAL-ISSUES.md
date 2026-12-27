@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC74p.** Reproduced and fixed raw title markup and indistinguishable copies of a reading position. Inspect search matches beyond the start of a long note and large Dynamic Type on device. New simulator reproduction in Related Passages. Opening a source note and swiping back collapses the expanded group. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74o.** A transient 53-point offset replaced 345 after a rapid Psalm switch. A delayed fixture also caught a retired reader scheduling another save. Protect both the queued restore and the detached clip. Retest real input during restoration. A stable toolbar is only one part of the visible pause. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74n.** Mac dark column titles render correctly in the actual window. Live iPhone simulator control contrast improved. A simulated flick travelled surprisingly far and repeated Mac Scripture tabs still recreate toolbar items. Keep both investigations open. [Evidence](DESIGN-DELIVERY.md).

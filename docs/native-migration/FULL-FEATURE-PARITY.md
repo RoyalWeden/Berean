@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC74p.** Verified selected-passage Notes on the linked edition and Baruch 6 aliases, including return beyond 500 entries. Preserve literal in-passage search and the global Notes word search. Check long-body hit context separately. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74o.** Reader continuity now includes separate positions for two tabs with the same selected range, including after returning from Compare, Strong’s, Focus and inspector layouts. Continue native hand checks on release hardware. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74n.** Selecting independent passages, navigating a pinned chapter without changing its neighbour, selecting a range on Mac and relinking KJV/LXX on iPhone were exercised. Stored section addresses are unchanged. [Evidence](DESIGN-DELIVERY.md).

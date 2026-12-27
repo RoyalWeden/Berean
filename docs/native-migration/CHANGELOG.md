@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC74p.** Repeated passage tabs show where reading stopped. Verse and chapter notes open with less memory in a large library. Headings and emphasis render in note titles across search and tab previews. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74o.** Returning to a Mac Scripture tab keeps its own reading position when switching rapidly. The toolbar stays in place on ordinary chapter switches. Scrolling Compare does less repeated work on Mac and iPhone. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74n.** Compare distinguishes volumes and printed sections, and explains when two passages cannot scroll together. Floating iPhone controls stay legible over the text. Large workspaces reuse a bounded set of tab locations. [Evidence](DESIGN-DELIVERY.md).

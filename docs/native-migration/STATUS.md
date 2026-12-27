@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74p.** Passed the 70-position lifetime check on both apps. Scoped Notes now reads preview bodies by page. The local 663-test run and renderer checks passed. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74o.** Compare avoids redundant scroll writes. Mac document switches keep their toolbar and reject events from a detached reader. New mounted tests exercise different scroll offsets even for identical selections. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74n.** Short work labels, iPhone contrast and the movement explanation verified on Mac and simulator through `45078afd`. The 500-tab reveal check is now repeatable. The signed checkpoint still needs refreshing. [Evidence](DESIGN-DELIVERY.md).
