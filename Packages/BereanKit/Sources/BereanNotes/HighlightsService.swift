@@ -38,10 +38,23 @@ public final class HighlightsService: @unchecked Sendable {
         return out
     }
 
-    /// `toggle`. Character offsets win over word offsets; both are optional (whole verse).
+    /// Apply a whole-verse color. Applying the same color again leaves the existing highlight intact.
+    public func setVerseColor(bookId: String, chapter: Int, verse: Int, color: String, textId: String = "kjva") throws {
+        _ = try changeColor(bookId: bookId, chapter: chapter, verse: verse, color: color, textId: textId,
+                            startWord: nil, endWord: nil, startChar: nil, endChar: nil, removeIfSameColor: false, notify: onChange)
+    }
+
+    /// Character offsets win over word offsets; both are optional (whole verse).
     @discardableResult
     public func toggle(bookId: String, chapter: Int, verse: Int, color: String, textId: String = "kjva",
                        startWord: Int? = nil, endWord: Int? = nil, startChar: Int? = nil, endChar: Int? = nil) throws -> HighlightToggle {
+        try changeColor(bookId: bookId, chapter: chapter, verse: verse, color: color, textId: textId,
+                        startWord: startWord, endWord: endWord, startChar: startChar, endChar: endChar, removeIfSameColor: true, notify: onChange)
+    }
+
+    func changeColor(bookId: String, chapter: Int, verse: Int, color: String, textId: String,
+                             startWord: Int?, endWord: Int?, startChar: Int?, endChar: Int?, removeIfSameColor: Bool,
+                             notify: (String, String?, String, String?) -> Void) throws -> HighlightToggle {
         let isChar = startChar != nil && endChar != nil
         let isWord = !isChar && startWord != nil && endWord != nil
         let base: [SQLiteValue] = [.text(textId), .text(bookId), .integer(Int64(chapter)), .integer(Int64(verse))]
@@ -57,12 +70,13 @@ public final class HighlightsService: @unchecked Sendable {
         }
         if let existing, let id = existing.values[0].string {
             if existing.values[1].string == color {
+                guard removeIfSameColor else { return .updated(id, color) }
                 try db.run("DELETE FROM highlights WHERE id = ?", [.text(id)])
-                onChange("highlight", id, "delete", nil)
+                notify("highlight", id, "delete", nil)
                 return .removed(id)
             }
             try db.run("UPDATE highlights SET color = ? WHERE id = ?", [.text(color), .text(id)])
-            onChange("highlight", id, "upsert", nil)
+            notify("highlight", id, "upsert", nil)
             return .updated(id, color)
         }
         let range = isChar ? "c\(startChar!)-\(endChar!)" : isWord ? "w\(startWord!)-\(endWord!)" : "v"
@@ -74,14 +88,18 @@ public final class HighlightsService: @unchecked Sendable {
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 
             """, [.text(id)] + base + [.text(color), i(startWord, isWord), i(endWord, isWord), i(startChar, isChar), i(endChar, isChar), .integer(now())])
-        onChange("highlight", id, "upsert", nil)
+        notify("highlight", id, "upsert", nil)
         return .created(id, color)
     }
 
     /// `remove` — every highlight on a verse.
     public func remove(bookId: String, chapter: Int, verse: Int, textId: String = "kjva") throws {
+        try deleteMarks(bookId: bookId, chapter: chapter, verse: verse, textId: textId)
+        onChange("highlight", nil, "bulk", "\(textId):\(bookId):\(chapter):\(verse)")
+    }
+
+    func deleteMarks(bookId: String, chapter: Int, verse: Int, textId: String) throws {
         try db.run("\n      DELETE FROM highlights WHERE text_id = ? AND book_id = ? AND chapter = ? AND verse_num = ?\n    ",
                    [.text(textId), .text(bookId), .integer(Int64(chapter)), .integer(Int64(verse))])
-        onChange("highlight", nil, "bulk", "\(textId):\(bookId):\(chapter):\(verse)")
     }
 }

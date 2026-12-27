@@ -1,6 +1,17 @@
+import Foundation
 import Testing
 import BereanCore
 import BereanReference
+
+@Test func psalm151RequiresTheSeptuagint() {
+    #expect(Reference.parse("Psalm 151") == nil)
+    let reference = Reference.parse("Psalm 151:2 LXX")
+    #expect(reference?.bookId == "PSA")
+    #expect(reference?.chapter == 151)
+    #expect(reference?.verse == 2)
+    #expect(reference?.forcedTranslation == "LXX")
+    #expect(Reference.parse("Psalm 152 LXX") == nil)
+}
 
 @Suite("reference golden") struct ReferenceConformanceTests {
     static func s(_ x: String?) -> JSValue { x.map { .string(JSString($0)) } ?? .null }
@@ -13,6 +24,19 @@ import BereanReference
         switch fn {
         case "resolveBookToken": return s(Reference.resolveBookToken(str(0)))
         case "isExactBookToken": return .bool(Reference.isExactBookToken(str(0)))
+        case "extractRefsFromNote":
+            return .array(NoteVerseRefs.extract(content: str(0), title: str(1), hermas: hermas).map { ref in
+                var object = JSObject()
+                object["bookId"] = s(ref.bookId)
+                object["chapter"] = .number(Double(ref.chapter))
+                object["verse"] = .number(Double(ref.verse))
+                if let end = ref.endVerse { object["endVerse"] = .number(Double(end)) }
+                object["isChapter"] = .bool(ref.isChapter)
+                if ref.lxx { object["lxx"] = .bool(true) }
+                object["sourceNoteTitle"] = s(ref.sourceNoteTitle)
+                object["context"] = s(ref.context)
+                return .object(object)
+            })
         case "parseRef": return Reference.parseJSON(str(0), hermas: hermas)
         case "toCanonical": return s(Reference.toCanonical(str(0)))
         case "toFilename": return s(Reference.toFilename(str(0)))
@@ -98,5 +122,41 @@ import BereanReference
             if JSValue.array(got) != c["refs"]! { failures.append("\(text.debugDescription): \(JSON.stringify(.array(got)).string) want \(JSON.stringify(c["refs"]!).string)") }
         }
         #expect(failures.isEmpty, Comment(rawValue: "\(failures.count) mismatches:\n" + failures.prefix(30).joined(separator: "\n")))
+    }
+}
+
+@Suite("note reference link spans") struct NoteLinkSpanTests {
+    @Test func referencesAfterLongParagraphsKeepOffsetsAndContext() {
+        let paragraph = String(repeating: "Morning study 🍇. Notes without numbers. ", count: 15)
+        let text = paragraph + "See John 3:16 and [[Gen 1:1|creation]]. " + paragraph +
+            "Read Isaiah 6:4 LXX here. " + paragraph
+        let source = text as NSString
+        let spans = NoteVerseRefs.linkSpans(content: text)
+        #expect(spans.map { source.substring(with: $0.range) } == ["John 3:16", "Gen 1:1", "Isaiah 6:4 LXX"])
+        let refs = NoteVerseRefs.extract(content: text, title: "Reading")
+        #expect(refs.map(\.bookId) == ["JHN", "GEN", "ISA"])
+        #expect(refs.first?.context.contains("without numbers. See John 3:16") == true)
+        #expect(refs.last?.lxx == true)
+        #expect(NoteVerseRefs.linkSpans(content: paragraph).isEmpty)
+    }
+
+    @Test func longProseDoesNotChangeTheExistingReferenceGrammar() {
+        let lead = String(repeating: "Personal commentary. ", count: 35)
+        for phrase in ["1 John 2:3", "Psalm 3:2 LXX", "[[John 3:16|see *this*]]",
+                       "Genesis,\u{202F}Chapter 1", "a. [[Genesis 1:1]]", "John 3:16–18, 21",
+                       "Recognitions, Book 7, Chapter 6", "Tobit 1:3 and John 3:16"] {
+            let original = NoteVerseRefs.linkSpans(content: phrase)
+            let extended = NoteVerseRefs.linkSpans(content: lead + phrase + " " + lead)
+            #expect(extended.map(\.reference) == original.map(\.reference))
+            #expect(extended.map(\.range) == original.map { NSRange(location: lead.utf16.count + $0.range.location, length: $0.range.length) })
+        }
+    }
+
+    @Test func spansCoverReferenceText() {
+        let text = "See John 3:16 and [[Gen 1:1]] plus Isaiah 6:4 LXX here."
+        let spans = NoteVerseRefs.linkSpans(content: text)
+        let ns = text as NSString
+        #expect(spans.map { ns.substring(with: $0.range) } == ["John 3:16", "Gen 1:1", "Isaiah 6:4 LXX"])
+        #expect(spans.map(\.reference) == ["John 3:16", "Gen 1:1", "Isaiah 6:4 LXX"])
     }
 }

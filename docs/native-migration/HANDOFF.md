@@ -1,120 +1,41 @@
-# Berean Native Migration — Last Resumable Session State
+# Berean Native Migration — Handoff and single starting point
 
-> LIVE RECOVERY CAPSULE — overwrite on each checkpoint, after a merge, and immediately before context compaction.
+**December 26 · CC74 · All four design directions approved.** Read the [design review](DESIGN-REVIEW-2026-12-26.md) and [surface inventory](DESIGN-SURFACES.md). The interactive HTML with 36 isolated QA screenshots and 7 sample scenes lives at `/Users/roywe/Documents/ChatGPT/Berean/Berean-Design-Review.html` on this Mac. The browser blocked local-file previews. Logic checks passed, visual fidelity of the HTML is unverified. The owner said “go ahead with all 4”. Implement reading and return, Mac study, phone study and research tools. [Implementation log](DESIGN-DELIVERY.md). Keep every previous data and review guard. No separate Goal.
 
-## Mandatory start-of-session recovery
-1. Read `CLAUDE.md` and `docs/native-migration/EXECUTION-PLAYBOOK.md`.
-2. Read `STATUS.md`, `TASKS.md`, `DECISIONS.md`, this file, latest `CHANGELOG.md` entries.
-3. Verify exact Git state, compare recorded completion to code/tests, then resume next ready task.
+**Development builds.** `1b22126a` is signed for Mac, iPhone and simulator in `~/Berean-native`. All three identities, signatures, cloud isolation and light/dark icons passed. The Mac installer found Native Dev open. The paired phone was unavailable. Neither physical install changed. Use the [build receipt and commands](INSTALL-READY-HANDOFF.md). Rebuild for the newer commits.
 
-## Recovery state
-- Updated: 2026-11-08 08:40 PST (session ended at the usage limit)
-- `main` = `origin/main` = `d86a6fe` (PRs #13–#18 merged)
-- Active worktree: `/Users/roywe/Berean-native`, branch `native/m6-shell` → PR #19 (open): WorkspacesService, tab history, Compare mode,
-  renderTokens fix. Merge after CI green + local `npm run native:build:mac` (ADR-0007; comment on the PR).
-- Tests last run: `swift test -c release` all suites; drift guard 20/20; Mac + iOS builds OK.
-- Next exact tasks: (1) merge PR #19; (2) [done on native/m6-layouts — PR #20, awaiting Michael's merge: auto-merge was blocked by the permission classifier]; (3) [note versions + Markdown files done on native/m7-markdown — PR stacked on #20]; (3b) note version history +
-  vault Markdown goldens (M7-01, src/lib/noteMarkdownFile.ts); (4) verse tags + Study Trail services; (5) M4 sync engine port
-  (src/platform/sync/merge.ts, engine.ts) then the Dev container (OD-5); (6) iPhone verse sheet + gestures.
-- Visual QA: move window to {100,60}, `screencapture -R100,60,1200,760` only; sidebar clicks with `cliclick dd:x,y du:x,y`.
-- Owner decisions held: OD-1…OD-5. Optional: self-hosted runner with Xcode 27. Dangerous operations pending: none.
+**What changed.** Notes lists and Trash avoid loading entire libraries into memory. Deep search, editor, sharing and export still resolve the complete note. The latest request is a natural, deep male KJV delivery. Keep Baritone first for listening tests, preserve original choices and keep all Apple speech and nonvoice AI out. See [Read Aloud](READALOUD-LISTENING-2026-12-26.md).
 
-## Important constraints
-Never reset/delete an unknown dirty worktree, access production data without authorization, or assume a merged PR means
-functional parity. No `--force` (worktree remove, push), no `branch -D`, no `reset --hard`. Keep log and task state in Git.
+**Verification and next steps.** 683 Swift tests passed. Both apps found the distant note and produced all 57,282 bytes for sharing. The separate native audio test rendered the deep preset and Psalm 23. Next build the live player, verify chapter joins, long-run memory and interruption handling. Physical-device testing, voice licensing and blind listening remain open. [Details](DESIGN-DELIVERY.md).
 
-## Merge requirements (2026-11-08)
-- `gh pr merge` by Claude is blocked by the auto-mode classifier ("Merge Without Review"); Michael merges native PRs.
-- Merge in the order listed; for stacked PRs merge the lower one first and **wait until GitHub retargets the next PR to main before
-  merging it** — #21 was merged into its already-merged base branch and missed main (re-landed via `native/m7-export`).
-- Before merging: CI green (both jobs) + the local Mac check comment (ADR-0007: `npm run native:build:mac`, Xcode 27).
+**Continuation rule for every AI.** Update both checkpoint headers, task owners, evidence, issues and decisions continuously. Never assume a route in Swift was exercised. See [checklist](COMPLETION-CHECKLIST.md) and [queue](AI-WORK-QUEUE.md). Keep isolated QA, restore input and selection, leave verified signed builds and give both launch commands at every handoff. No production data, sync, identity, keyboard capture or signing changes. No AI except voice, no Apple voice fallback, retain old messages, PDF expansion deferred. Check CI. No merge, retarget or ready action. Owner sequence 22 → retarget and green 23 → 24.
 
-## Session end 2026-11-08 (afternoon) — state
-- **Open PRs, merge in this order:**
-  1. **#22** `native/m7-export` → main: re-lands #21 (note Markdown + version history, missed main) + the Export fix.
-  2. **#23** `native/m6-navigation` (stacked on #22), containing:
-     - the ADR-0010 sidebar, sessions and workspaces redesign, tab archive, passage pill and history toolbar;
-     - ⌃Tab over the unified list;
-     - the iPhone tab sheet and Sessions page;
-     - verse tags;
-     - verse-number actions.
-     After #22 merges, wait for GitHub to retarget #23 to main, then merge.
-- Checks at 8eec766:
-  - `swift test -c release`: 62 tests / 25 suites PASS;
-  - golden drift guard: 22/22 PASS;
-  - `npm run native:build:mac` and `native:build:ios`: PASS;
-  - `npm run native:ui:smoke`: PASS (at 26a3835).
-- UI evidence: `VISUAL-UX-PARITY.md` verification log and CHANGELOG entries for today.
-- Next executable tasks:
-  1. Study Trail: port `src/platform/services/studyTrailService.ts` (1223 lines) with goldens, then the trail map UI.
-  2. Tab multi-select (⌘/⇧-click) with bulk archive/move/close; session icons.
-  3. Unified grouped search (`unifiedSearch.ts`).
-  4. iPhone verse sheet and verse-number actions on iOS (the verse menu exists; check touch).
-  5. M4 sync engine port.
-- Visual QA harness notes:
-  - Context menus opened with synthetic clicks can leave the app in a menu-tracking loop (it looks hung; `sample` shows
-    NSMenuTrackingSession). Prefer keyboard navigation + Return, and `pkill` if it sticks.
-  - `ccusage` is blocked by the permission classifier, so the usage window cannot be checked from here.
+Previous checkpoints are [archived verbatim](CHECKPOINT-PREFIX-HISTORY-2026-12-11.md). Read historical material only as needed.
 
-## Session end 2026-11-08 (evening) — state
-- Branch `native/m6-navigation` (PR #23, stacked on #22). Neither PR is merged; neither branch is in main (checked by ancestry).
-- **Merge order (Michael):** #22 → wait until GitHub retargets #23 to main → #23. Both need green CI plus the local Mac check comment.
-- Done this session (see CHANGELOG 13:30 → 16:30): continuous TextKit reader; passage navigator; text list + lxx→Brenton fix; system
-  Scripture font; Back/Forward placement; Share caret; unified Workspaces (ADR-0011); Yab-style sidebar + live drag + window drag
-  (ADR-0012); iPhone New sheet + three-job bar (ADR-0013); physical iPhone deploy (`npm run native:ios:device`, installed on the iPhone 16e);
-  formatted notes editor + Copy as Plain Text (ADR-0014).
-- Checks at the last commit: Swift 68/26 PASS; golden drift 22/22 PASS; Mac + iOS builds PASS.
-- Next executable tasks:
-  1. iPhone reader: continuous selection (UITextView) and tappable Strong's / verse numbers (UI-03/11 iOS).
-  2. Sidebar: drop line and auto-scroll while dragging, pinned grid, density setting (UI-07/08 rest).
-  3. Unified grouped search (notes in ⌘K results — found during the editor test: ⌘K "Rich editor test" searched Scripture only).
-  4. Study Trail service port with goldens.
-  5. M4 sync engine.
+<!-- AI CONTINUITY START -->
+## How every AI must use this document
 
-## Session end 2026-11-12 — state (read this first)
-- Worktree `/Users/roywe/Berean-native`, branch `native/m6-navigation` (PR #23, stacked on #22). Both PRs OPEN; neither branch is in
-  origin/main (checked with `git merge-base --is-ancestor`).
-- **Merge order (Michael):** #22 → wait for GitHub to retarget #23 to main → #23 CI green → merge #23.
-- Durable records:
-  - `FULL-FEATURE-PARITY.md`: 104 features; Mac ✅31 🟡24 ❌36 (−) before this session's later fixes;
-  - `UX-AND-FUNCTIONAL-ISSUES.md`: open P1s are Study Trail, sync, and iPhone swipe / edge chapter change;
-  - `SCREEN-INVENTORY.md`.
-- Verified this session (running Mac app; iPhone Simulator where noted):
-  - single-chapter books and prologues;
-  - verse-number selection (+ iPhone);
-  - sidebar nav group;
-  - multi-text search (+ iPhone);
-  - Notes home (+ iPhone);
-  - find bar;
-  - ⌘K with notes;
-  - partial-selection highlight;
-  - New sheet closes (iPhone).
-- Checks: Swift 78/30 PASS; Mac + iOS builds PASS.
-- **Next tasks in priority order:**
-  1. (done) IOS-FUNC-001 swipe chapter change.
-  2. IOS-FUNC-002 — iPhone continuous reader (UITextView port of ChapterTextView) for cross-verse selection, partial highlights and
-     tappable Strong's.
-  3. U14 — Study Trail: port `src/platform/services/studyTrailService.ts` with goldens (scripts/golden pattern), then the map UI.
-  4. (done) History screen, ⌘⇧D. Remaining: MAC-FUNC-013 calendar.
-  5. SHARED-FUNC-016 — Tag manager; SHARED-FUNC-014 — Settings sections.
-  6. M4 sync engine (OD-5 gates).
-- Harness notes:
-  - synthetic context-menu clicks can leave AppKit in menu tracking: use keyboard navigation, `pkill` if stuck;
-  - region captures beyond the app window can include other windows: keep captures inside the window;
-  - the iPhone Simulator Xcode MCP only drives iOS 27 runtimes (iPhone 18 Pro D0CC2F4C…).
+**Use the native worktree’s absolute handoff path.** The owner’s long-lived Claude process can start in `/Users/roywe/Berean` on legacy `main`. That checkout’s relative HANDOFF still contains the historical November8/PR19 checkpoint. For native work, read `/Users/roywe/Berean-native/docs/native-migration/HANDOFF.md` (or the current Codex clone’s equivalent), then verify live state. Do not follow the old main-checkout merge instructions or update main merely to align documents.
 
-## Checkpoint 2026-11-12 (end of cycle 2) — exact state
-- Branch `native/m6-navigation` at the last pushed commit (see `git log -1`); PR #23 OPEN (stacked on #22, OPEN). Merge order unchanged.
-- Done since the earlier checkpoint:
-  - partial highlights (Mac);
-  - iPhone swipe chapters;
-  - ⌘⇧D Today's Note;
-  - Copy Reference and Compare This Verse;
-  - verse-number hit target;
-  - shortcut pass-through;
-  - History;
-  - Tag Manager.
-- Next (unchanged order): IOS-FUNC-002 iPhone continuous reader → U14 Study Trail service + goldens → MAC-FUNC-013 calendar →
-  SHARED-FUNC-014 settings sections → M4 sync.
+The owner may tell Claude Code, Codex or another AI only **“Read HANDOFF.md and continue.”** This file must point to everything necessary to resume safely. It is not merely a historical transcript.
 
-- Also done: Settings → Verse numbers / Words of Yeshua in red (device-local, same keys as the existing apps' prefs; verified red letters off), Keyboard Shortcuts list, About.
+1. Read the compact current checkpoint above and [CURRENT-STATE](CURRENT-STATE.md), then verify live Git/PR/checks and the actual app/library before changing anything. Preserve newer dirty work and owner state.
+2. Read [AI-CONTINUITY](AI-CONTINUITY.md) for startup, required continuous notes, handover/data/review rules, and [OWNER-PRINCIPLES](OWNER-PRINCIPLES.md) for current UX/workflow decisions. Latest direct owner instructions supersede older preferences; record those changes.
+3. Use [DOCUMENTATION-MAP](DOCUMENTATION-MAP.md) to find the relevant specification, execution playbook, audits, feature list, queue and focused evidence. Read the latest detailed entry for the task; search older history only when needed.
+4. Implement and verify the next ready item in [TASKS](TASKS.md)/[FOLLOWUP](FOLLOWUP-2026-11-19.md). Keep original compatibility, both native platforms and review/data guards. Documentation is required support, not a substitute for actual work.
+5. **Continuously update notes as you work**, especially after new owner steering, decisions, commits, verification/failures and before usage/context/AI handover. Update CURRENT-STATE and this current checkpoint; put detailed evidence in a focused document/dated entry. Update parity/issues/decisions/changelog as relevant. Do not leave another AI to guess what was tested, what is dirty, what data was touched or what to do next.
+
+6. **A historical append alone is insufficient.** Claude Code, Codex and every successor must update this top current checkpoint **and** CURRENT-STATE together after substantial implementation/verification milestones, then reconcile both before every final reply, pause or handover. Use the [required reconciliation checklist](AI-CONTINUITY.md#checkpoint-reconciliation-before-every-handover). Keep recording work while it happens; do not leave an earlier AI's source/runtime summary presented as current beneath a newer historical log.
+
+7. **Prepare an install-ready build before every usage handoff.** Follow the [install-ready checklist](INSTALL-READY-HANDOFF.md) in `/Users/roywe/Berean-native`, record verification for Mac and iPhone in both current checkpoints, and end with simple Terminal commands for both.
+
+Do not assume a static “running” label proves a live worker; check the process/job. Do not reset work or restart live checks because a poll timed out. Do not mark the migration complete for a single checkpoint. If only part of a feature is verified, keep the rest explicitly open.
+
+The former mixed current-summary block has been [archived verbatim](CHECKPOINT-HISTORY-2026-11-19.md). Archived app paths, process IDs, UI states and CI results are dated evidence, not instructions to undo newer work.
+<!-- AI CONTINUITY END -->
+
+## Finding older decisions
+
+- Start with the latest [design and verification log](DESIGN-DELIVERY.md) and [decision log](DECISIONS.md). Read the most recent matching entry for the feature you are changing.
+- Search the [earlier implementation log](HANDOFF-HISTORY-2026-12-26.md) for a specific regression, test name or commit. The previous checkpoints and full November history are preserved there.
+- Continue updating this header and [CURRENT-STATE](CURRENT-STATE.md) together. Put detailed evidence in the relevant log so a new working session can start here quickly.
