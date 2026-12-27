@@ -17,7 +17,7 @@ if (start < 0 || end < 0 || !source.slice(start, end).includes('async function m
   throw new Error('Original Kokoro English oracle boundaries changed')
 }
 const originalKokoro = new Function('l', source.slice(start, end) + ';return m;')(phonemize)
-let simulator, tokenizerDirectory, listenDirectory, compiledResources = false, inputsOnly = false, pcm = false, narration = false
+let simulator, tokenizerDirectory, listenDirectory, compiledResources = false, inputsOnly = false, pcm = false, narration = false, mapped = false
 const args = process.argv.slice(2)
 while (args.length) {
   const option = args.shift()
@@ -26,15 +26,16 @@ while (args.length) {
   else if (option === '--compiled-resources') compiledResources = true
   else if (option === '--inputs-only') inputsOnly = true
   else if (option === '--pcm') pcm = true
+  else if (option === '--mapped') mapped = true
   else if (option === '--narration') narration = true
   else if (option === '--listen-dir' && args[0] && !args[0].startsWith('--')) listenDirectory = args.shift()
   else {
-    console.error('Usage: node check.mjs [--simulator <booted-simulator-UUID>] [--tokenizer-dir <asset-directory>] [--compiled-resources | --inputs-only] [--pcm [--listen-dir <new-folder>]] [--narration]')
+    console.error('Usage: node check.mjs [--simulator <booted-simulator-UUID>] [--tokenizer-dir <asset-directory>] [--compiled-resources | --inputs-only] [--pcm [--mapped] [--listen-dir <new-folder>]] [--narration]')
     process.exit(2)
   }
 }
 if (compiledResources && inputsOnly) throw new Error('--compiled-resources requires the phonemizer checks')
-if (listenDirectory && !pcm) throw new Error('--listen-dir requires --pcm')
+if ((mapped || listenDirectory) && !pcm) throw new Error('--mapped and --listen-dir require --pcm')
 if ((pcm || narration) && !tokenizerDirectory) {
   throw new Error('Waveform comparison requires --tokenizer-dir with the pinned fp32 assets')
 }
@@ -202,7 +203,7 @@ try {
       assert.ok(i !== -1, 'Missing synthesis case: ' + name)
       return { name: voice + '-' + name, native: inputs.native[i], original: inputs.original[i] }
     }))
-    await checkWaveforms({ clips, directory, scratch, run, tokenizerDirectory, listenDirectory, simulator, sdk })
+    await checkWaveforms({ clips, directory, scratch, run, tokenizerDirectory, listenDirectory, simulator, sdk, mapped })
   }
 } catch (error) {
   // Emscripten's uncaught-error handler otherwise prints its entire minified

@@ -13,7 +13,8 @@ private func run() throws {
     let folder = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
     let inputs = try JSONDecoder().decode([Input].self, from: FileHandle.standardInput.readDataToEndOfFile())
     guard !inputs.isEmpty else { throw Failure.usage }
-    guard let engine = voice_session_open(CommandLine.arguments[1]) else { throw Failure.create }
+    let model = CommandLine.arguments[1]
+    guard let engine = voice_session_open(model, model.hasSuffix(".ort") ? 1 : 0) else { throw Failure.create }
     defer { voice_session_close(engine) }
     for (i, item) in inputs.enumerated() {
         let style = item.styleBits.map(Float.init(bitPattern:))

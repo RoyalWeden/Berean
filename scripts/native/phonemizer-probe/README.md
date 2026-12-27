@@ -97,6 +97,22 @@ attenuated if necessary to leave 1 dB of peak headroom. No quiet reading is
 amplified. An exact reference match can reproduce a bad pronunciation too.
 Listen for natural stress, pronunciation, uncut endings and gaps across clauses.
 
+## Compare memory without reducing precision
+
+With the same clips and runtime, compare `--pcm` to `--pcm --mapped`.
+The latter converts the checked model in a separate Mac process to a temporary
+fp32 ORT file. Allow at least 2 GiB available RAM for that step, and at least
+500 MB extra scratch disk. Do not run conversion during app startup or on a
+phone. The playback process retains a read-only mapping until the session
+closes. [ORT 1.21 session settings](https://github.com/microsoft/onnxruntime/blob/v1.21.0/include/onnxruntime/core/session/onnxruntime_session_options_config_keys.h)
+specify the required buffer lifetime.
+
+Compare the playback process alone, using the same model inputs. Console
+counters are bytes. The peak is the Mach physical footprint. Resident size
+can include reclaimable, file-backed pages. Record conversion separately.
+Simulator numbers are host-process evidence and cannot predict phone thermals
+or termination under pressure.
+
 ## Listen to deeper voices
 
 Add `--narration` to the commands above to compare the local Baritone preset,

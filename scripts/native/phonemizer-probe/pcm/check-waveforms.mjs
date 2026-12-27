@@ -75,7 +75,7 @@ async function compare(session, clip, path) {
   return { name: clip.name, native, peak }
 }
 
-export async function checkWaveforms({ clips, directory, scratch, run, tokenizerDirectory, listenDirectory, simulator, sdk }) {
+export async function checkWaveforms({ clips, directory, scratch, run, tokenizerDirectory, listenDirectory, simulator, sdk, mapped }) {
   assert.ok(process.platform === 'darwin' && process.arch === 'arm64', 'Use an Apple silicon Mac')
   assert.equal(ort.env.versions.node, version, 'Use the locked npm runtime')
   const modules = join(directory, '../../../node_modules')
@@ -104,6 +104,19 @@ export async function checkWaveforms({ clips, directory, scratch, run, tokenizer
   }
   assert.equal(createHash('sha256').update(header).digest('hex'), headerHash, 'Runtime C API header')
   const src = join(directory, 'pcm')
+  const runtime = join(lib, 'libonnxruntime.' + version + '.dylib')
+  let inputPath = model
+  if (mapped) {
+    // Only this trusted scratch output is accepted. No optimized artifacts
+    // from a previous runtime, session, or externally supplied path.
+    const converter = join(scratch, 'ConvertVoiceModel')
+    inputPath = join(scratch, 'model.ort')
+    run('xcrun', ['clang', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-DBEREAN_CONVERT',
+      '-I', scratch, join(src, 'ORTBridge.c'), runtime, '-Xlinker', '-rpath', '-Xlinker', lib, '-o', converter])
+    console.log('Mac conversion process, before the playback measurement')
+    process.stdout.write(run(converter, [model, inputPath]))
+  }
+  console.log((simulator ? 'Simulator' : 'Mac') + (mapped ? ' mapped' : ' original') + ' playback process')
   const object = join(scratch, 'ORTBridge.o')
   const executable = join(scratch, 'KokoroWaveProbe')
   run('xcrun', [...platform, 'clang', ...target, ...(sdk ? ['-isysroot', sdk] : []),
@@ -115,8 +128,8 @@ export async function checkWaveforms({ clips, directory, scratch, run, tokenizer
   // Sequential so the two engines never hold the 325 MB weights concurrently.
   const data = JSON.stringify(clips.map(c => c.native))
   process.stdout.write(simulator
-    ? run('xcrun', ['simctl', 'spawn', simulator, executable, model, scratch], data)
-    : run(executable, [model, scratch], data))
+    ? run('xcrun', ['simctl', 'spawn', simulator, executable, inputPath, scratch], data)
+    : run(executable, [inputPath, scratch], data))
   const session = await ort.InferenceSession.create(model, {
     executionProviders: ['cpu'], intraOpNumThreads: 2, interOpNumThreads: 1,
     enableCpuMemArena: false, graphOptimizationLevel: 'all',
