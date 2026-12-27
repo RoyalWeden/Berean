@@ -5,6 +5,9 @@ func fixture(body: String, meaning: String?) -> Note {
          idiomMeaning: meaning, idiomAliases: nil, idiomAutoVariants: false, idiomData: nil,
          deletedAt: nil, pinned: false, aiExcluded: false)
 }
+func previewWords(_ note: Note, query: String) -> String {
+    String(noteSearchPreview(note, query: query).characters)
+}
 let note = fixture(body: "# Context\n\nA **body** with ==emphasis==.",
                    meaning: "**Kindness** with *care* and ==patience==.")
 let document = NotePresentationDocument(note: note)
@@ -35,20 +38,33 @@ var ordinary = note
 ordinary.type = "general"
 precondition(noteReadableShareText(note: ordinary) == "Mercy\n\nContext\n\nA body with emphasis.")
 precondition(noteReadableShareText(note: note, body: "Unsaved **draft**").contains("Unsaved draft"))
-precondition(noteSearchPreview(note, query: "patience").contains("Kindness with care and patience."))
-precondition(noteSearchPreview(note, query: "body").contains("A body with emphasis."))
+precondition(previewWords(note, query: "patience").contains("Kindness with care and patience."))
+precondition(previewWords(note, query: "body").contains("A body with emphasis."))
 var aliases = note
 aliases.idiomAliases = ["A **liberal** spirit"]
-precondition(noteSearchPreview(aliases, query: "liberal").contains("A liberal spirit"))
-precondition(!noteSearchPreview(aliases, query: "liberal").contains("**"))
-precondition(noteSearchPreview(ordinary, query: "Context").contains("Context"))
+precondition(previewWords(aliases, query: "liberal").contains("A liberal spirit"))
+precondition(!previewWords(aliases, query: "liberal").contains("**"))
+precondition(previewWords(ordinary, query: "Context").contains("Context"))
 var multilingual = ordinary
 multilingual.content = String(repeating: "Opening context. ", count: 40) + "\n\n**שָׁלוֹם** and *λόγος* explain this passage."
-let hebrewExcerpt = noteSearchPreview(multilingual, query: "שָׁלוֹם")
-let greekExcerpt = noteSearchPreview(multilingual, query: "λόγος")
+let hebrewExcerpt = previewWords(multilingual, query: "שָׁלוֹם")
+let greekExcerpt = previewWords(multilingual, query: "λόγος")
 precondition(hebrewExcerpt.contains("שָׁלוֹם") && hebrewExcerpt.hasPrefix("…"))
 precondition(greekExcerpt.contains("λόγος") && greekExcerpt.hasPrefix("…"))
 precondition(!hebrewExcerpt.contains("**") && !greekExcerpt.contains("*"))
+var deepNote = ordinary
+deepNote.content = String(repeating: "An earlier passage. ", count: 4_200) + "\n\nRead **Λόγος** and *light* by [grace][g].\n\n[g]: berean://verse/JHN.1.1"
+let deepExcerpt = noteSearchPreview(deepNote, query: "λόγος")
+let deepPlain = String(deepExcerpt.characters)
+precondition(deepPlain.contains("Read Λόγος and light by grace."), deepPlain)
+precondition(!deepPlain.contains("berean://") && !deepPlain.contains("[g]") && deepPlain.count < 160)
+precondition(deepExcerpt.runs.allSatisfy { $0.link == nil })
+precondition(deepExcerpt.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true && $0.backgroundColor != nil })
+precondition(deepExcerpt.runs.contains { $0.inlinePresentationIntent?.contains(.emphasized) == true })
+precondition(deepNote.content.contains("**Λόγος**"))
+let aliasExcerpt = noteSearchPreview(aliases, query: "liberal")
+precondition(aliasExcerpt.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+print("Notes search renders short rich matches in long documents and alternate idiom forms PASS")
 print("Actual-source Notes share/print, query-relevant rich idiom excerpts, independent fences, reference offsets and HTML safety PASS")
 
 let referenceSource = "A [**kind** word][grace].\n\n[grace]: berean://lexicon/G26"

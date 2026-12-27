@@ -398,7 +398,7 @@ struct GoSheet: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(notePreviewTitle(note.displayTitle))
                         let excerpt = noteSearchPreview(note, query: StickyQuery.filter(trimmed) ?? trimmed)
-                        if !excerpt.isEmpty {
+                        if !excerpt.characters.isEmpty {
                             Text(excerpt)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)

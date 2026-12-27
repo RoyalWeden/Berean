@@ -938,7 +938,7 @@ struct CommandPalette: View {
     @State private var resultSelection: (query: String, id: Item.ID)?
     @State private var strongsPreview: (id: String, text: String)?
     @State private var passagePreview: (passage: ResolvedPassage, text: String)?
-    @State private var noteResults: (query: String, hits: [Note], excerpts: [String: String], unavailable: Bool, revision: Int)?
+    @State private var noteResults: (query: String, hits: [Note], excerpts: [String: AttributedString], unavailable: Bool, revision: Int)?
     @State private var videoHits: (query: String, hits: [TranscriptService.SearchHit]) = ("", [])
     @State private var actionsShown = false
     @State private var focused = true
@@ -978,7 +978,7 @@ struct CommandPalette: View {
         let request: BrowseRequest
         var notes: [Note] = []
         var verses: [ScriptureDiscovery.Verse] = []
-        var excerpts: [String: String] = [:]
+        var excerpts: [String: AttributedString] = [:]
         var hasMore = false
         var unavailable = false
     }
@@ -1123,12 +1123,12 @@ struct CommandPalette: View {
                 if note.pinned {
                     return Item(id: "browse-note-\(note.id)", group: "", title: NotesHomeView.rowTitle(note),
                                 detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "pin.fill",
-                                excerpt: response.excerpts[note.id], notePreview: note,
+                                richExcerpt: response.excerpts[note.id], notePreview: note,
                                 actionLabel: "Open Sticky Note") { _ in openWindow.sticky(app, noteID: note.id) }
                 }
                 return Item(id: "browse-note-\(note.id)", group: "", title: NotesHomeView.rowTitle(note),
                      detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
-                     excerpt: response.excerpts[note.id], offersOpenMenu: true, notePreview: note,
+                     richExcerpt: response.excerpts[note.id], offersOpenMenu: true, notePreview: note,
                      opensNewTab: needsNew, actionLabel: needsNew ? "Open in New Tab" : current ? "Change Current Tab" : "Open Note") { inNewTab in
                     app.openNote(note.id, newTab: needsNew || inNewTab, preferActiveTab: sourceTabIsCurrent(mode))
                 }
@@ -1222,13 +1222,13 @@ struct CommandPalette: View {
             if note.pinned {
                 return Item(id: "note-\(note.id)", group: "Sticky Notes", title: NotesHomeView.rowTitle(note),
                             detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "pin.fill",
-                            excerpt: excerpts[note.id], notePreview: note, actionLabel: "Open Sticky Note") { _ in
+                            richExcerpt: excerpts[note.id], notePreview: note, actionLabel: "Open Sticky Note") { _ in
                     openWindow.sticky(app, noteID: note.id)
                 }
             }
             return Item(id: "note-\(note.id)", group: group, title: NotesHomeView.rowTitle(note),
                  detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
-                 excerpt: excerpts[note.id], offersOpenMenu: true, hasNoteTitle: true) { inNewTab in
+                 richExcerpt: excerpts[note.id], offersOpenMenu: true, hasNoteTitle: true) { inNewTab in
                 app.openNote(note.id, newTab: inNewTab, preferActiveTab: preferActiveTab)
             }
         }
@@ -1559,7 +1559,7 @@ struct CommandPalette: View {
         guard query == trimmed else { return }
         let lookup = NoteLookupResult(query: query, service: app.notes, revision: app.notesRevision)
         let hits = lookup.notes
-        let excerpts = hits.reduce(into: [String: String]()) { excerpts, note in
+        let excerpts = hits.reduce(into: [String: AttributedString]()) { excerpts, note in
             excerpts[note.id] = noteSearchPreview(note, query: StickyQuery.filter(query) ?? query)
         }
         noteResults = (query, hits, excerpts, lookup.unavailable, lookup.revision)
@@ -1638,7 +1638,7 @@ struct CommandPalette: View {
                             .lineLimit(1).layoutPriority(1)
                     }
                 }
-                if let excerpt = item.richExcerpt {
+                if let excerpt = item.richExcerpt, !excerpt.characters.isEmpty {
                     Text(excerpt).font(.callout).foregroundStyle(.secondary)
                         .lineLimit(mode == nil ? 1 : 2)
                         .padding(.leading, 30)

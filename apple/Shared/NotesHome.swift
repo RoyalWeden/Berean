@@ -86,33 +86,29 @@ struct NotesFolderScrollContext: Hashable {
     let status: String
 }
 
-func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) -> String {
-    let fallback = noteExcerptText(String(NoteBrowsePreview.source(for: note).prefix(40_000)))
-    if !query.isEmpty {
-        let words = NotesService.unicodeWords(query)
-        let terms = mode == .phrase ? [words.joined(separator: " ")] : words
+func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) -> AttributedString {
+    let terms = NotePreviewWindow.terms(query, phrase: mode == .phrase)
+    if !terms.isEmpty {
         var sources = NotePresentationDocument(note: note).sections
         if note.type == "idiom" { sources += (note.idiomAliases ?? []) + [note.idiomTerm ?? ""] }
-        // Prefer a section that explains this hit, rather than always showing the meaning
-        // when the user searched for a word in the explanation or an alternate form.
-        let candidates = sources.map { noteExcerptText(String($0.prefix(40_000))) }
-        let plain = candidates.enumerated().max { a, b in
-            func score(_ value: String) -> Int {
-                terms.filter { !$0.isEmpty && value.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.count
-            }
-            let lhs = score(a.element), rhs = score(b.element)
-            return lhs == rhs ? a.offset > b.offset : lhs < rhs
-        }?.element ?? fallback
-        let match = terms.compactMap { plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) }
-            .min { $0.lowerBound < $1.lowerBound }
-        if let match {
-            let start = plain.index(match.lowerBound, offsetBy: -30, limitedBy: plain.startIndex) ?? plain.startIndex
-            let end = plain.index(match.upperBound, offsetBy: 100, limitedBy: plain.endIndex) ?? plain.endIndex
-            let excerpt = plain[start..<end].split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            return (start == plain.startIndex ? "" : "…") + excerpt + (end == plain.endIndex ? "" : "…")
+        // A term can live in an idiom's explanation or alternate spelling,
+        // even when the ordinary browse row displays only the meaning.
+        var best: AttributedString?
+        var bestScore = 0
+        for source in sources where !source.isEmpty {
+            let window = NotePreviewWindow.source(source, terms: terms)
+            let rich = notePreviewExcerpt(window, singleLine: true)
+            let plain = String(rich.characters)
+            let score = terms.filter { plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.count
+            guard score > bestScore else { continue }
+            best = rich
+            bestScore = score
+            if bestScore == terms.count { break }
         }
+        if let best, let match = noteMatchedText(best, query: query, mode: mode, excerpt: true) { return match }
     }
-    return fallback.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty && $0 != note.title } ?? ""
+    let lead = NotePreviewWindow.source(NoteBrowsePreview.source(for: note), terms: [])
+    return notePreviewExcerpt(lead, limit: 240, singleLine: true, skippingFirstLineMatching: note.title)
 }
 
 /// Notes home (the existing iPhone NotesHomePage, after Apple Notes; also the Mac Notes home):
@@ -1672,14 +1668,11 @@ struct NotesHomeView: View {
     // MARK: rows
 
     private func preview(_ note: Note) -> AttributedString {
-        let query = searchRequest.text
-        if !query.isEmpty {
-            let text = notePreviewExcerpt(NoteBrowsePreview.source(for: note), singleLine: true)
-            if let excerpt = noteMatchedText(text, query: query, mode: searchRequest.mode, excerpt: true) {
-                return excerpt
-            }
+        if !searchRequest.text.isEmpty {
+            return noteSearchPreview(note, query: searchRequest.text, mode: searchRequest.mode)
         }
-        return notePreviewExcerpt(NoteBrowsePreview.source(for: note), limit: 240, skippingFirstLineMatching: note.title)
+        let lead = NotePreviewWindow.source(NoteBrowsePreview.source(for: note), terms: [])
+        return notePreviewExcerpt(lead, limit: 240, skippingFirstLineMatching: note.title)
     }
 
     static func dateLabel(_ ms: Int64) -> String {

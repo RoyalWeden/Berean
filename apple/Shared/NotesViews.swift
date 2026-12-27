@@ -56,8 +56,9 @@ struct NoteRowView: View {
             if let reference, reference != passageLabel, reference != String(title.characters) {
                 Text(reference).font(.footnote.weight(.medium)).foregroundStyle(.tint)
             }
-            if !note.previewSource.isEmpty {
-                let text = notePreviewExcerpt(note.previewSource, limit: query.isEmpty ? 200 : nil, singleLine: true)
+            let source = note.matchedSource ?? note.previewSource
+            if !source.isEmpty {
+                let text = notePreviewExcerpt(source, limit: query.isEmpty ? 200 : nil, singleLine: true)
                 if !text.characters.isEmpty, !text.characters.elementsEqual(title.characters) {
                     Text(noteMatchedText(text, query: query, excerpt: true) ?? text)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(2)
@@ -3124,11 +3125,10 @@ func noteNavigationTitle(_ source: String) -> String {
 func noteMatchedText(_ source: AttributedString, query: String, mode: NotesWordMode = .all,
                      excerpt: Bool = false) -> AttributedString? {
     guard !query.isEmpty, !source.characters.isEmpty else { return nil }
-    let words = NotesService.unicodeWords(query)
-    let terms = words.isEmpty ? [query] : mode == .phrase ? [words.joined(separator: " ")] : words
+    let terms = NotePreviewWindow.terms(query, phrase: mode == .phrase)
     let plain = String(source.characters)
     let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-    let matches = terms.prefix(16).compactMap { plain.range(of: $0, options: options) }
+    let matches = terms.compactMap { plain.range(of: $0, options: options) }
     guard let first = matches.min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
     var text = source
     for match in matches {
