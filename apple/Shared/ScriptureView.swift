@@ -821,12 +821,13 @@ struct ScriptureView: View {
     @AppStorage("chapterPullNavigation") private var chapterPullNavigation = true
     private var verses: [ChapterVerseRow] { presentation?.rows ?? [] }
     private struct SelectionScope: Equatable {
+        let tab: String
         let chapter: ChapterEdition
         let destination: SelectionDestination
         let disjoint: JSValue?
     }
     private var selectionScope: SelectionScope {
-        SelectionScope(chapter: ChapterEdition(state), destination: SelectionDestination(state),
+        SelectionScope(tab: tabId, chapter: ChapterEdition(state), destination: SelectionDestination(state),
             disjoint: app.findTab(tabId)?.state["nativeSelectedVerses"])
     }
     @State private var storedSelectionScope: SelectionScope?
@@ -902,6 +903,7 @@ struct ScriptureView: View {
     @State private var numberingExplanation: String?
     @State private var shownEditionSelectionNotice: UUID?
     #if os(macOS)
+    @Environment(\.isSecondaryStudyPane) private var secondaryPane
     private enum VersePopover { case highlight, export }
     @State private var versePopover: VersePopover?
     @State private var displayOptionsShown = false
@@ -1030,19 +1032,31 @@ struct ScriptureView: View {
         Set((app.findTab(tabId)?.state["hiddenAnnotations"]?.arrayValue ?? []).compactMap { $0.stringValue?.string })
     }
 
+    @ViewBuilder private func readerDocument(_ st: BibleState) -> some View {
+        #if os(macOS)
+        // A concrete container keeps the toolbar outside the per-tab identity.
+        // Group alone forwards the modifier and rebuilds the native controls.
+        ZStack {
+            Group {
+                if st.compareMode { CompareView(tabId: tabId) }
+                else { chapterBody(st) }
+            }
+            .id(tabId)
+        }
+        #else
+        Group {
+            if st.compareMode {
+                CompareView(tabId: tabId, readerControls: AnyView(iosPassageControls(st)), readerDock: readerDock)
+            } else { chapterBody(st) }
+        }
+        #endif
+    }
+
     var body: some View {
         let st = state
         let edition = ChapterEdition(st)
         let positionEpoch = app.scripturePositionEpoch(for: tabId, edition: edition)
-        Group {
-            if st.compareMode {
-                #if os(iOS)
-                CompareView(tabId: tabId, readerControls: AnyView(iosPassageControls(st)), readerDock: readerDock)
-                #else
-                CompareView(tabId: tabId)
-                #endif
-            } else { chapterBody(st) }
-        }
+        readerDocument(st)
         .onChange(of: Set(strongsEditions + [edition]), initial: true) { _, current in
             app.visibleReaderEditions[readerInstance] = current
         }
@@ -1061,7 +1075,7 @@ struct ScriptureView: View {
         #endif
         .toolbar {
             #if os(macOS)
-            if ownsMacToolbar(st) { toolbar(st) }
+            if !secondaryPane { toolbar(st) }
             #else
             toolbar(st)
             #endif
@@ -1074,6 +1088,7 @@ struct ScriptureView: View {
             #endif
         }
         #if os(macOS)
+        .onChange(of: tabId) { resetMacReaderInteraction() }
         .onChange(of: isActiveMacReader) { _, isActive in
             if !isActive {
                 dismissMacToolbarPopovers()
@@ -2579,10 +2594,29 @@ struct ScriptureView: View {
         return tab.id == tabId && tab.tabType == .bible
     }
 
-    private func ownsMacToolbar(_ rendered: BibleState) -> Bool {
+    private func isCurrentMacPassage(_ rendered: BibleState) -> Bool {
         guard isActiveMacReader, let tab = app.activeTab else { return false }
         let current = BibleState(tab.state)
         return current.compareMode == rendered.compareMode && ChapterEdition(current) == ChapterEdition(rendered)
+    }
+
+    // Selection and scroll destinations are scoped to the tab even on the
+    // first render, before onChange runs. Clear only ephemeral interactions.
+    private func resetMacReaderInteraction() {
+        dismissMacToolbarPopovers()
+        cancelChapterShare()
+        chapterStepTask?.cancel()
+        chapterStepTask = nil
+        chapterStepArrival = nil
+        chapterPull = nil
+        wordSession = nil
+        pendingSelectionDestination = nil
+        versePopover = nil
+        separateStudy = nil
+        tagging = nil
+        copiedAction = nil
+        shownEditionSelectionNotice = nil
+        if chapterFindVisible { closeChapterFind() }
     }
 
     private func dismissMacToolbarPopovers() {
@@ -2719,7 +2753,7 @@ struct ScriptureView: View {
     func picker(_ st: BibleState, compact: Bool) -> some View {
         PassagePicker(textId: st.translation, currentBook: st.bookId, currentChapter: st.chapter, onPick: { passage in
             #if os(macOS)
-            guard ownsMacToolbar(st) else { return }
+            guard isCurrentMacPassage(st) else { return }
             pickerShown = false
             #endif
             mutate(passage: passage) {
@@ -3678,11 +3712,12 @@ extension ScriptureView {
             titleBarClearance: titleBarClearance,
             positionReader: positionReader,
             onFindRefresh: { query, current, total in
-                if chapterFindVisible, chapterFindQuery == query {
+                if chapterFindVisible, chapterFindQuery == query, isCurrentMacPassage(st) {
                     chapterFindResult = (current, total)
                 }
             },
             onFindKey: handleChapterFindKey,
+            canRestoreOnMount: chapterStepArrival == nil && app.scriptureEditionSources[tabId] == nil,
             restorePosition: { restoreReaderPosition(st) },
             historyRestore: historyRestore(for: st),
             isHistoryRestoreCurrent: { isHistoryRestoreCurrent($0, for: st) },
@@ -3734,11 +3769,21 @@ extension ScriptureView {
             onCitations: { verse in
                 openInspector("crossrefs", verse: verse, from: ChapterEdition(st), noteLinks: true)
             },
-            onVerseClick: { v, shift in verseClick(v, shift: shift) },
-            onCopySelectedVerses: { confirmSelectionCopy(.verses) },
-            canPullChapter: { pullDestination($0, from: st) != nil },
-            onChapterPull: { pull in withAnimation(.easeOut(duration: 0.15)) { chapterPull = pull } },
-            onChapterPullCommit: { step($0, via: .pull) },
+            onVerseClick: { v, shift in
+                guard isCurrentMacPassage(st) else { return }
+                verseClick(v, shift: shift)
+            },
+            onCopySelectedVerses: {
+                if isCurrentMacPassage(st) { confirmSelectionCopy(.verses) }
+            },
+            canPullChapter: { isCurrentMacPassage(st) && pullDestination($0, from: st) != nil },
+            onChapterPull: { pull in
+                guard isCurrentMacPassage(st) else { return }
+                withAnimation(.easeOut(duration: 0.15)) { chapterPull = pull }
+            },
+            onChapterPullCommit: { delta in
+                if isCurrentMacPassage(st) { step(delta, via: .pull) }
+            },
             onHighlightRange: { verse, a, b, color in highlightRange(verse, a, b, color, st, rv) },
             onSearchSelection: { app.openSearch($0, returningTo: tabId) },
             onBookSearch: { app.openBookSearch($0, bookId: st.bookId, textId: st.translation, returningTo: tabId) },

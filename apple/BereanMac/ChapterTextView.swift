@@ -14,14 +14,15 @@ private final class ChapterPullScrollView: NSScrollView {
     private var positionCheckpoint: Timer?
     private var checkpointDue: TimeInterval = 0
     private var presenterViewportTimer: Timer?
+    private var scheduledViewportAction: UUID?
     private var pendingViewportAction: (() -> Void)?
     private var viewportSettle: Timer?
     private var applyingViewport = false
     private var studyPreviewOrigin: NSPoint?
     private var appliedViewportGeometry: ViewportGeometry?
-    private var historyOffsetCorrection: HistoryOffsetCorrection?
+    private var initialOffsetCorrection: InitialOffsetCorrection?
     private var openingCorrection: UUID?
-    private struct HistoryOffsetCorrection {
+    private struct InitialOffsetCorrection {
         let actionID = UUID()
         var appliedY: CGFloat?
         var queued = false
@@ -39,7 +40,25 @@ private final class ChapterPullScrollView: NSScrollView {
                                 textInset: (documentView as? NSTextView)?.textContainerInset)
     }
 
-    var isRestoringViewport: Bool { pendingViewportAction != nil }
+    var isRestoringViewport: Bool { scheduledViewportAction != nil || pendingViewportAction != nil }
+
+    // Once a visit has requested a destination, even the interval before
+    // its first layout belongs to that request. A quick departure must not
+    // save the temporary clip origin. Input cancels queued work as well.
+    func prepareViewport(immediate: Bool = false, _ prepare: @escaping @MainActor (ChapterPullScrollView) -> Void) {
+        cancelViewportAction()
+        if immediate {
+            prepare(self)
+            return
+        }
+        let id = UUID()
+        scheduledViewportAction = id
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.scheduledViewportAction == id else { return }
+            self.scheduledViewportAction = nil
+            prepare(self)
+        }
+    }
 
     var isAtChapterOpening: Bool {
         let clip = contentView
@@ -57,11 +76,11 @@ private final class ChapterPullScrollView: NSScrollView {
     // SwiftUI may queue a restore before this native view has a window or size.
     // Apply the latest intent once its actual viewport exists, then retain it
     // only through the initial native layout burst.
-    func enqueueViewportAction(correctHistoryOffset: Bool = false, _ action: @escaping () -> Void) {
+    func enqueueViewportAction(correctInitialOffset: Bool = false, _ action: @escaping () -> Void) {
         openingCorrection = nil
         pendingViewportAction = action
         appliedViewportGeometry = nil
-        historyOffsetCorrection = correctHistoryOffset ? HistoryOffsetCorrection() : nil
+        initialOffsetCorrection = correctInitialOffset ? InitialOffsetCorrection() : nil
         applyViewportActionIfReady()
     }
 
@@ -75,7 +94,7 @@ private final class ChapterPullScrollView: NSScrollView {
         action()
         applyingViewport = false
         appliedViewportGeometry = viewportGeometry
-        historyOffsetCorrection?.appliedY = contentView.bounds.minY
+        initialOffsetCorrection?.appliedY = contentView.bounds.minY
         // A native inspector can resize through several widths after attachment.
         // Apply immediately, then retain this one intent through that layout burst.
         // Any new scroll/input owns the viewport and cancels it immediately.
@@ -121,7 +140,7 @@ private final class ChapterPullScrollView: NSScrollView {
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
-        guard reader != nil else { return }
+        guard reader != nil, window != nil else { return }
         if studyPreviewOrigin != clipView.bounds.origin {
             studyPreviewOrigin = clipView.bounds.origin
             reader?.textView?.dismissStudyPreview()
@@ -129,7 +148,7 @@ private final class ChapterPullScrollView: NSScrollView {
         if !applyingViewport, let event = NSApp.currentEvent, event.window === window,
            event.type == .leftMouseDragged { cancelViewportAction() }
         if clipView === contentView {
-            queueHistoryOffsetCorrection()
+            queueInitialOffsetCorrection()
             schedulePresenterViewportSample()
         }
         checkpointDue = ProcessInfo.processInfo.systemUptime + 0.35
@@ -157,19 +176,19 @@ private final class ChapterPullScrollView: NSScrollView {
 
     // AppKit can still adjust the clip origin after the final resize, with no
     // change in its dimensions. Retry once for this geometry after reflection.
-    private func queueHistoryOffsetCorrection() {
-        guard !applyingViewport, var correction = historyOffsetCorrection, !correction.queued,
+    private func queueInitialOffsetCorrection() {
+        guard !applyingViewport, var correction = initialOffsetCorrection, !correction.queued,
               let appliedY = correction.appliedY, contentView.bounds.minY != appliedY,
               viewportGeometry == appliedViewportGeometry else { return }
         correction.queued = true
-        historyOffsetCorrection = correction
+        initialOffsetCorrection = correction
         let actionID = correction.actionID
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.historyOffsetCorrection?.actionID == actionID else { return }
-            self.historyOffsetCorrection?.queued = false
-            guard let appliedY = self.historyOffsetCorrection?.appliedY, self.contentView.bounds.minY != appliedY,
+            guard let self, self.initialOffsetCorrection?.actionID == actionID else { return }
+            self.initialOffsetCorrection?.queued = false
+            guard let appliedY = self.initialOffsetCorrection?.appliedY, self.contentView.bounds.minY != appliedY,
                   self.viewportGeometry == self.appliedViewportGeometry, let action = self.pendingViewportAction else { return }
-            self.historyOffsetCorrection?.appliedY = nil
+            self.initialOffsetCorrection?.appliedY = nil
             self.applyingViewport = true
             action()
             self.applyingViewport = false
@@ -195,7 +214,7 @@ private final class ChapterPullScrollView: NSScrollView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         stopKeyboardMonitor()
-        guard window != nil else { return }
+        guard window != nil, reader != nil else { return }
         reader?.textView?.updateReadingInset()
         applyViewportActionIfReady()
         schedulePresenterViewportSample()
@@ -225,9 +244,10 @@ private final class ChapterPullScrollView: NSScrollView {
         openingCorrection = nil
         viewportSettle?.invalidate()
         viewportSettle = nil
+        scheduledViewportAction = nil
         pendingViewportAction = nil
         appliedViewportGeometry = nil
-        historyOffsetCorrection = nil
+        initialOffsetCorrection = nil
     }
 
     private func publish(_ cue: ChapterPullCue?) {
@@ -239,7 +259,7 @@ private final class ChapterPullScrollView: NSScrollView {
     override func setFrameSize(_ newSize: NSSize) {
         let resized = frame.size != newSize
         let keepOpening = resized && isAtChapterOpening && !isRestoringViewport
-        let ranges = resized && !keepOpening ? reader?.visibleSelectedRanges(in: self) ?? [] : []
+        let ranges = resized && !keepOpening && !isRestoringViewport ? reader?.visibleSelectedRanges(in: self) ?? [] : []
         super.setFrameSize(newSize)
         reader?.textView?.updateReadingInset()
         applyViewportActionIfReady()
@@ -409,6 +429,7 @@ struct ChapterTextView: NSViewRepresentable {
     let positionReader: ScripturePositionReader
     var onFindRefresh: (String, Int, Int) -> Void = { _, _, _ in }
     var onFindKey: (NSEvent, Bool) -> Bool = { _, _ in false }
+    var canRestoreOnMount = false
     var restorePosition: () -> ScriptureReadingPosition? = { nil }
     var historyRestore: ScriptureHistoryRestore?
     var isHistoryRestoreCurrent: (UUID?) -> Bool = { _ in true }
@@ -481,7 +502,7 @@ struct ChapterTextView: NSViewRepresentable {
         scroll.documentView = tv
         context.coordinator.textView = tv
         positionReader.capture = { [weak coordinator = context.coordinator, weak scroll] preferred in
-            guard let coordinator, let scroll else { return nil }
+            guard let coordinator, let scroll, scroll.reader === coordinator else { return nil }
             return coordinator.readingPosition(in: scroll, preferred: preferred)
         }
         positionReader.find = { [weak coordinator = context.coordinator] query, step in
@@ -505,6 +526,9 @@ struct ChapterTextView: NSViewRepresentable {
         let restoring = (scroll as? ChapterPullScrollView)?.isRestoringViewport == true
         (scroll as? ChapterPullScrollView)?.stopKeyboardMonitor()
         (scroll as? ChapterPullScrollView)?.cancelViewportAction()
+        // AppKit can reflect the old clip again *after* dismantle. Sever its
+        // checkpoint and Presenter source before any further layout.
+        (scroll as? ChapterPullScrollView)?.reader = nil
         // Do not replace the saved intent with a transient, partially laid-out capture.
         guard !restoring, let position = coordinator.readingPosition(in: scroll) else { return }
         coordinator.parent.savePosition(position)
@@ -515,6 +539,7 @@ struct ChapterTextView: NSViewRepresentable {
         let coverageChanged = c.parent?.presenterRange != presenterRange || c.parent?.presenterPaused != presenterPaused
         let startedPresenting = onPresenterViewport != nil && c.parent?.onPresenterViewport == nil
         if let previous = c.parent, previous.passageId != passageId,
+           (scroll as? ChapterPullScrollView)?.isRestoringViewport != true,
            let position = c.readingPosition(in: scroll) {
             // Warm chapter changes reuse this view instead of dismantling it.
             // Save through the outgoing callback, outside the view update.
@@ -636,14 +661,17 @@ struct ChapterTextView: NSViewRepresentable {
         if (visitChanged || historyRestore != nil), scrollTarget == nil {
             let restore = historyRestore
             let revision = restore?.revision
-            DispatchQueue.main.async { [weak tv, weak scroll, weak c] in
-                guard let tv, let scroll = scroll as? ChapterPullScrollView, let c, c.lastPassage == passageId,
+            // A plain saved position is read-only. Register it before AppKit's
+            // first layout. History and chapter steps can update SwiftUI state.
+            let immediate = firstPassage && restore == nil && canRestoreOnMount
+            (scroll as? ChapterPullScrollView)?.prepareViewport(immediate: immediate) { [weak tv, weak c] scroll in
+                guard let tv, let c, c.lastPassage == passageId,
                       c.lastPositionEpoch == positionEpoch, isPositionCurrent(), c.parent?.scrollTarget == nil, c.parent?.historyRestore?.revision == revision,
                       c.parent?.isHistoryRestoreCurrent(revision) == true,
                       let position = restore?.position ?? c.parent?.restorePosition(),
                       let container = tv.textContainer else { return }
                 var finishedHistoryRestore = false
-                scroll.enqueueViewportAction(correctHistoryOffset: firstPassage && restore != nil) { [weak scroll, weak tv, weak c] in
+                scroll.enqueueViewportAction(correctInitialOffset: firstPassage) { [weak scroll, weak tv, weak c] in
                     guard let scroll, let tv, let c, let parent = c.parent, c.lastPassage == passageId,
                           c.lastPositionEpoch == positionEpoch, isPositionCurrent(), parent.scrollTarget == nil else { return }
                     if finishedHistoryRestore {
@@ -696,8 +724,8 @@ struct ChapterTextView: NSViewRepresentable {
             guard request != c.scrolledTo else { return }
             c.scrolledTo = request
             let destination = passageId
-            DispatchQueue.main.async { [weak tv, weak scroll, weak c] in
-                guard let tv, let scroll = scroll as? ChapterPullScrollView, let c,
+            (scroll as? ChapterPullScrollView)?.prepareViewport { [weak tv, weak c] scroll in
+                guard let tv, let c,
                       c.parent.passageId == destination, c.lastPositionEpoch == positionEpoch,
                       isPositionCurrent(), c.parent.scrollTarget == target,
                       c.parent.isHistoryRestoreCurrent(nil),

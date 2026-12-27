@@ -216,8 +216,7 @@ struct ScriptureLayoutView: View {
 
     var body: some View {
         switch layout {
-        case .standard, .reading: scripture
-        case .scriptureFocus: scripture
+        case .standard, .reading, .scriptureFocus: scripture
         case .panelBottom: VSplitView { scripture; panel(.tabbed) }
         case .notesBottom, .compareNotes: VSplitView { scripture; panel(.notes) }
         case .notesTop: VSplitView { panel(.notes); scripture }

@@ -6,6 +6,7 @@ import BereanWorkspace
 /// global focus. The canvas isolates secondary panes from window commands.
 struct MacTabContentHost: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.isSecondaryStudyPane) private var secondaryPane
     let tabID: String
 
     @ViewBuilder var body: some View {
@@ -15,11 +16,11 @@ struct MacTabContentHost: View {
                 let st = BibleState(tab.state)
                 let layout = ScriptureLayout(rawValue: st.scriptureLayout) ?? .standard
                 ScriptureLayoutView(tabId: tab.id, layout: layout)
-                    .id(tab.id)
+                    .id(readerHost(tab: tab.id, layout: layout))
                     .navigationTitle(Reference.readerChapterLabel(st.bookId, st.chapter, textId: st.translation))
                     .navigationSubtitleCompat(st.compareMode ? "Compare" : textInfo(st.translation).name)
                     .toolbar {
-                        if isActiveBibleTab {
+                        if !secondaryPane {
                             if st.compareMode, #available(macOS 26.0, *) {
                                 ToolbarSpacer(.flexible, placement: .primaryAction)
                             }
@@ -66,8 +67,19 @@ struct MacTabContentHost: View {
         }
     }
 
-    private var isActiveBibleTab: Bool {
-        guard let tab = app.activeTab else { return false }
-        return tab.id == tabID && tab.tabType == .bible
+    // The primary canvas owns its toolbar by construction. Observing the
+    // outgoing tab's active flag here briefly removed the toolbar on each switch.
+    // Embedded panels own per-tab editing state. For reader-only layouts,
+    // ScriptureView replaces its document and Compare columns internally.
+    private enum ReaderHost: Hashable {
+        case reader(workspace: String)
+        case document(tab: String)
+    }
+
+    private func readerHost(tab: String, layout: ScriptureLayout) -> ReaderHost {
+        if !secondaryPane, layout == .standard || layout == .reading || layout == .scriptureFocus {
+            return .reader(workspace: app.currentSessionId)
+        }
+        return .document(tab: tab)
     }
 }
