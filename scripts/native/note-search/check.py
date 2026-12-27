@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Check the actual native Notes lookup snapshot against database failures and retry."""
-import pathlib, subprocess, tempfile
+import argparse, pathlib, statistics, subprocess, tempfile
+arguments = argparse.ArgumentParser(description=__doc__)
+arguments.add_argument('--measure-browser', action='store_true',
+                       help='Compare full and list snapshots using 2,000 generated notes in a temporary directory.')
+options = arguments.parse_args()
 root = pathlib.Path(__file__).resolve().parents[3]
 source = (root / 'apple/Shared/NoteLookupResult.swift').read_text()
 helpers = source[:source.index('struct NoteLookupRetryNotice:')]
@@ -29,3 +33,19 @@ with tempfile.TemporaryDirectory(prefix='berean-note-search-') as folder:
     subprocess.run(['xcrun', 'swiftc', '-target', 'arm64-apple-macos15.0' if subprocess.check_output(['uname','-m'],text=True).strip() == 'arm64' else 'x86_64-apple-macos15.0',
                     '-I', str(modules), str(main), *map(str, objects), '-lsqlite3', '-o', str(output)], check=True)
     subprocess.run([str(output)], check=True)
+    if options.measure_browser:
+        benchmark = temporary / 'measure'
+        arch = subprocess.check_output(['uname', '-m'], text=True).strip()
+        subprocess.run(['xcrun', 'swiftc', '-O', '-target', arch + '-apple-macos15.0', '-I', str(modules),
+                        str(root / 'scripts/native/note-search/MeasureBrowser.swift'), *map(str, objects),
+                        '-lsqlite3', '-o', str(benchmark)], check=True)
+        subprocess.run([str(benchmark), 'seed'], check=True)
+        samples = {'full': [], 'list': []}
+        for mode in ('full', 'list', 'list', 'full') * 2:
+            values = subprocess.check_output([str(benchmark), mode], text=True)
+            ms, kib, retained = map(int, values.split())
+            print(f'{mode} {ms} ms, footprint change {kib} KiB, source {retained} bytes')
+            samples[mode].append((ms, kib))
+        for mode, results in samples.items():
+            ms, kib = map(statistics.median, zip(*results))
+            print(f'{mode} median {ms} ms, footprint change {kib} KiB')
