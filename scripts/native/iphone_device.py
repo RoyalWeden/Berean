@@ -178,6 +178,7 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
     last_unavailable = {}
     pending_phone = None
     while True:
+        started = time.monotonic()
         phones, errors = probe_devices() if probe_devices else probe(deadline if wait > 0 else None, blocked)
         if listing:
             if len(errors) == 2:
@@ -212,15 +213,22 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
         for phone in phones:
             if not phone.ready and (not target or phone.identifier.upper() == target.upper()):
                 last_unavailable[phone.identifier.upper()] = phone
-        remaining = deadline - time.monotonic()
+        finished = time.monotonic()
+        remaining = deadline - finished
         # Don't sleep only to launch two probes with no usable time left.
         if remaining <= 4 or (len(errors) == 2 and all("FileNotFoundError" in error for error in errors)):
             break
         if first:
             print("Waiting for the iPhone. Unlock it and connect by cable or paired Wi-Fi…", file=sys.stderr)
             first = False
-        # Leave the final Wi-Fi scan its three seconds plus startup time.
-        time.sleep(min(2, remaining - 4))
+        # The tool's three seconds exclude Xcode startup. While a build
+        # is running, one full probe can take five seconds or more. Leave
+        # the next attempt as much time as this one took, plus some slack.
+        # Shorten only the gap, never either scan or the overall deadline.
+        reserve = max(4, finished - started + 0.75)
+        delay = min(2, remaining - reserve)
+        if delay > 0:
+            time.sleep(delay)
         if time.monotonic() >= deadline - 1:
             break
     if len(errors) == 2 and not listed_once:

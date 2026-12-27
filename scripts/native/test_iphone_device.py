@@ -274,7 +274,7 @@ class PhoneDiscoveryTests(unittest.TestCase):
 
 
 class DiscoveryDeadlineTests(unittest.TestCase):
-    def retry(self, outcome):
+    def retry(self, outcome, delay=4.5, final=3.2):
         # Five slow but successful pairs of read-only scans use 30.5s
         # (5 * 4.5s plus 4 * 2s). There is still 4.5s to discover this phone.
         now, attempts = 0, []
@@ -289,15 +289,15 @@ class DiscoveryDeadlineTests(unittest.TestCase):
             attempts.append((now, deadline - now))
             self.assertEqual(deadline, 35)
             if len(attempts) <= 5:
-                advance(4.5)
+                advance(delay)
                 return list(xcphones([locked])), []
             if outcome == "omission":
                 advance(1)
                 return list(xcphones([dict(IOS, identifier=OTHER, name="Different phone")])), []
-            if outcome == "timeouts" or deadline - now < 3.2:
+            if outcome == "timeouts" or deadline - now < final:
                 advance(deadline - now)
                 return [], ["devicectl (TimeoutExpired)", "xcdevice (TimeoutExpired)"]
-            advance(3.2)
+            advance(final)
             return list(xcphones([IOS])), []
 
         with patch("iphone_device.probe", side_effect=fake_probe), \
@@ -315,6 +315,28 @@ class DiscoveryDeadlineTests(unittest.TestCase):
     def test_unlock_while_one_full_scan_still_fits(self):
         selected, diagnostics, attempts = self.retry("ready")
         self.assertEqual(selected, DEVICE, (attempts, diagnostics))
+
+    def test_slow_final_scan_gets_room_to_finish(self):
+        # xcdevice --timeout 3 often takes 4–5s with Xcode building.
+        # These schedules leave enough time for a sixth complete scan
+        # only if the remaining budget is not spent on the retry pause.
+        for delay, final in ((4.5, 4.4), (4.2, 4.9), (4.1, 4.6)):
+            with self.subTest(delay=delay, final=final):
+                selected, diagnostics, attempts = self.retry("ready", delay, final)
+                self.assertEqual(selected, DEVICE, (attempts, diagnostics))
+                self.assertEqual(len(attempts), 6)
+                self.assertGreaterEqual(attempts[-1][1], final)
+                self.assertNotIn("TimeoutExpired", diagnostics)
+
+    def test_last_scan_does_not_select_a_stale_or_different_device(self):
+        for outcome in ("timeouts", "omission"):
+            with self.subTest(outcome=outcome):
+                selected, diagnostics, attempts = self.retry(outcome, 4.4, 4.9)
+                self.assertEqual(selected, "")
+                self.assertIn("No other phone", diagnostics)
+                self.assertIn("Unlock QA Phone", diagnostics)
+                self.assertNotIn(OTHER, diagnostics)
+                self.assertEqual(len(attempts), 6)
 
     def test_terminal_timeout_preserves_actionable_error(self):
         selected, diagnostics, _ = self.retry("timeouts")
