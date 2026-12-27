@@ -48,6 +48,22 @@ public actor BibleService {
         return c
     }
 
+    /// The launch catalog needs metadata, not a permanent SQLite page cache for
+    /// every installed text. Preserve connections in use by the reader or search.
+    /// Yield between editions so opening a chapter can take priority.
+    public func bookLists(for textIDs: [String]) async -> [String: [BookRow]] {
+        var lists = [String: [BookRow]]()
+        for id in textIDs where lists[id] == nil {
+            if !lists.isEmpty { await Task.yield() }
+            guard !Task.isCancelled else { return [:] }
+            // No suspension between observing and releasing a new connection.
+            let alreadyOpen = connections[id] != nil
+            lists[id] = getBooks(id)
+            if !alreadyOpen { connections.removeValue(forKey: id) }
+        }
+        return lists
+    }
+
     public func getBooks(_ textId: String = "kjva") -> [BookRow] {
         guard let db = db(textId) else { return [] }
         let orderBy = db.hasColumn("books", "sort_order") ? "ORDER BY COALESCE(sort_order, 9999), rowid" : "ORDER BY rowid"

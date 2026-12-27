@@ -183,7 +183,8 @@ final class AppModel {
         set { workspaceStore.archivedGroups = newValue }
         _modify { yield &workspaceStore.archivedGroups }
     }
-    var books: [String: [BookRow]] = [:]
+    @ObservationIgnored var bookCatalogLoad: Task<Void, Never>?
+    @ObservationIgnored var books: [String: [BookRow]] = [:]
     var libraryError: String?
     private var workspaceSaveRecovery = WorkspaceSaveRecovery()
     var workspaceSaveFailure: WorkspaceSaveRecovery.Failure? { workspaceSaveRecovery.failure }

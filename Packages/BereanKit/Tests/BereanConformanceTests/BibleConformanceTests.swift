@@ -1,4 +1,5 @@
 import Testing
+import Synchronization
 import BereanCore
 import BereanSync
 import BereanSQLite
@@ -145,6 +146,33 @@ func digest(_ rows: [JSValue]) -> JSObject {
 @Suite("book and chapter catalog", .enabled(if: bibleDataPresent)) struct BookCatalogTests {
     static let texts = ["kjva", "kjv", "lxx_brenton", "enoch", "jubilees", "apoc_elijah", "recog_clement", "hermas", "hermas_taylor", "asc_isaiah",
                         "ep_barnabas", "t12p", "gad", "t_job", "1clement", "apoc_abraham", "didache_hoole", "t_jacob", "2baruch"]
+
+    @Test func startupBookListsMatchTheReader() async {
+        let service = BibleService(resolvePath: { dataFile($0) })
+        let reference = BibleService(resolvePath: { dataFile($0) })
+        let lists = await service.bookLists(for: Self.texts + ["kjva", "missing"])
+        #expect(lists.count == Self.texts.count + 1)
+        #expect(lists["missing"]?.isEmpty == true)
+        for id in Self.texts {
+            let expected = await reference.getBooks(id)
+            #expect(lists[id] == expected, "catalog drift in \(id)")
+        }
+    }
+
+    @Test func catalogOnlyReleasesItsOwnConnections() async {
+        let opens = Mutex<[String: Int]>([:])
+        let service = BibleService { id in
+            opens.withLock { $0[id, default: 0] += 1 }
+            return dataFile("kjva")
+        }
+        _ = await service.getBooks("reader")
+        let lists = await service.bookLists(for: ["reader", "catalog", "catalog"])
+        #expect(lists["reader"] == lists["catalog"])
+        #expect(opens.withLock { $0 } == ["reader": 1, "catalog": 1])
+        _ = await service.getBooks("reader")
+        _ = await service.getBooks("catalog")
+        #expect(opens.withLock { $0 } == ["reader": 1, "catalog": 2])
+    }
 
     @Test(arguments: texts) func everyBookHasNavigableChapters(_ textId: String) async {
         let svc = BibleService(resolvePath: { dataFile($0) })

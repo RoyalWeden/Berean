@@ -111,13 +111,28 @@ extension AppModel {
                                  replacerEnabled: wordReplacerEnabled, rules: wordReplacerRules)
     }
 
-    /// Every book of every listed text (loaded once, off the main thread).
+    /// Publish the complete catalog once. In particular, don't hop back to the
+    /// main actor after every book database or expose legacy KJV by itself.
     func loadBookCatalog() {
-        guard bookCatalog.isEmpty else { return }
-        Task {
-            explicitKJVBooks = await books(for: "kjv")
-            bookCatalog = await catalog()
+        guard bookCatalog.isEmpty, bookCatalogLoad == nil else { return }
+        let ids = availableTexts.map(\.id)
+        bookCatalogLoad = Task { [weak self, bible] in
+            let lists = await bible.bookLists(for: ids + ["kjv"])
+            guard let self else { return }
+            defer { bookCatalogLoad = nil }
+            guard !Task.isCancelled else { return }
+            books.merge(lists) { current, loaded in current.isEmpty ? loaded : current }
+            explicitKJVBooks = books["kjv"] ?? []
+            bookCatalog = ids.flatMap { id in
+                (books[id] ?? []).map { CatalogBook(textId: id, book: $0) }
+            }
         }
+    }
+
+    func catalog() async -> [CatalogBook] {
+        loadBookCatalog()
+        await bookCatalogLoad?.value
+        return bookCatalog
     }
 
     func letterOfJeremiahEdition(requested: String? = nil, preferring current: String? = nil) -> String? {

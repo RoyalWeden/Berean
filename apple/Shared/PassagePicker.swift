@@ -80,13 +80,6 @@ extension AppModel {
         recordHistory(type: "bible", title: destination.label, bookId: bookId, chapter: chapter, verse: verse,
                       query: storedDestination)
     }
-
-    /// Every book of every listed text, in list order.
-    func catalog() async -> [CatalogBook] {
-        var out: [CatalogBook] = []
-        for t in availableTexts { out += await books(for: t.id).map { CatalogBook(textId: t.id, book: $0) } }
-        return out
-    }
 }
 
 /// The passage navigator: search & history (left), books → chapters (middle), texts (right).
@@ -209,7 +202,7 @@ struct PassagePicker: View {
         }
         .task {
             searchFocused = !usesCompactLayout
-            catalog = app.bookCatalog.isEmpty ? await app.catalog() : app.bookCatalog
+            catalog = await app.catalog()
         }
         .task(id: verseRequest) {
             let request = verseRequest

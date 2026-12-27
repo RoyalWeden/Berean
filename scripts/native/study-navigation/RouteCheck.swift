@@ -16,7 +16,10 @@ enum StudyRouteCheck {
         let listed = availableTexts.map(\.id)
         let all = app.searchBookCatalog(for: listed)
         let catalog = app.searchBookCatalog(for: ["kjv"])
-        expect(!all.isEmpty && !all.contains(where: { $0.textId == "kjv" }), "regular search listed legacy KJV")
+        let expected = listed.flatMap { id in (app.books[id] ?? []).map { "\(id)|\($0.id)" } }
+        expect(all.map(\.id) == expected, "catalog or book order differs from the picker")
+        expect(!all.isEmpty, "listed books never finished loading")
+        expect(!all.contains(where: { $0.textId == "kjv" }), "regular search listed legacy KJV")
         expect(!selection(listed).textChoices.contains(where: { $0.id == "kjv" }), "legacy KJV in the menu")
         expect(selection(["kjv"]).textChoices.filter { $0.id == "kjv" }.count == 1, "missing explicit KJV menu entry")
         expect(catalog.contains { $0.textId == "kjv" && $0.book.id == "JHN" }, "missing explicit KJV catalog")
