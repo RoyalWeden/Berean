@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC74s.** The book picker loads its editions together. Opening a Notes search result takes you to a visible match and briefly marks the word. Back and Forward restore your place. Full-library search no longer blocks the screen while it matches the words. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74r.** Go and floating search now load note excerpts in the background. Search in a long note can show text around the match. Opening and returning from Mac study notes preserves the window size. The device command retries more effectively under load. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74q.** Back remembers the expanded verse and linked note. Search can show the formatted sentence deep in a note. The editor title renders emphasis again when editing ends. Phone detection reserves enough time for a slow second scan. [Evidence](DESIGN-DELIVERY.md).

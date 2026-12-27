@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC74s.** Resolved the wait for the secondary catalog and a search visit that opened at the beginning of a long note. Mac and simulated phone return to the matching line. Full Notes browser loads complete active and trashed documents, about 130 MiB for 2,000 generated notes. Measure and reduce this independently. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74r.** Repeated Back from Notes could grow the window by a pane width and a long note’s search hit was missing from the Mac preview. Keystrokes could reload entire matching documents. Physical trackpad resizing and mixed-script search latency on the phone remain to verify. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74q.** Fixed cross-verse source reuse and a lost return row in the passage pane. Open questions include the resizing Mac study window, deep literal search latency and full bodies held by Go To. [Evidence](DESIGN-DELIVERY.md).

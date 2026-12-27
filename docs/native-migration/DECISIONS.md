@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74s.** Share one complete startup catalog and close only temporary connections opened to build it. A note search cue belongs to the destination editor and one visit. Use the styled storage’s hidden ranges. Never make the cue a selection, a saved edit or a repeated navigation instruction. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74r.** Choose note destinations by the same ranking for typed Return and delayed results. Keep a synchronous metadata-only fallback. Render bounded excerpts from individual rows off the editor path. Test matches after rendering so hidden URLs do not win. Preserve the document width budget with a content split and account for divider thickness. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74q.** Store section identities and a return anchor per visit. Keep note bodies out of history. Render a document title only when the field is inactive. Keep the saved title, folder punctuation and literal search syntax intact. [Evidence](DESIGN-DELIVERY.md).

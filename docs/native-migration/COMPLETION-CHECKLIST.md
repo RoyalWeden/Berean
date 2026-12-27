@@ -1,5 +1,7 @@
 # Berean native completion checklist
 
+**December 26 · CC74s.** Catalog order and all 19 editions, delayed visible search cue and editor return, canceled queries and retry passed focused checks. Keep long marked-up phrases, real phone install, gesture feel, large-library browsing, full share and print checks open. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74r.** Tested slow phone discovery against timed arrivals, repeated Mac window returns, exact note titles and the one-tab sticky round trip. Keep physical-device detection, low-memory and long-session checks open. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74q.** Cross-reference return and formatted title checks passed on synthetic data. Keep physical phone discovery, large-library response, external keyboards and the signed update open. [Evidence](DESIGN-DELIVERY.md).

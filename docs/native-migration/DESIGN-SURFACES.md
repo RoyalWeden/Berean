@@ -16,6 +16,7 @@ See [delivery log](DESIGN-DELIVERY.md) for exact routes, commits and repeatable 
 | R12–14 | Synthetic audience timing checks. Multi-display, rapid reversal and final selection focus open | No new audience interaction in this pass |
 | R12–14, N03–05 | Live Hold, Blank and latest selection. Inspected a shared chart with scaled caption and table | Reviewed the editor with chart, table and links after returning from Scripture |
 | N08–09 | Sticky overlap, reversible Trash, competing edit recovery, Week and Timeline Back | Daily Notes month, Week and Timeline across the new year. No sticky window on phone |
+| A08–09, N02–04 | CC74s. Opened a search hit after hidden link text in 218 and 3,200 paragraph notes, then Back and Forward at 1190 × 820. Verified a timed cue without a selection. | CC74s. Operated Go from John 1:3, opened the last page of a 4,800-line note, reversed twice and canceled a short swipe. One tab and original selection preserved. See the [search evidence](DESIGN-DELIVERY.md). |
 
 ## How to record coverage
 

@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC74s.** Cross-app search now opens at visible prose on Mac and iPhone. Tested a deeply nested match, the unmodified body, same-tab gesture return, mixed-script filters and an invalidated index. Match navigation in separate sticky windows and sentences split by hidden markup remain open. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74r.** Exact title, sticky shortcut, full search, cancellation, deep note excerpts and same-tab return have native checks. Legacy storage and editor payloads have not changed. Mac QA verified Back to a verse and the iPhone simulator verified successive swipes through a sticky and a note. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74q.** Personal reference history now restores scoped disclosure and source rows on both platforms. Rich excerpts include long documents and idiom alternate forms. Verify external keyboards and process restart independently. [Evidence](DESIGN-DELIVERY.md).
