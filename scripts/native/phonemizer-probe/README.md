@@ -57,8 +57,46 @@ ready-to-load tables: compile phonemes and intonation first, initialize the base
 English translator, then compile its dictionary in a separate process. Resolve
 executable symlinks and use `Bundle.resourceURL` for macOS bundle resources.
 
-This is a reproducible research checkpoint, not a Read Aloud playback backend.
-Neither app links the eSpeak package. Before app integration, establish packaged
-resource provenance/integrity and the migration's G2P licensing approval. Engine
-verification still covers fp32 ONNX PCM, streaming, cancellation, word timing and
-listening quality with the licensed assets.
+## Compare the actual waveforms
+
+Use a scratch checkout with the locked npm dependencies on Apple silicon. `--pcm`
+adds four English listening cases per voice and runs native inference inside the
+selected test process. The JavaScript comparison runs on the Mac **after** that
+process exits. Neither process opens the speakers. `--inputs-only` skips native
+phonemization, so omit it for complete pronunciation coverage.
+
+Supply these files in an external directory. The probe checks their hashes before
+inference. Keep all weights, resources, headers, styles, frameworks and audio
+out of Git.
+
+- The three [tokenizer files](../../../docs/native-migration/READALOUD-TOKENIZER-2026-11-26.md)
+  and [fp32 onnx/model.onnx](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/blob/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model.onnx)
+  under those names. Do not substitute the q8 model.
+- For Mac, [onnxruntime_c_api.h at v1.21.0](https://github.com/microsoft/onnxruntime/blob/v1.21.0/include/onnxruntime/core/session/onnxruntime_c_api.h).
+  The test links the installed npm CPU library of that version.
+- For Simulator, save the unmodified `runtimes/ios/native/onnxruntime.xcframework.zip`
+  from [Microsoft.ML.OnnxRuntime 1.21.0](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.21.0)
+  as `ort-ios.zip`. The probe verifies the inner archive and extracts only the iOS
+  Simulator binary and C header. The runtime matches the desktop comparison. This
+  does not verify the separate Capacitor app’s Swift package at 1.24.2.
+
+```sh
+node scripts/native/phonemizer-probe/check.mjs --tokenizer-dir "$ASSETS" --pcm
+node scripts/native/phonemizer-probe/check.mjs --tokenizer-dir "$ASSETS" --pcm --simulator "$QA_UUID"
+```
+
+Each test compares Swift token IDs, style bits and speed against the original
+installed Kokoro JS generator. It then feeds both sets of tensors through the
+same fp32 model on CPU. Empty, silent, non-finite or different audio fails.
+The strict sample comparison is intentional for these pinned builds. Investigate
+runtime or hardware differences before changing it.
+
+Add `--listen-dir "$NEW_DIRECTORY"` to save the verified native output as
+24 kHz mono WAV files. Use a fresh directory. Only the audition copies are
+attenuated if necessary to leave 1 dB of peak headroom. No quiet reading is
+amplified. An exact reference match can reproduce a bad pronunciation too.
+Listen for natural stress, pronunciation, uncut endings and gaps across clauses.
+
+Neither native app links these research dependencies. Retain the resource,
+model integrity and pronunciation engine licensing gates in the
+[migration playbook](../../../docs/native-migration/EXECUTION-PLAYBOOK.md).

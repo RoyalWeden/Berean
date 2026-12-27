@@ -104,5 +104,6 @@ export async function checkModelInputs({ modelSamples, directory, scratch, simul
   }
   console.log((simulator ? 'iOS Simulator' : 'Mac') + ': ' + actual.length
     + (tokenizerDirectory ? ' production' : ' fixture')
-    + ' token-ID and installed voice-style cases match original Kokoro. No ONNX inference ran.')
+    + ' token-ID and installed voice-style cases match original Kokoro. No inference in this step.')
+  return { native: actual, original: received }
 }

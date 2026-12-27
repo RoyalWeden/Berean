@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { gunzipSync } from 'node:zlib'
@@ -17,20 +17,26 @@ if (start < 0 || end < 0 || !source.slice(start, end).includes('async function m
   throw new Error('Original Kokoro English oracle boundaries changed')
 }
 const originalKokoro = new Function('l', source.slice(start, end) + ';return m;')(phonemize)
-let simulator, tokenizerDirectory, compiledResources = false, inputsOnly = false
+let simulator, tokenizerDirectory, listenDirectory, compiledResources = false, inputsOnly = false, pcm = false
 const args = process.argv.slice(2)
 while (args.length) {
   const option = args.shift()
   if (option === '--simulator' && /^[0-9a-f-]{36}$/i.test(args[0] ?? '')) simulator = args.shift()
-  else if (option === '--tokenizer-dir' && args[0] && !args[0].startsWith('--')) tokenizerDirectory = args.shift()
+  else if (option === '--tokenizer-dir' && args[0] && !args[0].startsWith('--')) tokenizerDirectory = resolve(args.shift())
   else if (option === '--compiled-resources') compiledResources = true
   else if (option === '--inputs-only') inputsOnly = true
+  else if (option === '--pcm') pcm = true
+  else if (option === '--listen-dir' && args[0] && !args[0].startsWith('--')) listenDirectory = args.shift()
   else {
-    console.error('Usage: node check.mjs [--simulator <booted-simulator-UUID>] [--tokenizer-dir <asset-directory>] [--compiled-resources | --inputs-only]')
+    console.error('Usage: node check.mjs [--simulator <booted-simulator-UUID>] [--tokenizer-dir <asset-directory>] [--compiled-resources | --inputs-only] [--pcm [--listen-dir <new-folder>]]')
     process.exit(2)
   }
 }
 if (compiledResources && inputsOnly) throw new Error('--compiled-resources requires the phonemizer checks')
+if (listenDirectory && !pcm) throw new Error('--listen-dir requires --pcm')
+if (pcm && !tokenizerDirectory) {
+  throw new Error('Waveform comparison requires --tokenizer-dir with the pinned fp32 assets')
+}
 const scratch = mkdtempSync(join(tmpdir(), 'berean-phonemizer-check-'))
 function run(command, args, input) {
   const result = spawnSync(command, args, { encoding: 'utf8', input, maxBuffer: 8 * 1024 * 1024 })
@@ -90,6 +96,15 @@ const samples = [
   'one   two   three',
   'word z\n',
 ]
+// PCM checks are opt-in. Keep the established input-only comparisons lightweight.
+const passages = [
+  ['Psalm-23', 'The Lord is my shepherd, I shall not want. He maketh me to lie down in green pastures. He leadeth me beside the still waters.'],
+  ['John-1', 'In the beginning was the Word, and the Word was with God, and the Word was God.'],
+  ['Names', 'When Yeshuwa had spoken these words, he lifted up his eyes to heaven.'],
+  ['Psalm-8', 'O Yehovuh, our Lord, how excellent is thy name in all the earth!'],
+]
+if (pcm) samples.push(...passages.map(([, text]) => text))
+
 async function checkPhonemes(sdk) {
   const build = ['build', '-c', 'release', '--package-path', directory, '--scratch-path', join(scratch, 'build')]
   if (simulator) build.push('--triple', 'arm64-apple-ios18.0-simulator', '--sdk', sdk)
@@ -150,7 +165,16 @@ async function originalModelSamples() {
 try {
   const sdk = simulator ? run('xcrun', ['--sdk', 'iphonesimulator', '--show-sdk-path']).trim() : null
   const modelSamples = inputsOnly ? await originalModelSamples() : await checkPhonemes(sdk)
-  await checkModelInputs({ modelSamples, directory, scratch, simulator, sdk, run, tokenizerDirectory })
+  const inputs = await checkModelInputs({ modelSamples, directory, scratch, simulator, sdk, run, tokenizerDirectory })
+  if (pcm) {
+    const { checkWaveforms } = await import('./pcm/check-waveforms.mjs')
+    const clips = voices.flatMap(({ voice }) => passages.map(([name, text]) => {
+      const i = modelSamples.findIndex(sample => sample.voice === voice && sample.english === text)
+      assert.ok(i !== -1, 'Missing synthesis case: ' + name)
+      return { name: voice + '-' + name, native: inputs.native[i], original: inputs.original[i] }
+    }))
+    await checkWaveforms({ clips, directory, scratch, run, tokenizerDirectory, listenDirectory, simulator, sdk })
+  }
 } catch (error) {
   // Emscripten's uncaught-error handler otherwise prints its entire minified
   // module (including embedded resources) before the useful comparison failure.
