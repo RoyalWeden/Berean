@@ -66,11 +66,10 @@ public enum KokoroChunks {
         return chunks
     }
 
-    private static func ends(_ word: String, punctuation: String) -> Bool {
-        var units = Array(word.utf16)
-        let closers = Set("'\")]".utf16)
-        while let last = units.last, closers.contains(last) { units.removeLast() }
-        guard let last = units.last else { return false }
+    static func ends(_ word: String, punctuation: String) -> Bool {
+        // Speech preparation and timing must agree on punctuation inside quotes.
+        let closers = "'\")]".utf16
+        guard let last = word.utf16.reversed().first(where: { !closers.contains($0) }) else { return false }
         return punctuation.utf16.contains(last)
     }
 }
