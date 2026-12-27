@@ -17,7 +17,7 @@ if (start < 0 || end < 0 || !source.slice(start, end).includes('async function m
   throw new Error('Original Kokoro English oracle boundaries changed')
 }
 const originalKokoro = new Function('l', source.slice(start, end) + ';return m;')(phonemize)
-let simulator, tokenizerDirectory, listenDirectory, compiledResources = false, inputsOnly = false, pcm = false
+let simulator, tokenizerDirectory, listenDirectory, compiledResources = false, inputsOnly = false, pcm = false, narration = false
 const args = process.argv.slice(2)
 while (args.length) {
   const option = args.shift()
@@ -26,15 +26,16 @@ while (args.length) {
   else if (option === '--compiled-resources') compiledResources = true
   else if (option === '--inputs-only') inputsOnly = true
   else if (option === '--pcm') pcm = true
+  else if (option === '--narration') narration = true
   else if (option === '--listen-dir' && args[0] && !args[0].startsWith('--')) listenDirectory = args.shift()
   else {
-    console.error('Usage: node check.mjs [--simulator <booted-simulator-UUID>] [--tokenizer-dir <asset-directory>] [--compiled-resources | --inputs-only] [--pcm [--listen-dir <new-folder>]]')
+    console.error('Usage: node check.mjs [--simulator <booted-simulator-UUID>] [--tokenizer-dir <asset-directory>] [--compiled-resources | --inputs-only] [--pcm [--listen-dir <new-folder>]] [--narration]')
     process.exit(2)
   }
 }
 if (compiledResources && inputsOnly) throw new Error('--compiled-resources requires the phonemizer checks')
 if (listenDirectory && !pcm) throw new Error('--listen-dir requires --pcm')
-if (pcm && !tokenizerDirectory) {
+if ((pcm || narration) && !tokenizerDirectory) {
   throw new Error('Waveform comparison requires --tokenizer-dir with the pinned fp32 assets')
 }
 const scratch = mkdtempSync(join(tmpdir(), 'berean-phonemizer-check-'))
@@ -103,7 +104,32 @@ const passages = [
   ['Names', 'When Yeshuwa had spoken these words, he lifted up his eyes to heaven.'],
   ['Psalm-8', 'O Yehovuh, our Lord, how excellent is thy name in all the earth!'],
 ]
-if (pcm) samples.push(...passages.map(([, text]) => text))
+const readingPassages = [
+  ['Genesis-1', 'In the beginning God created the heaven and the earth. And the earth was without form, and void.'],
+  ['Psalm-23-4', 'Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with me; thy rod and thy staff they comfort me.'],
+]
+if (pcm || narration) samples.push(...passages.map(([, text]) => text))
+if (narration) samples.push(...readingPassages.map(([, text]) => text))
+
+function addReadings(modelSamples) {
+  const clips = []
+  for (const voice of ['baritone', 'am_onyx', 'bm_lewis']) {
+    const american = voice !== 'bm_lewis'
+    const inputs = voice === 'baritone' ? [...readingPassages, ...passages.slice(1)] : readingPassages
+    for (const [name, english] of inputs) {
+      const source = modelSamples.find(s => s.english === english && s.voice === (american ? 'af_heart' : 'bf_emma'))
+      const { phonemes } = source
+      const expected = phonemes.replace('jˈɛə,', 'jˈeɪ,')
+        .replace('jˈɛshjuːwə', 'jɛʃˈuːwɑː').replace('jˈɛhəvˌʌ', 'jɛhˈoʊvə')
+      if (['Psalm-23-4', 'Names', 'Psalm-8'].includes(name)) {
+        assert.notEqual(expected, phonemes, name + ': expected IPA changed, listen again')
+      }
+      clips.push({ name: voice + '-' + name, index: modelSamples.length })
+      modelSamples.push({ english, voice, phonemes, reading: true, expected, speed: 1 })
+    }
+  }
+  return clips
+}
 
 async function checkPhonemes(sdk) {
   const build = ['build', '-c', 'release', '--package-path', directory, '--scratch-path', join(scratch, 'build')]
@@ -165,10 +191,13 @@ async function originalModelSamples() {
 try {
   const sdk = simulator ? run('xcrun', ['--sdk', 'iphonesimulator', '--show-sdk-path']).trim() : null
   const modelSamples = inputsOnly ? await originalModelSamples() : await checkPhonemes(sdk)
+  const readings = narration ? addReadings(modelSamples) : []
   const inputs = await checkModelInputs({ modelSamples, directory, scratch, simulator, sdk, run, tokenizerDirectory })
   if (pcm) {
     const { checkWaveforms } = await import('./pcm/check-waveforms.mjs')
-    const clips = voices.flatMap(({ voice }) => passages.map(([name, text]) => {
+    const clips = narration ? readings.map(({ name, index }) => ({
+      name, native: inputs.native[index], original: inputs.original[index],
+    })) : voices.flatMap(({ voice }) => passages.map(([name, text]) => {
       const i = modelSamples.findIndex(sample => sample.voice === voice && sample.english === text)
       assert.ok(i !== -1, 'Missing synthesis case: ' + name)
       return { name: voice + '-' + name, native: inputs.native[i], original: inputs.original[i] }

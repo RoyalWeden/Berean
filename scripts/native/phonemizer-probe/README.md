@@ -97,6 +97,23 @@ attenuated if necessary to leave 1 dB of peak headroom. No quiet reading is
 amplified. An exact reference match can reproduce a bad pronunciation too.
 Listen for natural stress, pronunciation, uncut endings and gaps across clauses.
 
+## Listen to deeper voices
+
+Add `--narration` to the commands above to compare the local Baritone preset,
+Onyx and Lewis. This keeps all original English and tensor checks. It then
+adds nine cases with independent expected IPA and style vectors. With
+`--pcm` the output switches to those nine cases. Inspect the Genesis and Psalm
+clips side by side and audition the three Baritone name and cadence checks.
+The WAV files use public passages and supplied test wording. They are unrelated
+to the user's reading, replacements, notes or library.
+
+Baritone uses the original US Onyx and Michael styles from the installed
+catalog at the same token offset, interpolated separately in their two style
+blocks. It is a local listening choice. Never write a synthetic voice ID
+into a synced preference. Its synthesis pace is independent of user playback
+speed. Check the source words and phonemes together before applying a
+pronunciation correction. Leave unrecognized output alone for manual review.
+
 Neither native app links these research dependencies. Retain the resource,
 model integrity and pronunciation engine licensing gates in the
 [migration playbook](../../../docs/native-migration/EXECUTION-PLAYBOOK.md).

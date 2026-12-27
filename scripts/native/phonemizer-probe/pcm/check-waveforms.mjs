@@ -11,6 +11,11 @@ const version = '1.21.0'
 const modelHash = '8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb'
 const headerHash = '7783e9664bdb0b1b36145b5c8587dd1bc9a399aa000edf2e3dd03003cafc6882'
 const simulatorHash = '4a1e86cba16cd198ab7a2c3c23671d2304d027009f9300bdff29c6ae192943fd'
+const narrationStyles = {
+  am_onyx: 'da5d135b424164916d75a68ffb4c2abce3d7d5ccc82dd1ee6cf447ce286145e6',
+  am_michael: '1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1',
+  bm_lewis: 'b8f671cef828c30e66fdf0b0756a76bba58f6bb3398cbbf27058642acbcedb97',
+}
 const styles = {
   af_heart: 'd583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b',
   bf_emma: '669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73',
@@ -77,7 +82,8 @@ export async function checkWaveforms({ clips, directory, scratch, run, tokenizer
   const lib = join(modules, 'onnxruntime-node/bin/napi-v3/darwin/arm64')
   const model = join(tokenizerDirectory, 'onnx/model.onnx')
   await verify(model, 325532232, modelHash)
-  for (const [voice, checksum] of Object.entries(styles)) {
+  const required = clips.some(c => c.name.startsWith('baritone-')) ? narrationStyles : styles
+  for (const [voice, checksum] of Object.entries(required)) {
     await verify(join(modules, 'kokoro-js/voices', voice + '.bin'), 510 * 256 * 4, checksum)
   }
   const platform = simulator ? ['--sdk', 'iphonesimulator'] : []

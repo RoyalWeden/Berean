@@ -1,12 +1,14 @@
 import Foundation
 
-// The runner passes the fixture or a vocabulary from the checked Kokoro assets.
-// Both isolate individual Unicode scalars before adding boundary tokens.
+// Each case crosses the original JS generator independently of this probe.
+// Optional reading cases retain the unmodified IPA to exercise native fixes.
 private struct InputFixture: Decodable {
     struct Sample: Decodable {
+        let english: String?
         let phonemes: String
-        let voice: Voice
+        let voice: String
         let speed: Float
+        let reading: Bool?
     }
 
     let vocabulary: [String: Int64]
@@ -15,41 +17,39 @@ private struct InputFixture: Decodable {
     let maximumTokenCount: Int
     let samples: [Sample]
 
-    func modelInputs(styles: [Voice: Data]) throws -> [ModelInputs] {
-        guard maximumTokenCount >= 2 else { throw ProbeError.invalidVocabulary }
-        var scalarIDs: [Unicode.Scalar: Int64] = [:]
-        for (token, id) in vocabulary {
-            guard token.unicodeScalars.count == 1, let scalar = token.unicodeScalars.first else {
-                throw ProbeError.invalidVocabulary
-            }
-            scalarIDs[scalar] = id
-        }
+    func modelInputs(folder: URL) throws -> [ModelInputs] {
+        let tokenizer = try KokoroTokenizer(vocabulary: vocabulary, boundaryID: boundaryID,
+                                           unknownID: unknownID, maximumTokenCount: maximumTokenCount)
+        var styles: [String: Data] = [:]
         return try samples.map { sample in
-            var ids = [boundaryID]
-            // The production normalizer drops unsupported scalars. The fixture assigns them an ID.
-            let tokens = sample.phonemes.unicodeScalars.lazy.compactMap {
-                scalarIDs[$0] ?? unknownID
+            let voice: KokoroVoice
+            if sample.voice == "baritone", sample.reading == true {
+                voice = .baritone
+            } else if let original = KokoroVoice(catalogID: sample.voice) {
+                voice = original
+            } else {
+                throw ProbeError.invalidVoice
             }
-            ids.append(contentsOf: tokens.prefix(maximumTokenCount - 1))
-            // The original tokenizer truncates after adding both boundary tokens.
-            if ids.count < maximumTokenCount { ids.append(boundaryID) }
-            guard let style = styles[sample.voice] else { throw ProbeError.invalidStyle(sample.voice) }
-            return ModelInputs(ids: ids, styleBits: try voiceStyleBits(style, for: ids.count), speed: sample.speed)
+            let reading = sample.reading == true
+            let phonemes = reading
+                ? KokoroPronunciation.reading(sample.phonemes, for: sample.english ?? "", american: voice.american)
+                : sample.phonemes
+            let encoding = tokenizer.encode(phonemes)
+            if reading && (encoding.isSilent || encoding.truncated) { throw ProbeError.invalidReading }
+            let style = try voice.style(tokenCount: encoding.ids.count) { name in
+                if let bytes = styles[name] { return bytes }
+                let file = folder.appendingPathComponent(name).appendingPathExtension("bin")
+                let bytes = try Data(contentsOf: file, options: [.mappedIfSafe])
+                styles[name] = bytes
+                return bytes
+            }
+            return ModelInputs(ids: encoding.ids, styleBits: style.map(\.bitPattern),
+                               speed: reading ? voice.synthesisSpeed : sample.speed)
         }
     }
 }
 
-private enum Voice: String, CaseIterable, Decodable {
-    case heart = "af_heart"
-    case emma = "bf_emma"
-}
-
-private enum ProbeError: Error {
-    case invalidArguments
-    case invalidVocabulary
-    case invalidStyle(Voice)
-    case invalidStyleSize
-}
+private enum ProbeError: Error { case invalidArguments, invalidVoice, invalidReading }
 
 private struct ModelInputs: Encodable {
     let ids: [Int64]
@@ -57,30 +57,12 @@ private struct ModelInputs: Encodable {
     let speed: Float
 }
 
-private func voiceStyleBits(_ bytes: Data, for tokenCount: Int) throws -> [UInt32] {
-    let rowCount = 510
-    let styleWidth = 256
-    let elementSize = MemoryLayout<UInt32>.size
-    let rowSize = styleWidth * elementSize
-    guard bytes.count == rowCount * rowSize else { throw ProbeError.invalidStyleSize }
-    let row = min(rowCount - 1, max(0, tokenCount - 2))
-    return bytes.withUnsafeBytes { buffer in
-        (0..<styleWidth).map { index in
-            let offset = row * rowSize + index * elementSize
-            return UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
-        }
+@main private enum Probe {
+    static func main() throws {
+        guard CommandLine.arguments.count == 2 else { throw ProbeError.invalidArguments }
+        let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        let data = FileHandle.standardInput.readDataToEndOfFile()
+        let fixture = try JSONDecoder().decode(InputFixture.self, from: data)
+        FileHandle.standardOutput.write(try JSONEncoder().encode(fixture.modelInputs(folder: folder)))
     }
 }
-
-private func run() throws {
-    guard CommandLine.arguments.count == 2 else { throw ProbeError.invalidArguments }
-    let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-    let styles = try Dictionary(uniqueKeysWithValues: Voice.allCases.map { voice in
-        let file = folder.appendingPathComponent(voice.rawValue).appendingPathExtension("bin")
-        return (voice, try Data(contentsOf: file))
-    })
-    let fixture = try JSONDecoder().decode(InputFixture.self, from: FileHandle.standardInput.readDataToEndOfFile())
-    FileHandle.standardOutput.write(try JSONEncoder().encode(fixture.modelInputs(styles: styles)))
-}
-
-try run()

@@ -79,13 +79,33 @@ export async function checkModelInputs({ modelSamples, directory, scratch, simul
     received.push({ ids: Array.from(ids.data, Number), styleBits: Array.from(styleBits), speed: speed.data[0] })
     return { waveform: { data: new Float32Array(0) } }
   }, tokenizer)
-  for (const { english, phonemes, voice, speed } of cases) {
-    if (english !== undefined) await oracle.generate(english, { voice, speed })
+  for (const sample of cases) {
+    const { english, phonemes, voice, speed } = sample
+    if (sample.reading) {
+      // Only hand-auditioned cases get explicit expected corrections. Keep
+      // all original comparisons unchanged, including the same words.
+      const ids = tokenizer(sample.expected, { truncation: true }).input_ids
+      if (voice === 'baritone') {
+        await oracle.generate_from_ids(ids, { voice: 'am_onyx', speed: 0.855 })
+        await oracle.generate_from_ids(ids, { voice: 'am_michael', speed: 0.855 })
+        const other = received.pop()
+        const primary = received.at(-1)
+        const data = new Float32Array(Uint32Array.from(primary.styleBits).buffer)
+        const alt = new Float32Array(Uint32Array.from(other.styleBits).buffer)
+        for (let i = 0; i < data.length; i++) data[i] += (alt[i] - data[i]) * (i < 128 ? 0.12 : 0.52)
+        primary.styleBits = Array.from(new Uint32Array(data.buffer))
+      } else {
+        await oracle.generate_from_ids(ids, { voice, speed })
+      }
+    } else if (english !== undefined) await oracle.generate(english, { voice, speed })
     else await oracle.generate_from_ids(tokenizer(phonemes, { truncation: true }).input_ids, { voice, speed })
   }
 
   const executable = join(scratch, 'KokoroInputProbe')
-  const build = ['-module-cache-path', join(scratch, 'modules'), join(directory, 'KokoroInputProbe.swift'), '-o', executable]
+  const source = join(directory, '../../../Packages/BereanKit/Sources/BereanText')
+  const build = ['-module-cache-path', join(scratch, 'modules'), join(directory, 'KokoroInputProbe.swift'),
+    join(source, 'KokoroVoice.swift'), join(source, 'KokoroTokenizer.swift'), join(source, 'KokoroPronunciation.swift'),
+    '-o', executable]
   if (simulator) build.push('-target', 'arm64-apple-ios18.0-simulator', '-sdk', sdk)
   run('swiftc', build)
   const input = JSON.stringify({ ...settings, samples: cases })
@@ -100,10 +120,14 @@ export async function checkModelInputs({ modelSamples, directory, scratch, simul
     const label = voice + ': ' + (english ?? JSON.stringify(phonemes.slice(0, 40)) + ' (' + [...phonemes].length + ' scalars)')
     assert.deepEqual(actual[i].ids, received[i].ids, label + ': input IDs')
     assert.deepEqual(actual[i].styleBits, received[i].styleBits, label + ': voice style bits')
-    assert.equal(actual[i].speed, received[i].speed, label + ': speed')
+    // Swift writes the shortest decimal that round-trips to the same Float.
+    assert.equal(Math.fround(actual[i].speed), received[i].speed, label + ': speed')
   }
-  console.log((simulator ? 'iOS Simulator' : 'Mac') + ': ' + actual.length
+  const readings = cases.filter(c => c.reading).length
+  console.log((simulator ? 'iOS Simulator' : 'Mac') + ': ' + (actual.length - readings)
     + (tokenizerDirectory ? ' production' : ' fixture')
-    + ' token-ID and installed voice-style cases match original Kokoro. No inference in this step.')
+    + ' token-ID and voice-style cases match original Kokoro.'
+    + (readings ? ' ' + readings + ' listening cases match the separate preset expectations.' : '')
+    + ' No inference in this step.')
   return { native: actual, original: received }
 }
