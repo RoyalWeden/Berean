@@ -304,6 +304,11 @@ public actor StudyNoteReader {
                                          offset: offset, returningTo: returningTo)
     }
 
+    public func quickNotes(_ query: String, sticky: Bool = false, limit: Int = 6,
+                           detail: QuickNoteDetail = .excerpt) throws -> [QuickNoteHit] {
+        try notes().quickNotes(query, sticky: sticky, limit: limit, detail: detail)
+    }
+
     public func hasConnections(in source: StudyNotePassage) throws -> Bool {
         try notes().hasStudyConnections(in: source)
     }

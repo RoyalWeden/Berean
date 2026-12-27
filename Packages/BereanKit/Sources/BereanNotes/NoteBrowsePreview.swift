@@ -28,7 +28,6 @@ public enum NotePreviewWindow {
         return prefix
     }
 
-
     /// A reference definition may sit below the visible window. Resolve
     /// only edits contained in this fragment, without exposing its target.
     private static func fragment(_ text: String, range: NSRange, limit: Int) -> String? {
@@ -54,6 +53,28 @@ public enum NotePreviewWindow {
         terms.contains { !$0.isEmpty && text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
 
+    /// Only byte-search plain ASCII. A case or diacritic fold in other
+    /// scripts may change the match length or split a composed character.
+    /// Cap the temporary folded copy for large imports and inline images.
+    private static func firstHit(in text: String, terms: [String]) -> Range<String.Index>? {
+        let needles = terms.filter { !$0.isEmpty }
+        guard !needles.isEmpty else { return nil }
+        if text.utf8.count <= 1_048_576, text.utf8.count == text.utf16.count,
+           needles.allSatisfy({ $0.utf8.count == $0.utf16.count }) {
+            let bytes = Data(text.lowercased().utf8)
+            guard let hit = needles.compactMap({ bytes.range(of: Data($0.lowercased().utf8)) })
+                .min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
+            // CRLF is one Swift Character. Even ASCII matches can cover only part of it.
+            if let span = Range(NSRange(location: hit.lowerBound, length: hit.count), in: text),
+               span.lowerBound.samePosition(in: text) != nil, span.upperBound.samePosition(in: text) != nil {
+                return span
+            }
+        }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return needles.compactMap { text.range(of: $0, options: options) }
+            .min { $0.lowerBound < $1.lowerBound }
+    }
+
     /// Prefer a complete line containing the first hit. When a single line
     /// is too long, take a word-aligned piece of prose only. Avoid fragments
     /// inside inline destinations, encoded images and editor-only metadata.
@@ -65,11 +86,9 @@ public enum NotePreviewWindow {
             return fragment(text, range: NSRange(location: 0, length: lead.utf16.count), limit: limit) ?? lead
         }
         guard !terms.isEmpty else { return resolvedLead() }
-        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
         let needles = terms.prefix(16).filter { !$0.isEmpty }
         if containsHit(lead, terms: needles) { return resolvedLead() }
-        guard let hit = needles.compactMap({ text.range(of: $0, options: options) })
-            .min(by: { $0.lowerBound < $1.lowerBound }) else { return resolvedLead() }
+        guard let hit = firstHit(in: text, terms: needles) else { return resolvedLead() }
 
         let ns = text as NSString
         let line = ns.lineRange(for: NSRange(hit, in: text))

@@ -196,19 +196,12 @@ public final class NotesService: @unchecked Sendable {
         }.joined(separator: " AND ")
     }
 
-    func untitled(_ limit: Int) throws -> [Note] {
-        try db.query("SELECT * FROM notes WHERE (title = '' OR title IS NULL) AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?", [.integer(Int64(limit))]).map(Self.note)
+    private func untitled<Row: SearchRecord>(_ limit: Int, as type: Row.Type) throws -> [Row] {
+        try db.query("""
+            SELECT \(Row.projection) FROM notes n
+            WHERE (title = '' OR title IS NULL) AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?
+            """, [.integer(Int64(limit))]).map(Row.read)
     }
-
-    static let matchSQL = """
-
-                SELECT n.* FROM notes_fts f
-                JOIN notes n ON n.rowid = f.rowid
-                WHERE notes_fts MATCH ? AND n.deleted_at IS NULL
-                ORDER BY n.updated_at DESC, n.id
-                LIMIT ?
-
-        """
 
     private func idiomMatches(_ query: String, mode: NotesWordMode, useUnicodeWords: Bool) throws -> [Note] {
         let expressions = mode == .any
@@ -229,38 +222,43 @@ public final class NotesService: @unchecked Sendable {
                        useUnicodeWords: useUnicodeWords, requireCompleteReads: false)
     }
 
-    private func searchImpl(_ query: String, limit: Int, mode: NotesWordMode, includeIdiomFields: Bool,
-                            useUnicodeWords: Bool, requireCompleteReads: Bool) throws -> [Note] {
+    private func searchImpl<Row: SearchRecord>(_ query: String, limit: Int, mode: NotesWordMode, includeIdiomFields: Bool,
+                            useUnicodeWords: Bool, requireCompleteReads: Bool) throws -> [Row] {
         guard limit > 0 else { return [] }
         let words = useUnicodeWords ? Self.unicodeWords(query) : Self.cleanWords(query)
         let includeUntitled = words.contains { $0.lowercased() == "untitled" }
-        var rows: [Note] = []
+        var rows: [Row] = []
         var seen = Set<String>()
         if mode == .any {
             for term in words {
                 let fts = Self.ftsQuery(term, phrase: false, useUnicodeWords: useUnicodeWords)
                 if fts.isEmpty { continue }
-                let r = try searchRows(fts, limit: max(limit * 3, 100), requireCompleteReads: requireCompleteReads)
-                for n in r.map(Self.note) where seen.insert(n.id).inserted { rows.append(n) }
+                let r: [Row] = try searchRows(fts, limit: max(limit * 3, 100), requireCompleteReads: requireCompleteReads)
+                for n in r where seen.insert(n.id).inserted { rows.append(n) }
             }
         } else {
             let fts = Self.ftsQuery(query, phrase: mode == .phrase, useUnicodeWords: useUnicodeWords)
-            if !fts.isEmpty { rows = try searchRows(fts, limit: limit, requireCompleteReads: requireCompleteReads).map(Self.note) }
+            if !fts.isEmpty { rows = try searchRows(fts, limit: limit, requireCompleteReads: requireCompleteReads) }
             seen = Set(rows.map(\.id))
         }
-        if includeUntitled { for n in try untitled(limit) where seen.insert(n.id).inserted { rows.append(n) } }
+        if includeUntitled { for n in try untitled(limit, as: Row.self) where seen.insert(n.id).inserted { rows.append(n) } }
         let additions = includeIdiomFields ? try idiomMatches(query, mode: mode, useUnicodeWords: useUnicodeWords).filter { seen.insert($0.id).inserted } : []
         if !additions.isEmpty {
-            rows += additions
+            rows += additions.map(Row.project)
             rows.sort { $0.updatedAt == $1.updatedAt ? $0.id < $1.id : $0.updatedAt > $1.updatedAt }
         }
         return Array(rows.prefix(limit))
     }
 
-    private func searchRows(_ expression: String, limit: Int, requireCompleteReads: Bool) throws -> [SQLiteRow] {
+    private func searchRows<Row: SearchRecord>(_ expression: String, limit: Int, requireCompleteReads: Bool) throws -> [Row] {
+        let sql = """
+            SELECT \(Row.projection) FROM notes_fts f JOIN notes n ON n.rowid = f.rowid
+            WHERE notes_fts MATCH ? AND n.deleted_at IS NULL
+            ORDER BY n.updated_at DESC, n.id LIMIT ?
+            """
         let parameters: [SQLiteValue] = [.text(expression), .integer(Int64(limit))]
-        if requireCompleteReads { return try db.query(Self.matchSQL, parameters) }
-        return (try? db.query(Self.matchSQL, parameters)) ?? []
+        if requireCompleteReads { return try db.query(sql, parameters).map(Row.read) }
+        return (try? db.query(sql, parameters).map(Row.read)) ?? []
     }
 
     /// Native quick lookup includes idiom fields/Unicode and refuses misleading partial results.
@@ -1035,17 +1033,77 @@ public enum StickyQuery {
 extension NotesService {
     /// Filter before limiting so older pins can still be found in large libraries.
     public func stickyNotes(matching filter: String, limit: Int = 6) throws -> [Note] {
+        try stickyRows(matching: filter, limit: limit)
+    }
+
+    private func stickyRows<Row: SearchRecord>(matching filter: String, limit: Int) throws -> [Row] {
         guard limit > 0 else { return [] }
         let order = " ORDER BY updated_at DESC, id ASC LIMIT ?"
-        let scope = " FROM notes WHERE pinned = 1 AND deleted_at IS NULL"
+        let scope = " FROM notes n WHERE pinned = 1 AND deleted_at IS NULL"
         if filter.isEmpty {
-            return try db.query("SELECT *" + scope + order, [.integer(Int64(limit))]).map(Self.note)
+            return try db.query("SELECT " + Row.projection + scope + order, [.integer(Int64(limit))]).map(Row.read)
         }
         // Keep matching literal (even for % and _) and avoid loading nonmatching note bodies.
         let fields = "lower(coalesce(title,'') || ' ' || coalesce(content,''))"
         let words = filter.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         guard words.count <= 64 else { return [] }
         let matches = words.map { _ in " AND instr(\(fields),lower(?)) > 0" }.joined()
-        return try db.query("SELECT *" + scope + matches + order, words.map { .text($0) } + [.integer(Int64(limit))]).map(Self.note)
+        return try db.query("SELECT " + Row.projection + scope + matches + order, words.map { .text($0) } + [.integer(Int64(limit))]).map(Row.read)
+    }
+}
+
+/// All quick results follow the same ranking, untitled fallback and idiom
+/// handling as full Notes search. SQL columns come only from these two types.
+private protocol SearchRecord {
+    var id: String { get }
+    var updatedAt: Int64 { get }
+    static var projection: String { get }
+    static func read(_ row: SQLiteRow) -> Self
+    static func project(_ note: Note) -> Self
+}
+
+extension Note: SearchRecord {
+    fileprivate static var projection: String { "n.*" }
+    fileprivate static func read(_ row: SQLiteRow) -> Note { NotesService.note(row) }
+    fileprivate static func project(_ note: Note) -> Note { note }
+}
+
+extension QuickNoteHit: SearchRecord {
+    fileprivate static var projection: String { "n.id,n.updated_at,n.title,n.type,n.tags,n.pinned,n.text_id" }
+    fileprivate static func read(_ row: SQLiteRow) -> Self { Self(NotesService.note(row)) }
+    fileprivate static func project(_ note: Note) -> Self { Self(note) }
+}
+
+extension NotesService {
+    /// Return and a typed command only need IDs and titles. Enrich at most
+    /// one visible page and discard each original document before the next.
+    public func quickNotes(_ query: String, sticky: Bool = false, limit: Int = 6,
+                           detail: QuickNoteDetail = .excerpt) throws -> [QuickNoteHit] {
+        try Task.checkCancellation()
+        guard limit > 0 else { return [] }
+        let count = min(50, limit)
+        return try tx {
+            var hits: [QuickNoteHit] = sticky
+                ? try stickyRows(matching: query, limit: count)
+                : try searchImpl(query, limit: count, mode: .all, includeIdiomFields: true,
+                                 useUnicodeWords: true, requireCompleteReads: true)
+            try Task.checkCancellation()
+            guard detail != .title, !hits.isEmpty else { return hits }
+            let terms = NotePreviewWindow.terms(query)
+            let ids = Self.jsonArray(hits.map(\.id))
+            try db.visitRows("""
+                SELECT n.id, n.type, n.content, n.idiom_term, n.idiom_aliases, n.idiom_meaning
+                FROM json_each(?) item CROSS JOIN notes n ON n.id = item.value
+                WHERE n.deleted_at IS NULL
+                """, [.text(ids)]) { row in
+                    guard !Task.isCancelled else { return false }
+                    if let id = row["id"]?.string, let index = hits.firstIndex(where: { $0.id == id }) {
+                        hits[index].preview = QuickNotePreview(Self.note(row), terms: terms, browse: detail == .browse)
+                    }
+                    return true
+                }
+            try Task.checkCancellation()
+            return hits
+        }
     }
 }
