@@ -39,6 +39,12 @@ For an optional Mac scale check, run `"$mac" --study-73 --pane-scale-74`. Expect
 
 For repeated reader switches, run `"$mac" --study-73 --reader-visits-74`. Expect a `visits` report with 32 checked switches and a 16-switch burst. Two tabs share Psalm 119:12–14 at different positions. The test reads the mounted TextKit selection and position, crosses Strong’s, a study panel, embedded notes, Reading, Focus and Compare, then fires an outgoing reader’s verse callback and a late scroll reflection. Both saved positions must survive the idle checkpoint. It does not measure display latency. Also try switching with Find, the passage picker and Scripture Display open. Check the incoming tab’s controls and confirm the prior popover closes.
 
+## Reader memory on both platforms
+
+On Mac run `"$mac" --study-73 --reader-lifetime-74`. On the dedicated simulator add the lifetime flag to the launch below. Run each in its own process. The fixture creates a disposable workspace, checks 70 mounted positions with their selections, including the destinations of five bursts of 12 rapid requests, and leaves for Notes in the same tab. It checks tab order and identity and samples the actual TextKit objects by weak pointer identity. Repeated copies of the same chapter have equal text and must count separately.
+
+Compare `CYCLE`, `PRESSURE` and `LEFT` in the lifetime report. The third cycle trims inactive caches on Mac and posts the memory warning notification in the simulator. These are simulated signals. On Mac, the fixture posts application-defined events only inside the QA process so AppKit can drain temporary objects even when a script runs without pointer or keyboard input. Compare `BEFORE EVENT` with `LEFT`. A pass requires every sampled reader, coordinator, text storage, layout manager and text container to release. Treat process footprint and resident memory as measurements on this machine, never as a fixed pass threshold or a physical iPhone measurement. This test does not change memory pressure system-wide.
+
 ## iPhone Simulator
 
 Use a checkout prepared with the dedicated simulator's exact UDID. With that simulator booted, build and install the copy.
@@ -59,6 +65,7 @@ The launch above runs the route matrix. For each additional fixture, repeat the 
 | Route matrix | None | `routes` |
 | Reader markers | `--markers-74` | `markers` |
 | Rejected note save and retry | `--draft-74` | `draft` |
+| Reader object lifetime | `--reader-lifetime-74` | `lifetime` |
 | Live viewport | `--live-74` | `live` |
 | History cards | `--cards-74` | `cards` |
 | Paired tabs | `--pairs-74` | `pairs` |
