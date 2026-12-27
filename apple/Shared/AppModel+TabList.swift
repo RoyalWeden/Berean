@@ -85,7 +85,8 @@ extension AppModel {
         var searchDetail: String {
             let position = sameTitleIndex.map { "Tab \($0)" }
             return ([workspaceName, tab.navigationDetail]
-                    + [position, tab.isPinned ? "Pinned" : nil, isCurrent ? "Current" : nil].compactMap { $0 })
+                    + [position, tab.shelfReadingPlace()?.detail, tab.isPinned ? "Pinned" : nil,
+                       isCurrent ? "Current" : nil].compactMap { $0 })
                 .joined(separator: " · ")
         }
     }

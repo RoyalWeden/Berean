@@ -1739,7 +1739,7 @@ struct TabCardsSheet: View {
                                 .fixedSize()
                         }
                     }
-                    TabCardPreview(tab: tab, style: .list)
+                    TabCardPreview(tab: tab, style: .list, copyNumber: sameTitleIndex)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -1773,17 +1773,20 @@ struct TabCardsSheet: View {
             if !isSelecting { Button(tab.isPinned ? "Unpin" : "Pin") { app.togglePin(tab.id) }.tint(.orange) }
         }
         .contextMenu { if !isSelecting { tabMenu(tab) } } preview: {
-            if !isSelecting { peek(tab) }
+            if !isSelecting { peek(tab, copyNumber: sameTitleIndex) }
         }
     }
 
     /// A custom preview keeps UIKit from taking a snapshot of the whole List row.
-    private func peek(_ tab: BereanWorkspace.Tab) -> some View {
+    private func peek(_ tab: BereanWorkspace.Tab, copyNumber: Int?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(tab.documentKind, systemImage: tab.symbol)
                 .font(.subheadline.weight(.medium)).foregroundStyle(tab.tint)
             Text(tab.navigationLabel).font(.headline).lineLimit(3)
-            TabCardPreview(tab: tab, style: .peek)
+            TabCardPreview(tab: tab, style: .peek, copyNumber: copyNumber)
+            if copyNumber == nil, let place = tab.shelfReadingPlace(), place.hasSelection {
+                Text(place.detail).font(.caption).foregroundStyle(.secondary)
+            }
         }
         .padding(18)
         .frame(width: 278, alignment: .leading)
@@ -1834,10 +1837,7 @@ struct TabCardsSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(tab.navigationLabel).font(.headline).foregroundStyle(.primary)
                         .lineLimit(2).multilineTextAlignment(.leading)
-                    if let sameTitleIndex {
-                        Text("Tab \(sameTitleIndex)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    TabCardPreview(tab: tab, style: .grid)
+                    TabCardPreview(tab: tab, style: .grid, copyNumber: sameTitleIndex)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12)
@@ -1875,7 +1875,7 @@ struct TabCardsSheet: View {
         }
         .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
         .contextMenu { if !isSelecting { tabMenu(tab) } } preview: {
-            if !isSelecting { peek(tab) }
+            if !isSelecting { peek(tab, copyNumber: sameTitleIndex) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(current ? .isSelected : [])
@@ -2178,19 +2178,31 @@ private struct TabCardPreview: View {
     @ScaledMetric(relativeTo: .subheadline) private var previewFontSize: CGFloat = 14
     let tab: BereanWorkspace.Tab
     let style: Style
+    let copyNumber: Int?
     @State private var loaded: (request: IOSTabExcerpt.Request, excerpt: IOSTabExcerpt)?
 
     var body: some View {
-        let request = IOSTabExcerpt.request(for: tab, app: app)
+        let request = IOSTabExcerpt.request(for: tab, app: app, distinguishCopy: copyNumber != nil)
         let excerpt = loaded?.request == request ? loaded?.excerpt : nil
         let compact = style == .list
         let lines = compact ? (dynamicTypeSize.isAccessibilitySize ? 2 : 1) : style == .peek ? 8 : 3
         VStack(alignment: .leading, spacing: 3) {
-            if let excerpt {
-                if !excerpt.caption.isEmpty && !compact {
-                    Text(excerpt.caption).font(.caption.weight(.medium)).foregroundStyle(tab.tint)
-                        .lineLimit(2)
+            if !compact {
+                let copy = copyNumber.map { "Tab \($0)" }
+                let source = excerpt?.caption ?? ""
+                if copy != nil || !source.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        if let copy {
+                            Text(copy).foregroundStyle(.secondary).fixedSize()
+                        }
+                        if !source.isEmpty {
+                            Text(source).foregroundStyle(tab.tint).lineLimit(2)
+                        }
+                    }
+                    .font(.caption.weight(.medium))
                 }
+            }
+            if let excerpt {
                 let prefix = compact && !excerpt.caption.isEmpty ? excerpt.caption + " · " : ""
                 Text(AttributedString(prefix) + excerpt.text)
                     .font(compact ? .subheadline : tab.tabType == .bible
@@ -2209,7 +2221,7 @@ private struct TabCardPreview: View {
             if style != .peek { try? await Task.sleep(for: .milliseconds(35)) }
             guard !Task.isCancelled else { return }
             let excerpt = await IOSTabExcerpt.load(request, app: app)
-            guard !Task.isCancelled, IOSTabExcerpt.request(for: tab, app: app) == request else { return }
+            guard !Task.isCancelled, IOSTabExcerpt.request(for: tab, app: app, distinguishCopy: copyNumber != nil) == request else { return }
             loaded = (request, excerpt)
         }
     }

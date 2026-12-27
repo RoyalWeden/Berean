@@ -116,6 +116,27 @@ extension BereanWorkspace.Tab {
         liveVerse ?? ReaderViewports.position(in: state, chapter: edition.key)?.verse
     }
 
+    /// Keep the selection in the title. A separate, quieter hint identifies
+    /// where this copy was last read, even if two tabs select the same words.
+    /// Never use a different edition, a Compare column or a chapter opening.
+    func shelfReadingPlace() -> ShelfReadingPlace? {
+        guard tabType == .bible, state[ReaderViewports.field] != nil else { return nil }
+        let reader = BibleState(state)
+        guard !reader.compareMode else { return nil }
+        let edition = ChapterEdition(reader)
+        guard let position = ReaderViewports.position(in: state, chapter: edition.key),
+              position.offset > 1, let verse = position.verse, verse > 0 else { return nil }
+        let number = PsalmSuperscription.readerVerseLabel(verse, bookId: edition.book,
+                                                          chapter: edition.chapter, textId: edition.text)
+        if let selected = reader.verse {
+            let groups = ResolvedPassage.savedVerses(in: state, reader: reader)
+            if groups.contains(verse) || (selected <= verse && verse <= (reader.endVerse ?? selected)) { return nil }
+        }
+        let address = ResolvedPassage(textId: edition.text, bookId: edition.book, chapter: edition.chapter, verse: verse).label
+        guard address != navigationLabel else { return nil }
+        return ShelfReadingPlace(verse: verse, number: number, address: address, hasSelection: reader.verse != nil)
+    }
+
     func matchesShelfSearch(_ terms: [Substring], liveVerse: Int? = nil, metadata: String? = nil) -> Bool {
         guard !terms.isEmpty else { return true }
         let text = metadata ?? navigationSearchText
@@ -145,6 +166,16 @@ extension BereanWorkspace.Tab {
             return terms.allSatisfy { text.localizedStandardContains(String($0)) }
         }
     }
+}
+
+struct ShelfReadingPlace: Equatable {
+    let verse: Int
+    let number: String
+    let address: String
+    let hasSelection: Bool
+
+    var shortLabel: String { hasSelection ? "at v. \(number)" : "v. \(number)" }
+    var detail: String { "Last read at \(address)" }
 }
 
 struct TabSearchField: View {
@@ -204,11 +235,10 @@ struct WorkspaceTabsPage: View {
         let copyNumber = terms.count >= 2 && terms[terms.count - 2].lowercased() == "tab"
             ? terms.last.flatMap { Int($0) }
             : nil
-        let titleTerms = copyNumber == nil ? terms[...] : terms.dropLast(2)
+        let titleTerms = copyNumber == nil ? terms : Array(terms.dropLast(2))
         let matches = tabs.filter { tab in
             guard copyNumber == nil || indices[tab.id] == copyNumber else { return false }
-            let searchable = tab.navigationSearchText
-            return titleTerms.allSatisfy { searchable.localizedStandardContains(String($0)) }
+            return app.matchesOpenTab(tab, terms: titleTerms)
         }
         let recentIDs = session.map { app.recentTabIDs(in: $0.id) } ?? []
         let groups = WorkspaceTabOrder(tabs: matches, recentIDs: recentIDs)
@@ -269,7 +299,8 @@ struct WorkspaceTabsPage: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(tab.navigationLabel).foregroundStyle(.primary).lineLimit(2)
                         let position = indices[tab.id].map { "Tab \($0)" }
-                        let location = tab.studyLocation.flatMap { tab.navigationLabel.contains($0) ? nil : $0 }
+                        let location = tab.shelfReadingPlace()?.detail
+                            ?? tab.studyLocation.flatMap { tab.navigationLabel.contains($0) ? nil : $0 }
                         Text([tab.navigationDetail, location, position].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }

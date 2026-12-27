@@ -29,7 +29,7 @@ struct TabCleanupView: View {
         let terms = query.replacingOccurrences(of: "–", with: "-").split(whereSeparator: \.isWhitespace)
         let matches = tabs.filter { tab in
             (tabType == nil || tab.tabType == tabType)
-                && terms.allSatisfy { tab.navigationSearchText.localizedStandardContains(String($0)) }
+                && app.matchesOpenTab(tab, terms: terms)
         }
         let displayedTabs = review?.selected ?? matches
         let indices = AppModel.sameTitleTabIndices(app.orderedTabs)
@@ -251,7 +251,8 @@ struct TabCleanupView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(tab.navigationLabel).lineLimit(2)
                 let number = indices[tab.id].map { "Tab \($0)" }
-                let detail = [number, tab.navigationDetail].compactMap { $0 }.joined(separator: " · ")
+                let detail = [number, tab.navigationDetail, tab.shelfReadingPlace()?.detail]
+                    .compactMap { $0 }.joined(separator: " · ")
                 Text(detail).font(.caption).foregroundStyle(.secondary)
                 if let original {
                     let kept = indices[original.id].map { "Tab \($0)" } ?? original.navigationLabel

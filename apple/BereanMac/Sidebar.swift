@@ -930,16 +930,37 @@ struct SidebarTabRow: View {
 
     var body: some View {
         let comparing = tab.tabType == .bible && BibleState(tab.state).compareMode
+        let title = tab.navigationLabel
+        let reading = tab.shelfReadingPlace()
         let tabNumber = sameTitleIndex.map { "Tab \($0)" }
         let showsEdition = tab.scriptureEditionLabel == "LXX"
         let badgeWidth: CGFloat = showsEdition ? (tab.isPinned ? 52 : 26) : (tab.isPinned ? 18 : 0)
         HStack(spacing: 8) {
             Image(systemName: comparing ? "rectangle.split.2x1" : tab.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(tab.tint).frame(width: 18)
-            Text(tab.navigationLabel)
+            let name = Text(title)
                 .font(.system(size: 13, weight: isActive ? .medium : .regular))
                 .foregroundStyle(isActive ? .primary : .secondary)
                 .lineLimit(1)
-            Spacer(minLength: 0)
+            Group {
+                if let reading {
+                    // Let the hint go before abbreviating the actual tab title.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            // Measure with the active weight in both states so a
+                            // click cannot make an otherwise fitting hint blink.
+                            Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                .hidden().overlay(alignment: .leading) { name }
+                            Text(reading.shortLabel).font(.system(size: 11).monospacedDigit())
+                                .foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        name
+                    }
+                } else {
+                    name
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let tabNumber {
                 Text(tabNumber)
                     .font(.caption2)
@@ -993,11 +1014,12 @@ struct SidebarTabRow: View {
         .onTapGesture(perform: onSelect)
         .onHover { hovering = $0 }
         .clickableCursor()
-        .help(([tab.navigationLabel, tab.navigationDetail] + [tabNumber].compactMap { $0 }).joined(separator: " · "))
+        .help([title, tab.navigationDetail, reading?.detail, tabNumber].compactMap { $0 }.joined(separator: " · "))
         .animation(.easeOut(duration: 0.12), value: hovering)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
-        .accessibilityLabel(([tab.navigationLabel, tab.navigationDetail] + [tabNumber, tab.isPinned ? "Pinned" : nil].compactMap { $0 }).joined(separator: ", "))
+        .accessibilityLabel([title, tab.navigationDetail, reading?.detail, tabNumber, tab.isPinned ? "Pinned" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
         .accessibilityAction { onSelect() }
     }
 }

@@ -100,10 +100,41 @@ func checkShelfSearch() {
     precondition(matches("Baruch 6:17", letter))
     precondition(!matches("Letter of Jeremiah 6:17", letter))
 
+    // Reading hints describe the saved top line. Keep the selected passage in
+    // the title and preview. Do not borrow the last single reader in Compare.
+    func copyPreview(_ tab: BereanWorkspace.Tab, live: Int? = nil) -> Int? {
+        IOSTabExcerpt.previewVerse(tab, reader: BibleState(tab.state), liveVerse: live, distinguishCopy: true)
+    }
+    precondition(copyPreview(selected) == 2 && preview(selected) == 3)
+    precondition(copyPreview(selected, live: 2) == 2 && copyPreview(selected, live: 1) == 3)
+    precondition(copyPreview(merged) == 4 && copyPreview(psalm) == 5)
+    precondition(copyPreview(wrongChapter) == 5 && copyPreview(compare) == 5)
+    precondition(selected.shelfReadingPlace()?.address == "Psalms 29:2")
+    precondition(selected.shelfReadingPlace()?.shortLabel == "at v. 2")
+    precondition(chapter.shelfReadingPlace()?.shortLabel == "v. 28")
+    precondition(chapter.shelfReadingPlace()?.detail == "Last read at Romans 8:28")
+    precondition(merged.shelfReadingPlace()?.number == "4–5")
+    precondition(psalm.shelfReadingPlace()?.number == "4")
+    precondition(recognitions.shelfReadingPlace()?.address.contains("20:3") == true)
+    precondition(hermas.shelfReadingPlace()?.address.contains("5.2:7") == true)
+    let same = scripture("Romans 8", book: "ROM", chapter: 8, selected: 28, viewport: 28)
+    let unnamed = scripture("One bible", book: "ROM", chapter: 8, viewport: 28)
+    let pair = scripture("Compare", book: "ROM", chapter: 8, viewport: 28, compare: true)
+    precondition(!matches("Romans 8:28", pair))
+    var opening = chapter
+    opening.state = ReaderViewports.updating(chapter.state, chapter: "kjva|ROM|8",
+        position: ReaderViewport(offset: 0, verse: 1)!)
+    var range = scripture("Romans 8", book: "ROM", chapter: 8, selected: 26, viewport: 28)
+    range.state["endVerse"] = .number(29)
+    precondition(copyPreview(range) == 26 && copyPreview(same) == 28)
+    for hidden in [wrongChapter, wrongEdition, compare, pair, opening, same, range, unnamed] {
+        precondition(hidden.shelfReadingPlace() == nil, "unexpected reading hint: \(hidden.title)")
+    }
+
     let note = BereanWorkspace.Tab(id: "draft", spaceId: .notes, type: TabType.note.rawValue, title: "Study draft")
     precondition(matches("draft Notes", note))
     precondition(matches(" ", note))
     precondition(!matches("Study 1:27", note, liveVerse: 27))
-    print("Tab search passed partial references, viewport precedence and isolation, aliases, reader numbering, and existing title and selection matches.")
+    print("Tab search passed partial references, copy excerpts and reading hints, viewport isolation, aliases, reader numbering, and existing title and selection matches.")
 }
 checkShelfSearch()

@@ -18,11 +18,17 @@ struct IOSTabExcerpt {
         text = AttributedString(String(string.prefix(360)))
     }
 
-    /// Quote the selection in the title, even if centering it leaves an
-    /// earlier verse at the top of the reader. Chapter tabs instead resume
-    /// at the reading position. Both addresses remain searchable.
-    static func previewVerse(_ tab: BereanWorkspace.Tab, reader: BibleState, liveVerse: Int?) -> Int? {
-        reader.verse ?? tab.shelfViewportVerse(in: ChapterEdition(reader), liveVerse: liveVerse)
+    /// Ordinarily quote the title's selection. For several copies of the
+    /// same selection, distinguish them by the text at each reading position.
+    /// The caption states exactly which verse supplied the excerpt.
+    static func previewVerse(_ tab: BereanWorkspace.Tab, reader: BibleState, liveVerse: Int?,
+                             distinguishCopy: Bool = false) -> Int? {
+        guard let selected = reader.verse else {
+            return tab.shelfViewportVerse(in: ChapterEdition(reader), liveVerse: liveVerse)
+        }
+        guard distinguishCopy, let place = tab.shelfReadingPlace(),
+              liveVerse == nil || liveVerse == place.verse else { return selected }
+        return place.verse
     }
 
     struct Request: Equatable {
@@ -42,13 +48,13 @@ struct IOSTabExcerpt {
         return drafts.count == 1 ? drafts.first : nil
     }
 
-    static func request(for tab: BereanWorkspace.Tab, app: AppModel) -> Request {
+    static func request(for tab: BereanWorkspace.Tab, app: AppModel, distinguishCopy: Bool = false) -> Request {
         let scripture = tab.tabType == .bible
         let reader = scripture ? BibleState(tab.state) : nil
         let verse = reader.flatMap { state in
             let edition = ChapterEdition(state)
             let liveVerse = app.scriptureReadingPositions[tab.id]?[edition.key]?.verse
-            return previewVerse(tab, reader: state, liveVerse: liveVerse)
+            return previewVerse(tab, reader: state, liveVerse: liveVerse, distinguishCopy: distinguishCopy)
         }
         return Request(tab: tab, notesRevision: tab.tabType == .note ? app.notesRevision : 0,
                        draftRevision: activeDraft(tab, app: app)?.revision, verse: verse,
@@ -81,6 +87,8 @@ struct IOSTabExcerpt {
                 // navigationLabel already renders the selected reference, even
                 // for singular/plural Psalm titles and folded verse numbers.
                 place = nil
+            } else if state.verse != nil, request.verse == row.verseNum {
+                place = "At verse " + row.readerVerseLabel
             } else if state.verse != nil {
                 // A stale selection fell back to the first available row.
                 place = chapter + ":" + row.readerVerseLabel

@@ -16,7 +16,8 @@ extension BereanWorkspace.Tab {
                   let chapter = state["chapter"]?.numberValue.flatMap(Int.init(exactly:)),
                   (0...9999).contains(chapter) else { return nil }
             let edition = state["translation"]?.stringValue?.string ?? "kjva"
-            let viewport = ReaderViewports.position(in: state, chapter: "\(edition)|\(book)|\(chapter)")
+            let viewport = state["compareMode"]?.boolValue == true ? nil
+                : ReaderViewports.position(in: state, chapter: "\(edition)|\(book)|\(chapter)")
             func verseNumber(_ raw: Double?) -> Int? {
                 guard let number = raw.flatMap(Int.init(exactly:)), (0...999_999).contains(number) else { return nil }
                 return number
