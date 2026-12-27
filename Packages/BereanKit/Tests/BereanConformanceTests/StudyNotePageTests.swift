@@ -112,6 +112,66 @@ import BereanStore
         #expect(try notes.studyNotePage(query: "link").rows.first?.previewSource == "Read ")
     }
 
+    @Test func aHitBelowTheOpeningParagraphGetsOneSmallRichWindow() throws {
+        let filler = String(repeating: "An earlier reflection.\n", count: 4_000)
+        let text = filler + "\nRead **Ωλόγος** and *light* in John 1:1.\n\n" + filler
+        let saved = try notes.create(.init(id: "deep", title: "Study", content: text, verseRef: "JHN.1.3")).note
+        let scope = StudyNotePassage(book: "JHN", chapter: 1, text: "kjva", selected: [3])
+        let leading = StudyNoteRow(saved)
+        for page in [try notes.studyNotePage(query: "ωλόγος"),
+                     try notes.studyNotePage(passage: scope, query: " ΩΛΌΓΟΣ ")] {
+            let row = try #require(page.rows.first)
+            #expect(row.previewSource == leading.previewSource)
+            let hit = try #require(row.matchedSource)
+            #expect(hit.contains("**Ωλόγος** and *light*"))
+            #expect(hit.unicodeScalars.count <= 2_048)
+            #expect(!hit.contains("earlier reflection"))
+        }
+        for page in [try notes.studyNotePage(), try notes.studyNotePage(query: "study"),
+                     try notes.studyNotePage(passage: scope, query: "earlier")] {
+            #expect(page.rows == [leading])
+        }
+        #expect(try notes.one("deep")?.content == text)
+    }
+
+    @Test func aLongSingleParagraphKeepsTheHitAndCompleteCharacters() throws {
+        let padding = String(repeating: "אָב 🍇 ", count: 2_000)
+        let body = padding + "before **wind** after " + padding
+        let selected = NotePreviewWindow.source(body, terms: ["WIND"], limit: 512)
+        #expect(selected.contains("before **wind** after"))
+        #expect(selected.unicodeScalars.count <= 512)
+        #expect(!selected.contains("\u{FFFD}"))
+        let symbol = "🙏🏽"
+        let source = padding + "\n" + symbol + " **Remember**\n"
+        _ = try notes.create(.init(id: "symbol", title: "Prayer", content: source, verseRef: "JHN.1.3"))
+        let scope = StudyNotePassage(book: "JHN", chapter: 1, text: "kjva", selected: [3])
+        let page = try notes.studyNotePage(passage: scope, query: symbol)
+        #expect(page.rows.first?.matchedSource?.contains(symbol) == true)
+        #expect(NotePreviewWindow.terms(symbol) == [symbol])
+        #expect(NotePreviewWindow.terms("  ") == [])
+        #expect(NotePreviewWindow.terms("let there be", phrase: true) == ["let there be"])
+        #expect(NotePreviewWindow.terms(String(repeating: " t", count: 300)).count <= 16)
+    }
+
+    @Test func lateReferencesResolveButAttachmentDataNeverBecomesAProseFragment() {
+        let filler = String(repeating: "x", count: 80_000)
+        let linked = "See [the **Word**][label] today."
+        let definition = "\n\n[label]: berean://verse/JHN.1.1"
+        let earlier = NotePreviewWindow.source(linked + "\n\n" + filler + definition, terms: [], limit: 512)
+        let later = NotePreviewWindow.source(filler + "\n\n" + linked + definition, terms: ["Word"], limit: 512)
+        for value in [earlier, later] {
+            #expect(value.contains("**Word**"))
+            #expect(!value.contains("[label]"))
+            #expect(value.unicodeScalars.count <= 512)
+        }
+        let image = "Before ![photo](data:image/png;base64," + filler + "c21hbGw=) after"
+        #expect(NotePreviewWindow.source(image, terms: ["c21hbGw"], limit: 512) == "Before ")
+        let longLink = "Read [more](https://example.org/" + filler + "destination)"
+        #expect(NotePreviewWindow.source(longLink, terms: ["destination"], limit: 512) == "Read ")
+        #expect(NotePreviewWindow.leading(String(repeating: "q", count: 31) + "👩🏽‍💻", limit: 32) == String(repeating: "q", count: 31))
+        #expect(NotePreviewWindow.source("Hello", terms: ["hello"], limit: 0).isEmpty)
+    }
+
     @Test func onlyRequestedBodiesAreEvaluated() throws {
         _ = try notes.create(.init(id: "a", content: "Visible"))
         _ = try notes.create(.init(id: "b", content: "Offscreen"))
@@ -175,6 +235,7 @@ import BereanStore
         #expect(exact.totalCount == 1)
         #expect(exact.rows.first?.id == "n15")
         #expect(exact.rows.first?.previewSource.count == 2048)
+        #expect(exact.rows.first?.matchedSource?.contains("Ωλόγος!") == true)
         for sort in [StudyNoteSort.created, .modified] {
             let page = try notes.studyNotePage(passage: source, query: "teboo", sort: sort, limit: 32, returningTo: "n15")
             #expect(page.totalCount == 541)

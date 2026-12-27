@@ -34,6 +34,8 @@ public struct StudyNoteRow: Identifiable, Equatable, Sendable {
     public let pinned: Bool
     public let updatedAt: Int64
     public let previewSource: String
+    /// Only supplied for a hit beyond the leading preview of a visible row.
+    public fileprivate(set) var matchedSource: String?
     public var displayTitle: String { title.isEmpty ? "Untitled" : title }
 
     public init(_ note: Note) {
@@ -67,14 +69,7 @@ public struct StudyNoteRow: Identifiable, Equatable, Sendable {
     fileprivate static let previewLimit = 2048
 
     private static func preview(_ source: String) -> String {
-        var prefix = String(source.unicodeScalars.prefix(previewLimit + 1))
-        guard prefix.unicodeScalars.count > previewLimit else { return prefix }
-        prefix.removeLast()
-        if let dangling = prefix.range(of: #"!?\[[^\]\r\n]*(?:\](?:\([^)]*)?)?\z|data:image/[^)]*\z"#,
-                                       options: [.regularExpression, .caseInsensitive]) {
-            prefix.removeSubrange(dangling.lowerBound...)
-        }
-        return prefix
+        NotePreviewWindow.leading(source, limit: previewLimit)
     }
 }
 
@@ -135,7 +130,7 @@ extension NotesService {
                                    params + [.integer(Int64(limit)), .integer(Int64(offset))]).map(studyNoteID)
             }
 
-            return try studyPage(ids: ids, total: total, offset: offset)
+            return try studyPage(ids: ids, total: total, offset: offset, terms: NotePreviewWindow.terms(query))
         }
     }
 
@@ -187,20 +182,54 @@ extension NotesService {
             let index = returningTo.flatMap { target in keys.firstIndex { $0.id == target } }
             let start = StudyNotePage.start(index, limit: limit, fallback: returningTo == nil ? offset : 0)
             let ids = keys.dropFirst(start).prefix(max(0, limit)).map(\.id)
-            return try studyPage(ids: ids, total: keys.count, offset: start)
+            return try studyPage(ids: ids, total: keys.count, offset: start, terms: term.isEmpty ? [] : [term])
         }
     }
 
-    private func studyPage(ids: [String], total: Int, offset: Int) throws -> StudyNotePage {
+    private func studyPage(ids: [String], total: Int, offset: Int, terms: [String]) throws -> StudyNotePage {
         guard !ids.isEmpty else { return StudyNotePage(rows: [], totalCount: total, offset: offset) }
         let length = StudyNoteRow.previewLimit + 1
-        let rows = try db.query("""
+        var deep: [String: Int] = [:]
+        var rows = try db.query("""
             SELECT n.id, n.title, n.text_id, n.verse_ref, n.color, n.pinned, n.updated_at,
                    substr(n.content, 1, \(length)) AS body,
                    CASE WHEN n.type = 'idiom' THEN substr(n.idiom_meaning, 1, \(length)) END AS meaning
             FROM json_each(?) page CROSS JOIN notes n ON n.id = page.value
             WHERE n.deleted_at IS NULL ORDER BY page.key
-            """, [.text(Self.jsonArray(ids))]).map(StudyNoteRow.init)
+            """, [.text(Self.jsonArray(ids))]).enumerated().map { index, data in
+                let row = try StudyNoteRow(data)
+                if !terms.isEmpty,
+                   ((data["body"]?.string?.unicodeScalars.count ?? 0) >= length ||
+                    (data["meaning"]?.string?.unicodeScalars.count ?? 0) >= length),
+                   !NotePreviewWindow.containsHit(row.displayTitle, terms: terms),
+                   !NotePreviewWindow.containsHit(row.previewSource, terms: terms) {
+                    deep[row.id] = index
+                }
+                return row
+            }
+        // Read only the visible rows whose lead cannot explain the match.
+        // No ORDER BY on full documents. Step one row at a time and discard
+        // its original body immediately, in the same read transaction.
+        if !deep.isEmpty {
+            try Task.checkCancellation()
+            try db.visitRows("""
+                SELECT n.id, n.content, CASE WHEN n.type = 'idiom' THEN n.idiom_meaning END AS meaning
+                FROM json_each(?) page CROSS JOIN notes n ON n.id = page.value
+                WHERE n.deleted_at IS NULL
+                """, [.text(Self.jsonArray(Array(deep.keys)))]) { data in
+                    guard !Task.isCancelled, let id = data["id"]?.string, let index = deep[id] else { return false }
+                    for column in ["meaning", "content"] {
+                        guard let source = data[column]?.string else { continue }
+                        let hit = NotePreviewWindow.source(source, terms: terms, limit: StudyNoteRow.previewLimit)
+                        if hit != rows[index].previewSource, NotePreviewWindow.containsHit(hit, terms: terms) {
+                            rows[index].matchedSource = hit
+                            break
+                        }
+                    }
+                    return true
+                }
+            try Task.checkCancellation()
+        }
         return StudyNotePage(rows: rows, totalCount: total, offset: offset)
     }
 }
