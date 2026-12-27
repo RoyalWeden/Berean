@@ -201,7 +201,8 @@ struct StudyPanel: View {
                 }
         case .crossrefs:
             CrossRefsView(bookId: source.book, chapter: source.chapter, verse: source.verse,
-                          textId: source.text, selectedVerses: source.selected, sourceTabID: tabId)
+                          textId: source.text, selectedVerses: source.selected, sourceTabID: tabId,
+                          studyState: app.studyPaneState(for: tabId))
         }
     }
 }

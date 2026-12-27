@@ -14,6 +14,7 @@ struct StudyPaneVisit: Equatable {
     var chapterScope: String?
     var sort: StudyNoteSort?
     var openedNote: String?
+    var references = ReferenceDisclosure()
 }
 
 @MainActor @Observable
@@ -140,7 +141,6 @@ struct StudyWordSelection: Equatable {
 
 /// The Scripture tab's study panel for Notes, Lexicon, and Cross References.
 struct StudyInspector: View {
-    @State private var referenceDisclosure = ReferenceDisclosure()
     #if os(iOS)
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     #endif
@@ -423,7 +423,8 @@ struct StudyInspector: View {
         } else if panel == .crossrefs {
             CrossRefsView(bookId: source.book, chapter: source.chapter, verse: source.verse,
                           textId: source.text, selectedVerses: source.selected,
-                          sourceTabID: tabId, performDestination: performStudyDestination, sharedDisclosure: referenceDisclosure)
+                          sourceTabID: tabId, performDestination: performStudyDestination,
+                          studyState: app.studyPaneState(for: tabId))
         } else {
             StudyLexiconContent(tabId: tabId, reader: st, lexiconKey: selection.slot,
                                 performDestination: performStudyDestination, passage: source)
@@ -447,6 +448,9 @@ struct StudyInspector: View {
         app.focusStudyVerse(verse, in: tabId, selectedVerses: selected)
         #endif
         crossRefSource = "notes"
+        let pane = app.studyPaneState(for: tabId)
+        pane.visit.references.followSelection()
+        pane.visit.references.source = "notes"
         focusTool(.crossrefs)
     }
 }
@@ -491,6 +495,7 @@ extension AppModel {
         guard reader.compareMode || ChapterEdition(reader) == source else { return }
         focusStudyVerse(verse, in: tabID, selectedVerses: selected, source: source, column: column)
         if tool == .notes { resetPassageNoteScope(in: tabID) }
+        if tool == .crossrefs { studyPaneState(for: tabID).visit.references.followSelection() }
         if tool == .lexicon {
             let key = StudyPanelSlots.lexiconKey(in: tab.state)
             if tab.state[key] != nil { clearLexiconEntry(in: tabID, key: key) }

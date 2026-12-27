@@ -3036,7 +3036,10 @@ struct ScriptureView: View {
             return
         }
         #endif
-        if noteLinks { crossRefSource = "notes" }
+        if noteLinks {
+            crossRefSource = "notes"
+            app.studyPaneState(for: tabId).visit.references.source = "notes"
+        }
         app.showPassageStudy(tool, in: tabId, source: source, verse: verse, selected: selectedVerses)
     }
 

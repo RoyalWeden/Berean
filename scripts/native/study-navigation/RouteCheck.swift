@@ -576,6 +576,12 @@ enum StudyRouteCheck {
             expect(false, "failed to open inspector reader")
         }
         #endif
+        let scope = "kjva|JHN|1|2|[2, 4]"
+        let chapterRefs = scope + "|true|notes"
+        panel.visit.references.source = "notes"
+        panel.visit.references.chapterScope = scope
+        panel.visit.references.set(true, verses: [2, 4], scope: chapterRefs)
+        panel.visit.references.mark(.verse(4), scope: chapterRefs)
         let original = panel.visit
         #if os(iOS)
         var leaked = false
@@ -588,6 +594,9 @@ enum StudyRouteCheck {
         #endif
         expect(app.activeTab?.tabType == .note && app.studyPaneVisit(in: target.id) == nil, "editor inherited study state")
         panel.visit.query = "late edit to detached panel"
+        panel.visit.references.source = "classic"
+        panel.visit.references.chapterScope = nil
+        panel.visit.references.set(false, verses: [4], scope: chapterRefs)
         app.goBack()
         expect(app.activeReaderState?.rightPanelOpen == true, "Back lost inspector")
         expect(app.studyPaneVisit(in: target.id) == original, "Back lost note search or held passage")
@@ -599,6 +608,11 @@ enum StudyRouteCheck {
         expect(app.activeTab?.tabType == .note && app.studyPaneVisit(in: target.id) == nil, "editor on Forward inherited notes query")
         app.goBack()
         expect(app.studyPaneVisit(in: target.id) == original, "second Back lost opened note")
+        let restored = app.studyPaneState(for: target.id).visit.references
+        expect(restored.source == "notes" && restored.chapterScope == scope, "Back lost the chapter reference source")
+        expect(restored.destination(in: chapterRefs) == .verse(4) &&
+               restored.mode(for: 4, scope: chapterRefs, first: nil, count: 3) == .open,
+               "reference visit shared mutable groups with a detached panel")
         app.studyPaneState(for: target.id).visit.query = "another query"
         app.openHistory()
         expect(!app.canGoForward, "branch retained abandoned note")

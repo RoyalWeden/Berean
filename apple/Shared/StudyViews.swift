@@ -1543,6 +1543,29 @@ extension StudyCitationExcerpt {
     }
 }
 
+/// The sheet and the inspector can settle at a different size from their
+/// first layout. Give the scroll view a stable row identity to keep visible
+/// until the user takes over. Only restore when mounting a new result set.
+private struct ReferenceReturnPosition: ViewModifier {
+    let target: ReferenceDisclosure.Destination?
+    @State private var position = ScrollPosition(idType: ReferenceDisclosure.Destination.self)
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onAppear {
+                guard let target else { return }
+                switch target {
+                case .verse:
+                    // The group can be taller than the viewport.
+                    position.scrollTo(id: target, anchor: .top)
+                case .link, .mention:
+                    position.scrollTo(id: target, anchor: .center)
+                }
+            }
+    }
+}
+
 struct CrossRefsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -1554,22 +1577,27 @@ struct CrossRefsView: View {
     /// A temporary study preview has its own source. Switching it must not
     /// change the inspector underneath or the next ordinary lookup.
     var previewSource: String?
-    @State private var localSource: String?
     @AppStorage("crossrefSource") private var preferredSource = "tske"
     private var source: String {
-        get { localSource ?? previewSource ?? preferredSource }
+        get { disclosure.source ?? previewSource ?? preferredSource }
         nonmutating set {
-            if previewSource != nil { localSource = newValue }
-            else { preferredSource = newValue }
+            disclosure.source = newValue
+            if previewSource == nil { preferredSource = newValue }
         }
     }
     @State private var loadedReference: String?
     @State private var groups: [ReferenceGroup] = []
-    var sharedDisclosure: ReferenceDisclosure?
+    var studyState: StudyPaneState?
     @State private var localDisclosure = ReferenceDisclosure()
     @State private var retry = 0
 
-    private var disclosure: ReferenceDisclosure { sharedDisclosure ?? localDisclosure }
+    private var disclosure: ReferenceDisclosure {
+        get { studyState?.visit.references ?? localDisclosure }
+        nonmutating set {
+            if let studyState { studyState.visit.references = newValue }
+            else { localDisclosure = newValue }
+        }
+    }
     private var sectionKey: String { "\(selectionKey)|\(showingChapter)|\(source)" }
     private var sourceName: String { source == "notes" ? "My Notes" : source == "classic" ? "Classic" : "TSKe" }
     private var passageTitle: String {
@@ -1579,16 +1607,16 @@ struct CrossRefsView: View {
     }
     @State private var failed = false
     @State private var indirectNotes: [StudyNoteConnections.Source] = []
-    @State private var chapterScopeOverride: String?
 
     private var selectionKey: String {
         "\(textId)|\(bookId)|\(chapter)|\(verse.map(String.init) ?? "chapter")|\(selectedVerses)"
     }
 
     private var hasVerseScope: Bool { verse != nil || !selectedVerses.isEmpty }
-    private var showingChapter: Bool { !hasVerseScope || chapterScopeOverride == selectionKey }
+    private var showingChapter: Bool { !hasVerseScope || disclosure.chapterScope == selectionKey }
     private var scopedVerse: Int? { showingChapter ? nil : verse }
     private var scopedSelection: [Int] { showingChapter ? [] : selectedVerses }
+    private var usesVerseGroups: Bool { showingChapter || scopedSelection.count > 1 }
 
     private struct ReferenceGroup {
         let verse: Int
@@ -1628,7 +1656,6 @@ struct CrossRefsView: View {
 
     var body: some View {
         let reference = "\(sectionKey)|\(source == "notes" ? app.notesRevision : 0)|\(retry)"
-        let usesVerseGroups = showingChapter || scopedSelection.count > 1
         let byVerse = usesVerseGroups ? Dictionary(grouping: groups, by: \.verse) : [:]
         let expandable = Set(byVerse.compactMap { number, groups in
             groups.contains { !$0.rows.isEmpty } ? number : nil
@@ -1644,7 +1671,7 @@ struct CrossRefsView: View {
                 if hasVerseScope {
                     let label = showingChapter ? "Show selected verses" : "Show whole chapter"
                     Button {
-                        chapterScopeOverride = showingChapter ? nil : selectionKey
+                        disclosure.chapterScope = showingChapter ? nil : selectionKey
                     } label: {
                         Label(label, systemImage: showingChapter ? "list.number" : "list.bullet")
                             .labelStyle(.iconOnly)
@@ -1709,7 +1736,13 @@ struct CrossRefsView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if usesVerseGroups {
                             ForEach(byVerse.keys.sorted(), id: \.self) { number in
-                                verseSection(number, groups: byVerse[number] ?? [], first: first)
+                                // One lazy child per verse. Nested sections each start
+                                // at row zero. Flattening them into the outer stack can
+                                // put the first open verse's links under another heading.
+                                VStack(alignment: .leading, spacing: 0) {
+                                    verseSection(number, groups: byVerse[number] ?? [], first: first)
+                                }
+                                .id(ReferenceDisclosure.Destination.verse(number))
                             }
                         } else {
                             groupedReferenceRows(groups)
@@ -1739,18 +1772,24 @@ struct CrossRefsView: View {
                                     .contentShape(.rect)
                                 }
                                 .buttonStyle(.interactivePlain)
+                                .id(ReferenceDisclosure.Destination.mention(note.id))
                                 Divider()
                             }
                         }
                     }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
+                    .scrollTargetLayout()
                 }
+                .modifier(ReferenceReturnPosition(target: disclosure.destination(in: sectionKey)))
                 .id(reference)
             }
         }
         .task(id: reference) { await load(reference) }
-        .onChange(of: selectionKey) { chapterScopeOverride = nil }
+        .onChange(of: selectionKey) { _, key in
+            // A new visit may already have restored its own chapter scope.
+            if let scope = disclosure.chapterScope, scope != key { disclosure.chapterScope = nil }
+        }
     }
 
     private var controlHeight: CGFloat {
@@ -1783,6 +1822,7 @@ struct CrossRefsView: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.interactivePlain)
+            .optionHover()
             .help(allExpanded ? "Collapse all verse groups" : "Expand all verse groups")
         }
         .padding(.horizontal, 12)
@@ -1818,7 +1858,7 @@ struct CrossRefsView: View {
             }
             .buttonStyle(.interactivePlain)
             .accessibilityValue(mode == .preview ? "Preview" : (expanded ? "Expanded" : "Collapsed"))
-            .accessibilityHint("Contains \(count) cross references")
+            .accessibilityHint(count == 1 ? "Contains 1 cross reference" : "Contains \(count) cross references")
             if mode == .open {
                 groupedReferenceRows(groups)
             } else if mode == .preview {
@@ -1848,13 +1888,11 @@ struct CrossRefsView: View {
     }
 
     private func groupedReferenceRows(_ groups: [ReferenceGroup]) -> some View {
-        ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+        ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
             if let heading = group.heading {
                 referenceHeading(heading)
-                referenceRows(group.rows, fromVerse: group.verse)
-            } else {
-                referenceRows(group.rows, fromVerse: group.verse)
             }
+            referenceRows(group.rows, verse: group.verse, section: index)
         }
     }
 
@@ -1867,24 +1905,28 @@ struct CrossRefsView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder private func referenceRows(_ rows: [ReferenceRow], fromVerse: Int) -> some View {
+    @ViewBuilder private func referenceRows(_ rows: [ReferenceRow], verse: Int, section: Int) -> some View {
         if source == "notes" {
             let notes = StudyNoteConnections.Group.grouping(rows.compactMap(\.note))
-            ForEach(Array(notes.enumerated()), id: \.offset) { _, group in
-                personalReferences(group, fromVerse: fromVerse)
+            ForEach(Array(notes.enumerated()), id: \.offset) { index, group in
+                let link = ReferenceDisclosure.Link(verse: verse, section: section, row: index, noteID: group.source.id)
+                personalReferences(group, from: link)
                     .padding(.bottom, 6)
+                    .id(ReferenceDisclosure.Destination.link(link))
                 Divider()
             }
         } else {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                refRow(row, fromVerse: fromVerse)
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                let link = ReferenceDisclosure.Link(verse: verse, section: section, row: index, noteID: nil)
+                refRow(row, from: link)
                     .padding(.vertical, 6)
+                    .id(ReferenceDisclosure.Destination.link(link))
                 Divider()
             }
         }
     }
 
-    private func personalReferences(_ group: StudyNoteConnections.Group, fromVerse: Int) -> some View {
+    private func personalReferences(_ group: StudyNoteConnections.Group, from link: ReferenceDisclosure.Link) -> some View {
         let origin = group.source
         let title = notePreviewExcerpt(origin.title, limit: 120, singleLine: true)
         let passages = group.destinations.map {
@@ -1893,7 +1935,7 @@ struct CrossRefsView: View {
         }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Button { openSourceNote(origin.id) } label: {
+                Button { openSourceNote(origin.id, from: link) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "note.text").foregroundStyle(.secondary)
                         Text(title).font(.body.weight(.semibold)).lineLimit(2)
@@ -1909,13 +1951,13 @@ struct CrossRefsView: View {
                 .help("Open source note")
                 VerseActionsMenu(label: "Passage actions for \(String(title.characters))") {
                     if let first = passages.first, passages.count == 1 {
-                        referenceActions(first, fromVerse: fromVerse, sourceNote: origin.id)
+                        referenceActions(first, from: link, sourceNote: origin.id)
                     } else {
                         ForEach(Array(passages.enumerated()), id: \.offset) { _, passage in
-                            Menu(referenceLabel(passage)) { referenceActions(passage, fromVerse: fromVerse, sourceNote: nil) }
+                            Menu(referenceLabel(passage)) { referenceActions(passage, from: link, sourceNote: nil) }
                         }
                         Divider()
-                        Button("Open Source Note", systemImage: "note.text") { openSourceNote(origin.id) }
+                        Button("Open Source Note", systemImage: "note.text") { openSourceNote(origin.id, from: link) }
                     }
                 }
             }
@@ -1923,9 +1965,9 @@ struct CrossRefsView: View {
                 CrossReferencePreview(text: excerpt.formatted, range: nil)
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) { passageLinks(passages, fromVerse: fromVerse, noteID: origin.id) }
+                HStack(spacing: 6) { passageLinks(passages, from: link, noteID: origin.id) }
                     .fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 0) { passageLinks(passages, fromVerse: fromVerse, noteID: origin.id) }
+                VStack(alignment: .leading, spacing: 0) { passageLinks(passages, from: link, noteID: origin.id) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -1935,9 +1977,9 @@ struct CrossRefsView: View {
         passage.textId == "kjva" ? passage.label : editionMarkedReference(passage.label, textId: passage.textId)
     }
 
-    private func passageLinks(_ passages: [ResolvedPassage], fromVerse: Int, noteID: String) -> some View {
+    private func passageLinks(_ passages: [ResolvedPassage], from link: ReferenceDisclosure.Link, noteID: String) -> some View {
         ForEach(Array(passages.enumerated()), id: \.offset) { _, passage in
-            Button { openReference(passage, fromVerse: fromVerse) } label: {
+            Button { openReference(passage, from: link) } label: {
                 Text(referenceLabel(passage))
                     .font(.callout.weight(.medium))
                     .foregroundStyle(Color.accentColor)
@@ -1949,7 +1991,7 @@ struct CrossRefsView: View {
             }
             .buttonStyle(.interactivePlain)
             .accessibilityHint("Open this passage")
-            .contextMenu { referenceActions(passage, fromVerse: fromVerse, sourceNote: noteID) }
+            .contextMenu { referenceActions(passage, from: link, sourceNote: noteID) }
         }
     }
 
@@ -2019,7 +2061,7 @@ struct CrossRefsView: View {
         }
     }
 
-    private func refRow(_ row: ReferenceRow, fromVerse: Int) -> some View {
+    private func refRow(_ row: ReferenceRow, from link: ReferenceDisclosure.Link) -> some View {
         let passage = ResolvedPassage(textId: row.textId, bookId: row.book, chapter: row.chapter,
                                       verse: row.verse > 0 ? row.verse : nil, endVerse: row.end)
         let preview = AttributedString(VerseDisplay.text(
@@ -2028,7 +2070,7 @@ struct CrossRefsView: View {
         return HStack(alignment: .top, spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
                 Button {
-                    openReference(passage, fromVerse: fromVerse)
+                    openReference(passage, from: link)
                 } label: {
                     HStack {
                         Text(referenceLabel(passage))
@@ -2048,24 +2090,33 @@ struct CrossRefsView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contextMenu { referenceActions(passage, fromVerse: fromVerse, sourceNote: nil) }
+            .contextMenu { referenceActions(passage, from: link, sourceNote: nil) }
             VerseActionsMenu(label: "Actions for \(passage.label), \(textInfo(passage.textId).short)") {
-                referenceActions(passage, fromVerse: fromVerse, sourceNote: nil)
+                referenceActions(passage, from: link, sourceNote: nil)
             }
         }
         .accessibilityElement(children: .contain)
     }
 
-    private func openReference(_ passage: ResolvedPassage, fromVerse: Int, newTab: Bool = false,
+    private func openReference(_ passage: ResolvedPassage, from link: ReferenceDisclosure.Link, newTab: Bool = false,
                                intent: TabOpeningIntent? = nil) {
+        remember(link.returnPoint(grouped: usesVerseGroups))
         openDestination {
             app.recordStudyCrossReference(passage, sourceBook: bookId, chapter: chapter,
-                                          edition: textId, verse: fromVerse > 0 ? fromVerse : nil)
+                                          edition: textId, verse: link.verse > 0 ? link.verse : nil)
             app.visitScripture(passage, reuseTab: !newTab, returningTo: sourceTabID, intent: intent ?? ordinaryOpeningIntent)
         }
     }
 
-    private func openSourceNote(_ id: String) {
+    private func remember(_ destination: ReferenceDisclosure.Destination) {
+        var saved = disclosure
+        saved.source = source
+        saved.mark(destination, scope: sectionKey)
+        disclosure = saved
+    }
+
+    private func openSourceNote(_ id: String, from link: ReferenceDisclosure.Link? = nil) {
+        remember(link?.returnPoint(grouped: usesVerseGroups) ?? .mention(id))
         openDestination { app.openNote(id, fromList: sourceTabID, intent: ordinaryOpeningIntent) }
     }
 
@@ -2080,9 +2131,9 @@ struct CrossRefsView: View {
         action()
     }
 
-    @ViewBuilder private func referenceActions(_ passage: ResolvedPassage, fromVerse: Int, sourceNote: String?) -> some View {
+    @ViewBuilder private func referenceActions(_ passage: ResolvedPassage, from link: ReferenceDisclosure.Link, sourceNote: String?) -> some View {
         Button("Open", systemImage: "arrow.up.right") {
-            openReference(passage, fromVerse: fromVerse)
+            openReference(passage, from: link)
         }
         let clipboard = app.verseClipboard(textId: passage.textId)
         Button("Copy", systemImage: "doc.on.doc") {
@@ -2099,10 +2150,10 @@ struct CrossRefsView: View {
             }
         }
         if let sourceNote {
-            Button("Open Source Note", systemImage: "note.text") { openSourceNote(sourceNote) }
+            Button("Open Source Note", systemImage: "note.text") { openSourceNote(sourceNote, from: link) }
         }
         Button("Open in New Tab", systemImage: "plus.square") {
-            openReference(passage, fromVerse: fromVerse, newTab: true, intent: .newTab)
+            openReference(passage, from: link, newTab: true, intent: .newTab)
         }
     }
 }

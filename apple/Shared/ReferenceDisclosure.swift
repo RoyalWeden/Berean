@@ -1,9 +1,48 @@
-import Observation
+/// Value semantics matter here. A history entry must keep its own choices
+/// after the live reader changes source, collapses a group or leaves the tab.
+/// Store only the scoped controls and last destination, never result bodies.
+struct ReferenceDisclosure: Equatable {
+    /// Each TSKe heading starts at row zero. Note links can move after
+    /// editing, so include the source ID to avoid landing on another note.
+    struct Link: Hashable {
+        let verse: Int
+        let section: Int
+        let row: Int
+        let noteID: String?
 
-/// A preview is neither a collapsed heading nor an instruction to lay out
-/// every row. Store only deliberate changes and only for this inspector.
-@Observable
-final class ReferenceDisclosure {
+        func returnPoint(grouped: Bool) -> Destination {
+            grouped ? .verse(verse) : .link(self)
+        }
+    }
+
+    enum Destination: Hashable {
+        case verse(Int)
+        case link(Link)
+        case mention(String)
+    }
+
+    var source: String?
+    var chapterScope: String?
+    private var lastScope: String?
+    private var lastDestination: Destination?
+
+    /// A fresh verse command follows the new focus. A history replay restores
+    /// the snapshot directly instead of going through this path.
+    mutating func followSelection() {
+        chapterScope = nil
+        lastScope = nil
+        lastDestination = nil
+    }
+
+    mutating func mark(_ destination: Destination, scope: String) {
+        lastScope = scope
+        lastDestination = destination
+    }
+
+    func destination(in scope: String) -> Destination? {
+        lastScope == scope ? lastDestination : nil
+    }
+
     enum Mode: Equatable { case closed, preview, open }
     static let previewLimit = 2
 
@@ -32,15 +71,26 @@ final class ReferenceDisclosure {
         return count <= Self.previewLimit ? .open : .preview
     }
 
-    func set(_ open: Bool, verses: Set<Int>, scope: String) {
+    mutating func set(_ open: Bool, verses: Set<Int>, scope: String) {
         guard !verses.isEmpty else { return }
+        if !open, case .verse(let number) = destination(in: scope), verses.contains(number) {
+            lastScope = nil
+            lastDestination = nil
+        }
         var current = choices[scope] ?? [:]
         for verse in verses { current[verse] = open }
         choices[scope] = current
         order.removeAll { $0 == scope }
         order.append(scope)
         // Keep source switches and short study detours, never reference text.
-        if order.count > 6 { choices.removeValue(forKey: order.removeFirst()) }
+        if order.count > 6 {
+            let oldest = order.removeFirst()
+            choices.removeValue(forKey: oldest)
+            if lastScope == oldest {
+                lastDestination = nil
+                lastScope = nil
+            }
+        }
     }
 
     static func previewVerse(available: Set<Int>, focus: Int?, wholeChapter: Bool) -> Int? {
