@@ -1133,7 +1133,8 @@ struct CompareView: View {
         var presenterFrames = ComparePresenterFrames()
         var userOffset: CGFloat?
         var acknowledgedStamp: UUID?
-        var fingerprint: (key: String, value: String)?
+        var rendering = CompareRenderingCache()
+        var fingerprint: (layout: ComparisonLayout, rendering: String, width: CGFloat, scale: CGFloat, value: String)?
     }
 
     private struct ViewportTaskScope: Equatable {
@@ -2196,14 +2197,13 @@ struct CompareView: View {
                 && $0.bookmarkColumn == column.bookmarkColumn }
     }
 
-    private func independentRenderingKey(compact: Bool) -> String {
-        let properties: JSValue = [
+    private func textRenderingProperties(compact: Bool) -> JSValue {
+        [
             "compare-independent-layout-2", .number(scriptureFontSize), .number(Double(app.lineSpacing)),
             .string(JSString(app.scriptureFontFamily)), .bool(compact), .bool(state.showStrongs), .bool(showVerseNumbers),
             .array(hiddenAnnotations.sorted().map { .string(JSString($0)) }),
             app.wordReplacerEnabled ? app.wordReplacerRuleSet.stored : .bool(false),
         ]
-        return JSON.stableJSON(properties)
     }
 
     private func sharedRenderingKey(_ scope: SharedViewportScope, includingViewportHeight: Bool = true) -> String? {
@@ -2211,16 +2211,14 @@ struct CompareView: View {
         let available = columns.filter { availableColumnIDs.contains($0.id) }
         #if os(macOS)
         let compact = scope.layout == .aligned && compareWidth < CGFloat(available.count) * 280 + 60
-        let weights = available.map { JSValue.number(Double(columnWeights[$0.id] ?? 1)) }
+        let weights = available.map { Double(columnWeights[$0.id] ?? 1) }
         #else
         let compact = true
-        let weights = [JSValue.number(Double(phoneColumnMinimum))]
+        let weights = [Double(phoneColumnMinimum)]
         #endif
-        return JSON.stableJSON([
-            .string(JSString(independentRenderingKey(compact: compact))),
-            .number(Double(compareWidth)), .number(includingViewportHeight ? Double(compareHeight) : 0),
-            .array(available.map { .number(Double($0.id)) }), .array(weights),
-        ])
+        let keys = sharedPrecision.rendering.keys(text: textRenderingProperties(compact: compact),
+            width: Double(compareWidth), height: Double(compareHeight), columns: available.map(\.id), weights: weights)
+        return includingViewportHeight ? keys.viewport : keys.row
     }
 
     private func sharedRowMeasurement(_ address: SharedRowAddress, scope: SharedViewportScope, topMargin: CGFloat = 0) -> some View {
@@ -2247,13 +2245,16 @@ struct CompareView: View {
         // rendering inputs. Floating controls and viewport height affect scroll
         // limits, not that row's layout. The measured row height is also checked
         // before a saved crop is applied; destinations remain clamped to the end.
+        if let last = sharedPrecision.fingerprint, last.layout == scope.layout, last.rendering == rendering,
+           last.width == native.size.width, last.scale == displayScale {
+            return last.value
+        }
         let key = JSON.stableJSON([
             "compare-shared-row-crop-2", .string(JSString(scope.layout.rawValue)), .string(JSString(rendering)),
             .number(Double(native.size.width)), .number(Double(displayScale)),
         ])
-        if let fingerprint = sharedPrecision.fingerprint, fingerprint.key == key { return fingerprint.value }
         let fingerprint = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-        sharedPrecision.fingerprint = (key, fingerprint)
+        sharedPrecision.fingerprint = (scope.layout, rendering, native.size.width, displayScale, fingerprint)
         return fingerprint
     }
 
@@ -2717,16 +2718,22 @@ struct CompareView: View {
         isCurrentLoadedPassage(passage) && loadedComparisonLayout == layout
     }
 
+    // Native scroll samples and the matching row measurement already record a
+    // precise bookmark. A fast flick may then deliver dozens of visibility
+    // callbacks for that same sample. Only refine a pending semantic fallback.
+    private func refineSharedBookmark(_ scope: SharedViewportScope) {
+        guard sharedPrecision.userOffset != nil, restoredSharedScroll == scope, isSharedUserScroll(scope) else { return }
+        saveSharedBookmark(scope)
+    }
+
     private func trackAlignedVerse(_ verse: Int, scope: SharedViewportScope, visible: Bool) {
-        guard isCurrentSharedViewport(scope) else { return }
+        guard visibleAlignedVerses.contains(verse) != visible, isCurrentSharedViewport(scope) else { return }
         if visible {
             visibleAlignedVerses.insert(verse)
         } else {
             visibleAlignedVerses.remove(verse)
         }
-        if restoredSharedScroll == scope, isSharedUserScroll(scope) {
-            saveSharedBookmark(scope)
-        }
+        refineSharedBookmark(scope)
     }
 
     private func independentPanes(_ columns: [CompareColumn], passage: String, compact: Bool) -> some View {
@@ -2737,7 +2744,7 @@ struct CompareView: View {
         let spacing: CGFloat = 12
         #endif
         let scope = viewportScope(passage)
-        let renderingKey = independentRenderingKey(compact: compact)
+        let renderingKey = JSON.stableJSON(textRenderingProperties(compact: compact))
         let taskScope = ViewportTaskScope(viewport: scope, ready: isCurrentLoadedLayout(.independent, passage: passage))
         let presenter = presenterSources(for: .independent)
         return HStack(spacing: spacing) {
@@ -3310,15 +3317,14 @@ struct CompareView: View {
     }
 
     private func trackStackedVerse(_ verse: Int, columnID: Int, scope: SharedViewportScope, visible: Bool) {
-        guard isCurrentSharedViewport(scope) else { return }
+        guard (visibleStackedVerses[columnID]?.contains(verse) ?? false) != visible,
+              isCurrentSharedViewport(scope) else { return }
         if visible {
             visibleStackedVerses[columnID, default: []].insert(verse)
         } else {
             visibleStackedVerses[columnID]?.remove(verse)
         }
-        if restoredSharedScroll == scope, isSharedUserScroll(scope) {
-            saveSharedBookmark(scope)
-        }
+        refineSharedBookmark(scope)
     }
 
     @ViewBuilder private func independentVerseRow(_ row: ChapterVerseRow, column: CompareColumn,

@@ -71,6 +71,42 @@ public enum CompareBookmarkScope: Hashable, Sendable {
     }
 }
 
+/// Compare measures many rows while scrolling. Serialize the display settings
+/// once per layout, even when the word replacement list contains custom rules.
+/// The row key deliberately ignores height so floating controls can move
+/// without invalidating a crop. Whole-viewport offsets still require a match.
+public struct CompareRenderingCache: Sendable {
+    private struct Inputs: Equatable, Sendable {
+        let text: JSValue
+        let width: Double
+        let height: Double
+        let columns: [Int]
+        let weights: [Double]
+    }
+
+    private var last: (inputs: Inputs, row: String, viewport: String)?
+
+    public init() {}
+
+    public mutating func keys(text: JSValue, width: Double, height: Double, columns: [Int],
+                              weights: [Double]) -> (row: String, viewport: String) {
+        let inputs = Inputs(text: text, width: width, height: height, columns: columns, weights: weights)
+        if let last, last.inputs == inputs { return (last.row, last.viewport) }
+
+        // Retain the exact JSON encoding used by existing viewport bookmarks.
+        let style = JSValue.string(JSString(JSON.stableJSON(text)))
+        let order = JSValue.array(columns.map { .number(Double($0)) })
+        let sizes = JSValue.array(weights.map(JSValue.number))
+        func encode(height: Double) -> String {
+            JSON.stableJSON([style, .number(width), .number(height), order, sizes])
+        }
+        let row = encode(height: 0)
+        let viewport = encode(height: height)
+        last = (inputs, row, viewport)
+        return (row, viewport)
+    }
+}
+
 /// The viewport's top edge relative to a raw row. A small negative crop
 /// represents leading padding or the gap immediately before the row.
 public struct CompareBookmarkPrecision: Equatable, Sendable {

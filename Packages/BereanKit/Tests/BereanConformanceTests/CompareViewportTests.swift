@@ -4,6 +4,34 @@ import Foundation
 import Testing
 
 struct CompareViewportTests {
+    @Test func renderingKeysReuseTheExistingFormatAndFollowLayoutChanges() {
+        var cache = CompareRenderingCache()
+        let text: JSValue = ["compare-independent-layout-2", 17, 1.5, "System", true, false, true,
+                             ["supplied"], [["query": "Lord", "replace": "Yehovah"]]]
+        func keys(_ style: JSValue, width: Double = 834, height: Double = 720,
+                  order: [Int] = [0, 2], sizes: [Double] = [0.7, 1.3]) -> (row: String, viewport: String) {
+            cache.keys(text: style, width: width, height: height, columns: order, weights: sizes)
+        }
+        let baseline = keys(text)
+        for _ in 0..<64 {
+            let repeated = keys(text)
+            #expect(repeated.row == baseline.row)
+            #expect(repeated.viewport == baseline.viewport)
+        }
+        let style = JSValue.string(JSString(JSON.stableJSON(text)))
+        #expect(baseline.row == JSON.stableJSON([style, 834, 0, [0, 2], [0.7, 1.3]]))
+        #expect(baseline.viewport == JSON.stableJSON([style, 834, 720, [0, 2], [0.7, 1.3]]))
+        let shorter = keys(text, height: 560)
+        #expect(shorter.row == baseline.row)
+        #expect(shorter.viewport != baseline.viewport)
+        for changed in [keys(text, width: 828), keys(text, order: [2, 0]),
+                        keys(text, sizes: [1, 1]), keys([text, "more rules"])] {
+            #expect(changed.row != baseline.row)
+            #expect(changed.viewport != baseline.viewport)
+        }
+        #expect(keys(text).row == baseline.row)
+    }
+
     private func destination(_ chapter: Int = 1) throws -> CompareBookmarkDestination {
         try #require(CompareBookmarkDestination(textID: "lxx", bookID: "JON", chapter: chapter))
     }
