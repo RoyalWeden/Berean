@@ -175,6 +175,7 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
     first = True
     blocked = {}
     listed_once = False
+    completed_pair = False
     last_unavailable = {}
     pending_phone = None
     while True:
@@ -191,6 +192,7 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
                 print("Xcode discovery unavailable via " + ", ".join(errors), file=sys.stderr)
             return
         listed_once |= len(errors) < 2
+        completed_pair |= not errors
         selected = choose(phones, target)
         if selected and pending_phone and selected.identifier.upper() != pending_phone:
             raise ValueError("A different iPhone appeared while checking the connection. "
@@ -225,8 +227,13 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
         # is running, one full probe can take five seconds or more. Leave
         # the next attempt as much time as this one took, plus some slack.
         # Shorten only the gap, never either scan or the overall deadline.
-        reserve = max(4, finished - started + 0.75)
-        delay = min(2, remaining - reserve)
+        duration = finished - started
+        reserve = max(4, duration + 0.75)
+        # With a busy Xcode, successive passes can each take eight seconds.
+        # Pace starts about six seconds apart when possible. Leave a short
+        # pause after longer scans unless it would crowd out the final pass.
+        gap = min(2, max(0.5, 6 - duration))
+        delay = min(gap, remaining - reserve)
         if delay > 0:
             time.sleep(delay)
         if time.monotonic() >= deadline - 1:
@@ -235,7 +242,11 @@ def discover(target="", wait=35, check=False, listing=False, probe_devices=None)
         raise ValueError("Xcode could not list devices through " + ", ".join(errors)
                          + ". Open Xcode and check Settings → Locations → Command Line Tools.")
     if errors:
-        print("Xcode discovery unavailable via " + ", ".join(errors), file=sys.stderr)
+        if (completed_pair and wait > 0 and remaining <= 0.1
+                and all(error.endswith("(TimeoutExpired)") for error in errors)):
+            print("The last connection check reached the time limit.", file=sys.stderr)
+        else:
+            print("Xcode discovery unavailable via " + ", ".join(errors), file=sys.stderr)
     for phone in phones:
         print(phone.describe(), file=sys.stderr)
         last_unavailable.pop(phone.identifier.upper(), None)

@@ -274,9 +274,9 @@ class PhoneDiscoveryTests(unittest.TestCase):
 
 
 class DiscoveryDeadlineTests(unittest.TestCase):
-    def retry(self, outcome, delay=4.5, final=3.2):
-        # Five slow but successful pairs of read-only scans use 30.5s
-        # (5 * 4.5s plus 4 * 2s). There is still 4.5s to discover this phone.
+    def retry(self, outcome, delay=4.5, final=3.2, schedule=None):
+        # Replay complete discovery passes before the final response.
+        schedule = schedule or [delay] * 5
         now, attempts = 0, []
         locked = dict(IOS, available=False, error=dict(recoverySuggestion="Unlock QA Phone"))
         out, err = io.StringIO(), io.StringIO()
@@ -288,8 +288,8 @@ class DiscoveryDeadlineTests(unittest.TestCase):
         def fake_probe(deadline, blocked):
             attempts.append((now, deadline - now))
             self.assertEqual(deadline, 35)
-            if len(attempts) <= 5:
-                advance(delay)
+            if len(attempts) <= len(schedule):
+                advance(schedule[len(attempts) - 1])
                 return list(xcphones([locked])), []
             if outcome == "omission":
                 advance(1)
@@ -328,6 +328,23 @@ class DiscoveryDeadlineTests(unittest.TestCase):
                 self.assertGreaterEqual(attempts[-1][1], final)
                 self.assertNotIn("TimeoutExpired", diagnostics)
 
+    def test_late_arrival_with_xcode_compiling(self):
+        # Pairs measured during an actual simulator build. An extra two
+        # seconds after each scan can cost the last useful chance to connect.
+        for schedule, final in (([7.84, 8.51, 7.63], 8.6), ([5.2] * 5, 5.1), ([4.95, 4.67, 5.28, 5, 5], 5.4)):
+            with self.subTest(schedule=schedule):
+                selected, diagnostics, attempts = self.retry("ready", final=final, schedule=schedule)
+                self.assertEqual(selected, DEVICE, (attempts, diagnostics))
+                self.assertGreaterEqual(attempts[-1][1], final)
+                self.assertEqual(len(attempts), len(schedule) + 1)
+
+    def test_wait_expiry_after_success_is_not_a_missing_xcode_tool(self):
+        selected, diagnostics, _ = self.retry("timeouts")
+        self.assertEqual(selected, "")
+        self.assertIn("connection check reached", diagnostics)
+        self.assertNotIn("TimeoutExpired", diagnostics)
+        self.assertIn("Unlock QA Phone", diagnostics)
+
     def test_last_scan_does_not_select_a_stale_or_different_device(self):
         for outcome in ("timeouts", "omission"):
             with self.subTest(outcome=outcome):
@@ -336,7 +353,10 @@ class DiscoveryDeadlineTests(unittest.TestCase):
                 self.assertIn("No other phone", diagnostics)
                 self.assertIn("Unlock QA Phone", diagnostics)
                 self.assertNotIn(OTHER, diagnostics)
-                self.assertEqual(len(attempts), 6)
+                # A fast omission leaves room for one more pass. Both
+                # passes report the other phone and must refuse it.
+                self.assertEqual(len(attempts), 7 if outcome == "omission" else 6)
+                self.assertTrue(all(start < 35 for start, _ in attempts))
 
     def test_terminal_timeout_preserves_actionable_error(self):
         selected, diagnostics, _ = self.retry("timeouts")
