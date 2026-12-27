@@ -64,6 +64,30 @@ precondition(deepExcerpt.runs.contains { $0.inlinePresentationIntent?.contains(.
 precondition(deepNote.content.contains("**Λόγος**"))
 let aliasExcerpt = noteSearchPreview(aliases, query: "liberal")
 precondition(aliasExcerpt.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+func browseSnippet(_ note: Note, _ query: String) -> NoteSearchSnippet {
+    let preview = QuickNotePreview(note, terms: NotePreviewWindow.terms(query), browse: true)
+    return NoteSearchSnippet(preview, title: note.title, query: query)
+}
+let beyond = browseSnippet(deepNote, "λόγος")
+precondition(beyond.row == deepExcerpt)
+guard let focused = beyond.context else { fatalError("Long note preview omits its only match") }
+precondition(String(focused.characters) == "Read Λόγος and light by grace.")
+precondition(focused.runs.allSatisfy { $0.link == nil })
+precondition(focused.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true && $0.backgroundColor != nil })
+precondition(browseSnippet(note, "kindness").context == nil)
+precondition(browseSnippet(note, "body").context != nil)
+let headword = browseSnippet(note, "Mercy")
+precondition(headword.context == nil && String(headword.row.characters).contains("Kindness"))
+precondition(browseSnippet(aliases, "liberal").context != nil)
+var paragraph = ordinary
+paragraph.content = String(repeating: "earlier ", count: 80) + "*Café* " + String(repeating: "after ", count: 100)
+let cafe = browseSnippet(paragraph, "cafe")
+guard let nearby = cafe.context else { fatalError("Lower match in a short document needs context") }
+precondition(nearby.characters.count > cafe.row.characters.count && nearby.characters.count <= 350)
+precondition(nearby.runs.contains { $0.inlinePresentationIntent?.contains(.emphasized) == true && $0.backgroundColor != nil })
+let hiddenLink = fixture(body: "[Read here](https://example.test/needle)", meaning: nil)
+precondition(browseSnippet(hiddenLink, "needle").context == nil)
+print("Palette preview shows rich deep matches before the beginning, without duplicating early text PASS")
 print("Notes search renders short rich matches in long documents and alternate idiom forms PASS")
 print("Actual-source Notes share/print, query-relevant rich idiom excerpts, independent fences, reference offsets and HTML safety PASS")
 

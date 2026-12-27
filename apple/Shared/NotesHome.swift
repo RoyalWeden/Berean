@@ -89,31 +89,55 @@ struct NotesFolderScrollContext: Hashable {
 func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) -> AttributedString {
     let terms = NotePreviewWindow.terms(query, phrase: mode == .phrase)
     let preview = QuickNotePreview(note, terms: terms)
-    return noteSearchPreview(preview, title: note.title, query: query, mode: mode, terms: terms)
+    return NoteSearchSnippet(preview, title: note.title, query: query, mode: mode, terms: terms).row
 }
 
 func noteSearchPreview(_ hit: QuickNoteHit, query: String) -> AttributedString {
     guard let preview = hit.preview else { return AttributedString() }
-    return noteSearchPreview(preview, title: hit.title, query: query, mode: .all, terms: NotePreviewWindow.terms(query))
+    return NoteSearchSnippet(preview, title: hit.title, query: query).row
 }
 
-private func noteSearchPreview(_ preview: QuickNotePreview, title: String, query: String,
-                               mode: NotesWordMode, terms: [String]) -> AttributedString {
-    // Compare after rendering so a hidden Markdown destination cannot
-    // displace the meaning or alternate spelling the reader searched for.
-    var best: AttributedString?
-    var bestScore = 0
-    for window in preview.candidates {
-        let rich = notePreviewExcerpt(window, singleLine: true)
-        let plain = String(rich.characters)
-        let score = terms.filter { plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.count
-        guard score > bestScore else { continue }
-        best = rich
-        bestScore = score
-        if bestScore == terms.count { break }
+/// Reuse one render for the list and the Mac's wider preview. When the hit
+/// is already near the top, let the formatted document speak for itself.
+struct NoteSearchSnippet {
+    let row: AttributedString
+    let context: AttributedString?
+
+    init(_ preview: QuickNotePreview, title: String, query: String, mode: NotesWordMode = .all,
+         terms: [String]? = nil) {
+        let terms = terms ?? NotePreviewWindow.terms(query, phrase: mode == .phrase)
+        // Compare rendered text. Markdown destinations shouldn't win over visible prose.
+        var best: (source: String, text: AttributedString)?
+        var bestScore = 0
+        for window in preview.candidates {
+            let rich = notePreviewExcerpt(window, singleLine: true)
+            let plain = String(rich.characters)
+            // An idiom's headword often repeats the title verbatim.
+            if plain.caseInsensitiveCompare(title) == .orderedSame { continue }
+            let score = terms.filter { plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.count
+            guard score > bestScore else { continue }
+            best = (window, rich)
+            bestScore = score
+            if bestScore == terms.count { break }
+        }
+        guard let best, let match = noteMatchedText(best.text, query: query, mode: mode, excerpt: true) else {
+            row = notePreviewExcerpt(preview.lead, limit: 240, singleLine: true, skippingFirstLineMatching: title)
+            context = nil
+            return
+        }
+        row = match
+        guard let first = preview.sections.first else { context = nil; return }
+        // A later section, alternate name or match beyond the opening paragraph
+        // may not even be present in the capped document preview.
+        let opening = String(best.text.characters.prefix(220))
+        if first.hasPrefix(best.source), terms.contains(where: {
+            opening.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }) {
+            context = nil
+        } else {
+            context = noteMatchedText(best.text, query: query, mode: mode, excerpt: true, before: 88, after: 240)
+        }
     }
-    if let best, let match = noteMatchedText(best, query: query, mode: mode, excerpt: true) { return match }
-    return notePreviewExcerpt(preview.lead, limit: 240, singleLine: true, skippingFirstLineMatching: title)
 }
 
 /// Notes home (the existing iPhone NotesHomePage, after Apple Notes; also the Mac Notes home):

@@ -3123,7 +3123,7 @@ func noteNavigationTitle(_ source: String) -> String {
 /// Preserve rich runs when bringing a search hit into the first two lines.
 /// Never hand raw Markdown or an attachment destination to a preview.
 func noteMatchedText(_ source: AttributedString, query: String, mode: NotesWordMode = .all,
-                     excerpt: Bool = false) -> AttributedString? {
+                     excerpt: Bool = false, before: Int = 26, after: Int = 100) -> AttributedString? {
     guard !query.isEmpty, !source.characters.isEmpty else { return nil }
     let terms = NotePreviewWindow.terms(query, phrase: mode == .phrase)
     let plain = String(source.characters)
@@ -3138,8 +3138,8 @@ func noteMatchedText(_ source: AttributedString, query: String, mode: NotesWordM
         text[lower..<upper].foregroundColor = .primary
     }
     guard excerpt else { return text }
-    let start = plain.index(first.lowerBound, offsetBy: -26, limitedBy: plain.startIndex) ?? plain.startIndex
-    let end = plain.index(first.upperBound, offsetBy: 100, limitedBy: plain.endIndex) ?? plain.endIndex
+    let start = plain.index(first.lowerBound, offsetBy: -before, limitedBy: plain.startIndex) ?? plain.startIndex
+    let end = plain.index(first.upperBound, offsetBy: after, limitedBy: plain.endIndex) ?? plain.endIndex
     guard let lower = AttributedString.Index(start, within: text),
           let upper = AttributedString.Index(end, within: text) else { return text }
     return AttributedString(start == plain.startIndex ? "" : "…")

@@ -982,7 +982,7 @@ struct CommandPalette: View {
         let request: BrowseRequest
         var notes: [QuickNoteHit] = []
         var verses: [ScriptureDiscovery.Verse] = []
-        var excerpts: [String: AttributedString] = [:]
+        var snippets: [String: NoteSearchSnippet] = [:]
         var hasMore = false
         var unavailable = false
     }
@@ -1086,7 +1086,8 @@ struct CommandPalette: View {
                 response.notes = Array(matches.prefix(Self.browseLimit))
                 response.hasMore = matches.count > Self.browseLimit
                 for note in response.notes {
-                    response.excerpts[note.id] = noteSearchPreview(note, query: request.keyword)
+                    guard let preview = note.preview else { continue }
+                    response.snippets[note.id] = NoteSearchSnippet(preview, title: note.title, query: request.keyword)
                 }
             } else {
                 response.unavailable = true
@@ -1117,12 +1118,12 @@ struct CommandPalette: View {
                 if note.pinned {
                     return Item(id: "browse-note-\(note.id)", group: "", title: note.rowTitle,
                                 detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "pin.fill",
-                                richExcerpt: response.excerpts[note.id], notePreview: note,
+                                richExcerpt: response.snippets[note.id]?.row, notePreview: note,
                                 actionLabel: "Open Sticky Note") { _ in openWindow.sticky(app, noteID: note.id) }
                 }
                 return Item(id: "browse-note-\(note.id)", group: "", title: note.rowTitle,
                      detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
-                     richExcerpt: response.excerpts[note.id], offersOpenMenu: true, notePreview: note,
+                     richExcerpt: response.snippets[note.id]?.row, offersOpenMenu: true, notePreview: note,
                      opensNewTab: needsNew, actionLabel: needsNew ? "Open in New Tab" : current ? "Change Current Tab" : "Open Note") { inNewTab in
                     app.openNote(note.id, newTab: needsNew || inNewTab, preferActiveTab: sourceTabIsCurrent(mode))
                 }
@@ -1477,7 +1478,7 @@ struct CommandPalette: View {
                             resultList(list, selection: selection, query: query, status: status)
                                 .frame(width: paneWidth)
                             Divider()
-                            notePreview(selected?.notePreview)
+                            notePreview(selected?.notePreview, response: response)
                                 .frame(width: paneWidth)
                                 .clipped()
                         }
@@ -1656,13 +1657,28 @@ struct CommandPalette: View {
         .contextMenu { resultActions(item) }
     }
 
-    @ViewBuilder private func notePreview(_ note: QuickNoteHit?) -> some View {
+    @ViewBuilder private func notePreview(_ note: QuickNoteHit?, response: BrowseResponse?) -> some View {
         if let note {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(notePreviewTitle(note.rowTitle)).font(.title3.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Text(NotesHomeView.dateLabel(note.updatedAt)).font(.caption).foregroundStyle(.secondary)
+                    if let context = response?.snippets[note.id]?.context {
+                        Text(context)
+                            .font(ScriptureFont.font(app.notesFontFamily, size: 14))
+                            .lineSpacing(2)
+                            .padding(.leading, 10)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(.tint.opacity(0.55)).frame(width: 3)
+                            }
+                            .accessibilityLabel(Text("Match. \(Text(context))"))
+                        HStack(spacing: 8) {
+                            Text("Beginning of note").font(.caption).foregroundStyle(.secondary)
+                            Rectangle().fill(.quaternary).frame(height: 1)
+                        }
+                        .padding(.top, 4)
+                    }
                     ForEach(Array((note.preview?.sections ?? []).enumerated()), id: \.offset) { index, source in
                         RichNotePreview(source: source, textId: note.textId, identity: "\(note.id)-\(index)", maxBlocks: 32, interactive: false)
                             .environment(\.openURL, OpenURLAction { _ in .discarded })
@@ -1672,6 +1688,7 @@ struct CommandPalette: View {
                 .padding(14)
             }
             .id(note.id)
+            .id(response?.request.keyword)
             .accessibilityLabel("Note preview")
         } else {
             Text("Note preview").font(.callout).foregroundStyle(.secondary)
