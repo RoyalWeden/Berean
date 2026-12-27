@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC74u.** Switched to lightweight Notes and Trash lists. Preserved long-note search hits and exact whole-note sharing. Added native Kokoro word timing, a deep local voice preset and opt-in audio comparisons. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74s.** The book picker loads its editions together. Opening a Notes search result takes you to a visible match and briefly marks the word. Back and Forward restore your place. Full-library search no longer blocks the screen while it matches the words. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74r.** Go and floating search now load note excerpts in the background. Search in a long note can show text around the match. Opening and returning from Mac study notes preserves the window size. The device command retries more effectively under load. [Evidence](DESIGN-DELIVERY.md).

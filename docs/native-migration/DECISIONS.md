@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74u.** A projection is never an editor baseline. Share and export read full current bodies or fail together. Keep the standard voice catalog intact. The deep preset is local only and has no synced voice ID. Never substitute Apple speech. See [voice evidence](READALOUD-LISTENING-2026-12-26.md). [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74s.** Share one complete startup catalog and close only temporary connections opened to build it. A note search cue belongs to the destination editor and one visit. Use the styled storage’s hidden ranges. Never make the cue a selection, a saved edit or a repeated navigation instruction. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74r.** Choose note destinations by the same ranking for typed Return and delayed results. Keep a synchronous metadata-only fallback. Render bounded excerpts from individual rows off the editor path. Test matches after rendering so hidden URLs do not win. Preserve the document width budget with a content split and account for divider thickness. [Evidence](DESIGN-DELIVERY.md).

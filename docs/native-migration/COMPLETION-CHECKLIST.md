@@ -1,5 +1,7 @@
 # Berean native completion checklist
 
+**December 26 · CC74u.** A 2,000-note synthetic comparison reduced list memory growth from about 130 MiB to 4.3 MiB. Retain thermal, phone, end-to-end playback, licensing and blind listening checks. [Listening procedure](READALOUD-LISTENING-2026-12-26.md). [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74s.** Catalog order and all 19 editions, delayed visible search cue and editor return, canceled queries and retry passed focused checks. Keep long marked-up phrases, real phone install, gesture feel, large-library browsing, full share and print checks open. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74r.** Tested slow phone discovery against timed arrivals, repeated Mac window returns, exact note titles and the one-tab sticky round trip. Keep physical-device detection, low-memory and long-session checks open. [Evidence](DESIGN-DELIVERY.md).

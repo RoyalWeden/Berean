@@ -1,5 +1,7 @@
 # Berean Native Migration — Live Status
 
+**December 26 · CC74u.** Both Notes browsers use lightweight rows and retain full editor/share fidelity. Neural listening and playback state work are active. [Voice checkpoint](READALOUD-LISTENING-2026-12-26.md). [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74s.** The catalog, Go and Notes return paths now have real editor and routing checks on both platforms. The search task discards stale IDs and keeps the existing retry state. Keep physical testing separate. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74r.** A fixed-width Mac study window, more chances to detect a recently connected phone, and asynchronous note lookups are on the draft. Built and tested in synthetic workspaces. The last hosted native run at `568f9ec9` passed. [Evidence](DESIGN-DELIVERY.md).

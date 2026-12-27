@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74u.** Continue the low-register listening tests, same-tab follow, punctuation-aware joins and bounded playback. Verify screen lock, interruptions, VoiceOver and hardware temperature. Check real-world large libraries only with permission and isolated copies. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74s.** Stop reading full bodies for Notes and Trash rows. Measure against the 2,000-note baseline. Verify complete share and print output, deletion confirmation on images or very long whitespace, deep search, idiom meanings, ordering, folder recovery and a stale revision before releasing the change. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74r.** Keep testing rapid Go and palette selection and retry in large mixed-script libraries. Recheck the resizable note pane under Full Screen and narrow splits. On a connected phone try discovery late during a build, preserving the target device through all retries. [Evidence](DESIGN-DELIVERY.md).

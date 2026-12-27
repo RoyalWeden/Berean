@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74u.** Codex owns audio queue, verse follow, memory and signed builds. Claude can perform independent blind listening with shuffled sample names, a long-note sharing and VoiceOver pass, and a Mac external-display Presenter test. Record what actually ran here and update both handoff headers at every break. Coordinate before editing shared files. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74s.** Codex owns lightweight note browsing and memory, then repeated phone gestures and the next signed builds. Claude can check VoiceOver, actual keyboard focus and multi-display Presenter with physical input. Use disposable libraries. Start with HANDOFF, claim files and record evidence, failures and build receipts continuously. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74r.** Claude can independently test real trackpad divider dragging and the standard window controls across displays. Check a large accented or mixed-script Notes import for result latency and direction using disposable data. Codex owns the current startup, search and navigation checks. Append evidence and claim the next scope in HANDOFF before switching tasks. [Evidence](DESIGN-DELIVERY.md).

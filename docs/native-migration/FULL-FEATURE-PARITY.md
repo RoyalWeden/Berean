@@ -1,5 +1,7 @@
 # Full feature parity — original Berean (Electron Mac + Capacitor iPhone) vs native (SwiftUI/AppKit/UIKit)
 
+**December 26 · CC74u.** Notes lists now avoid retaining entire bodies without dropping deep matches or share content. M05–M09 · native timing follows the original chunker. Actual CPU synthesis verified separately. In-app controls, on-device playback and approved distribution remain open. Desktop starts at the first selected row. On phone a multi-verse range ends at the last one. Invalid selections fail closed. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74s.** Cross-app search now opens at visible prose on Mac and iPhone. Tested a deeply nested match, the unmodified body, same-tab gesture return, mixed-script filters and an invalidated index. Match navigation in separate sticky windows and sentences split by hidden markup remain open. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74r.** Exact title, sticky shortcut, full search, cancellation, deep note excerpts and same-tab return have native checks. Legacy storage and editor payloads have not changed. Mac QA verified Back to a verse and the iPhone simulator verified successive swipes through a sticky and a note. [Evidence](DESIGN-DELIVERY.md).
