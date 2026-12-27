@@ -1423,7 +1423,7 @@ struct TabCardsSheet: View {
             .padding(.leading, 14)
             .padding(.trailing, 6)
             .frame(minHeight: dockMetrics.controlHeight)
-            .glassEffectCompat(interactive: true)
+            .readerControlGlass()
 
             if searchFocused {
                 Button("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down") { searchFocused = false }
@@ -1432,7 +1432,7 @@ struct TabCardsSheet: View {
                     .frame(width: 44, height: 44)
                     .contentShape(.circle)
                     .buttonStyle(.interactivePlain)
-                    .glassEffectCompat(interactive: true)
+                    .readerControlGlass()
             } else if (openingCount ?? 0) >= IOSTabShelf.listThreshold || hasQuery || isFiltering {
                 Button("Show Current Tab", systemImage: "scope") { requestCurrentTab(explicit: true) }
                     .labelStyle(.iconOnly)
@@ -1440,7 +1440,7 @@ struct TabCardsSheet: View {
                     .frame(width: dockMetrics.controlHeight, height: dockMetrics.controlHeight)
                     .contentShape(.circle)
                     .buttonStyle(.interactivePlain)
-                    .glassEffectCompat(interactive: true)
+                    .readerControlGlass()
                     .accessibilityHint(hasQuery || isFiltering ? "Clears search and filters" : "Scrolls to the tab you’re reading")
             }
         }

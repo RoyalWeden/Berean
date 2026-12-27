@@ -632,7 +632,7 @@ struct ScriptureSearchView: View {
             .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 3)
             .frame(minHeight: headerControlSize + 6)
             #if os(iOS)
-            .glassEffectCompat(interactive: true)
+            .readerControlGlass()
             #else
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
             #endif
@@ -2301,7 +2301,7 @@ private struct ScriptureSearchScopePicker: View {
             .padding(.leading, 14)
             .padding(.trailing, find.isEmpty ? 14 : 4)
             .frame(minHeight: scopeFindDockHeight)
-            .glassEffectCompat(interactive: true)
+            .readerControlGlass()
 
             if finding {
                 Button { finding = false } label: {
@@ -2311,7 +2311,7 @@ private struct ScriptureSearchScopePicker: View {
                         .contentShape(.circle)
                 }
                 .buttonStyle(.interactivePlain)
-                .glassEffectCompat(interactive: true)
+                .readerControlGlass()
             }
         }
         .padding(.bottom, scopeFindBottomGap)

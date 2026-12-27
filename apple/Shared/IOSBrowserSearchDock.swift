@@ -26,6 +26,8 @@ struct IOSBrowserSearchDockMetrics: DynamicProperty {
     var clearance: CGFloat { controlHeight + bottomGap + 12 }
 }
 
+/// Result titles and highlighted matches move under these controls. Shield
+/// only the capsules, just like the floating controls over Scripture.
 struct IOSModalSearchDock: View {
     let prompt: String
     @Binding var query: String
@@ -63,7 +65,7 @@ struct IOSModalSearchDock: View {
             .padding(.leading, 14)
             .padding(.trailing, query.isEmpty ? 14 : 6)
             .frame(minHeight: metrics.controlHeight)
-            .glassEffectCompat(interactive: true)
+            .readerControlGlass()
 
             if focused {
                 Button("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down") { focused = false }
@@ -72,7 +74,7 @@ struct IOSModalSearchDock: View {
                     .frame(width: 44, height: 44)
                     .contentShape(.circle)
                     .buttonStyle(.interactivePlain)
-                    .glassEffectCompat(interactive: true)
+                    .readerControlGlass()
             }
         }
         .padding(.horizontal, metrics.horizontalPadding)
@@ -114,14 +116,14 @@ struct IOSBrowserSearchDock<Field: View, Trailing: View>: View {
             .padding(.leading, 14)
             .padding(.trailing, 6)
             .frame(minHeight: metrics.controlHeight)
-            .glassEffectCompat(interactive: true)
+            .readerControlGlass()
 
             if focused {
                 IOSBrowserDockButton(title: "Dismiss keyboard", symbol: "keyboard.chevron.compact.down", action: onDismissKeyboard)
             } else {
                 context.moreMenu
                     .buttonStyle(.interactivePlain)
-                    .glassEffectCompat(interactive: true)
+                    .readerControlGlass()
             }
         }
         .padding(.horizontal, metrics.horizontalPadding)
@@ -140,7 +142,7 @@ struct IOSBrowserNavigationDock: View {
             IOSBrowserDockButton(title: "Go to a passage or search", symbol: "magnifyingglass", action: context.onGo)
             context.moreMenu
                 .buttonStyle(.interactivePlain)
-                .glassEffectCompat(interactive: true)
+                .readerControlGlass()
         }
         .frame(minHeight: metrics.controlHeight)
         .padding(.horizontal, metrics.horizontalPadding)
@@ -181,7 +183,7 @@ private struct IOSBrowserDockButton: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.interactivePlain)
-        .glassEffectCompat(interactive: true)
+        .readerControlGlass()
     }
 }
 #endif

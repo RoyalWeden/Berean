@@ -126,7 +126,7 @@ struct GoSheet: View {
                 }
             }
             .padding(.horizontal, 16).frame(minHeight: 52)
-            .glassEffectCompat(interactive: true)
+            .readerControlGlass()
             if trimmed.isEmpty {
                 Text("John 3:16 · Psalm 23 LXX · H3068 · grace")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 6)
