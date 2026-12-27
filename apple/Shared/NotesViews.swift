@@ -12,10 +12,14 @@ struct NoteRowView: View {
     let note: StudyNoteRow
     let query: String
 
+    let passageLabel: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     init(note: Note) { self.init(note: StudyNoteRow(note)) }
-    init(note: StudyNoteRow, query: String = "") {
+    init(note: StudyNoteRow, query: String = "", passageLabel: String? = nil) {
         self.note = note
         self.query = query
+        self.passageLabel = passageLabel
     }
 
     private var edited: Date { Date(timeIntervalSince1970: Double(note.updatedAt) / 1000) }
@@ -28,24 +32,42 @@ struct NoteRowView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Circle().fill(Color.noteColor(note.color)).frame(width: 8, height: 8)
-                let title = notePreviewTitle(note.displayTitle)
-                Text(noteMatchedText(title, query: query) ?? title).font(.headline).lineLimit(1)
-                if note.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary) }
-                Spacer()
-                Text(dateLabel).font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(1).layoutPriority(-1)
+        let title = notePreviewTitle(note.displayTitle)
+        let reference = note.verseRef.map { verseLabel($0, note.textId) }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if note.pinned {
+                    Image(systemName: "pin.fill").font(.caption)
+                        .foregroundStyle(.secondary).accessibilityLabel("Pinned")
+                }
+                if !note.color.isEmpty && note.color != "blue" {
+                    Circle().fill(Color.noteColor(note.color)).frame(width: 7, height: 7)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+                }
+                Text(noteMatchedText(title, query: query) ?? title)
+                    .font(.body.weight(.medium))
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: 0)
+                    Text(dateLabel).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                }
             }
-            if let ref = note.verseRef { Text(verseLabel(ref, note.textId)).font(.caption).foregroundStyle(.tint) }
+            if let reference, reference != passageLabel, reference != String(title.characters) {
+                Text(reference).font(.footnote.weight(.medium)).foregroundStyle(.tint)
+            }
             if !note.previewSource.isEmpty {
                 let text = notePreviewExcerpt(note.previewSource, limit: query.isEmpty ? 200 : nil, singleLine: true)
-                Text(noteMatchedText(text, query: query, excerpt: true) ?? text)
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                if !text.characters.isEmpty, !text.characters.elementsEqual(title.characters) {
+                    Text(noteMatchedText(text, query: query, excerpt: true) ?? text)
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            if typeSize.isAccessibilitySize {
+                Text(dateLabel).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
     }
 }
 
@@ -3498,6 +3520,8 @@ private struct StudyNoteMatches: View {
     let opening: String?
     let open: (String) -> Void
     let scroll: ScrollViewProxy
+    let passageLabel: String?
+    let emptyAction: (label: String, run: () -> Void)?
 
     private enum Direction { case initial, earlier, later }
     private static let pageSize = 32
@@ -3521,7 +3545,7 @@ private struct StudyNoteMatches: View {
             LazyVStack(alignment: .leading, spacing: 6) {
                 ForEach(rows) { row in
                     Button { open(row.id) } label: {
-                        NoteRowView(note: row, query: request.query)
+                        NoteRowView(note: row, query: request.query, passageLabel: passageLabel)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(.rect)
                     }
@@ -3539,7 +3563,18 @@ private struct StudyNoteMatches: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
                     .accessibilityLabel("Loading notes")
             } else if rows.isEmpty {
-                Text(emptyMessage).font(.callout).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(emptyMessage).font(.callout).foregroundStyle(.secondary)
+                    if let emptyAction {
+                        Button(action: emptyAction.run) {
+                            Label(emptyAction.label, systemImage: request.query.isEmpty ? "list.bullet" : "magnifyingglass")
+                        }
+                        .buttonStyle(OptionButtonStyle())
+                        .foregroundStyle(.tint)
+                    }
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 6)
             } else if let total, first + rows.count < total {
                 let count = first == 0 ? "\(rows.count) of \(total)" : "\(first + 1)–\(first + rows.count) of \(total)"
                 Button { requestPage(.later) } label: {
@@ -3683,6 +3718,9 @@ struct VerseNotesView: View {
     var showNoteCrossReferences: ((Int?, Set<Int>) -> Void)?
     @State private var transient = StudyPaneState()
     @AppStorage("studyNotesSort") private var preferredSort = StudyNoteSort.verse
+    #if os(iOS)
+    private var dockMetrics = IOSBrowserSearchDockMetrics()
+    #endif
 
     private var pane: StudyPaneState { studyState ?? transient }
     private var allNotesScope: Bool { pane.visit.allNotes }
@@ -3763,49 +3801,81 @@ struct VerseNotesView: View {
         return selectedVerses.count > 1 ? "Selected Verses" : "Selected Verse"
     }
 
-    private var panelControlSize: CGFloat {
-        #if os(macOS)
-        28
-        #else
-        44
-        #endif
+    private var filterName: String {
+        if allNotesScope { return "All" }
+        if showingChapter || !hasSelection { return "Chapter" }
+        return selectedVerses.count > 1 ? "Verses" : "Verse"
+    }
+
+    /// Widen in place. Keep the query, sort, original selection and reader tab.
+    private func recovery(for request: StudyNoteMatches.Request) -> (label: String, run: () -> Void)? {
+        guard allowsChapterScope else { return nil }
+        if !allNotesScope, hasSelection, !showingChapter {
+            let title = request.query.isEmpty ? "Show Chapter Notes" : "Search This Chapter"
+            return (title, { scope.wrappedValue = .chapter })
+        }
+        guard !request.query.isEmpty else { return nil }
+        if !allNotesScope { return ("Search All Notes", { scope.wrappedValue = .all }) }
+        return ("Clear Search", { studyQuery = "" })
+    }
+
+    private var queryBinding: Binding<String> {
+        Binding(get: { studyQuery }, set: { studyQuery = $0 })
     }
 
     var body: some View {
         let query = request
         VStack(spacing: 0) {
-            if allowsChapterScope { studyNotesSearch }
+            #if os(macOS)
+            if allowsChapterScope && !hasParentTitle && !allNotesScope {
+                Text(passageLabel).font(.headline).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.top, 8)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            #endif
+            noteControls
             // Only jump for a specific result. Binding the scrolling position
             // through nested lazy stacks can pull a manual scroll back to row 1.
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        StudyPanelSection(sectionTitle) {
-                            Button(action: createPassageNote) {
-                                Label(allNotesScope ? "New Note for \(passageLabel)" : "New Note",
-                                      systemImage: "square.and.pencil")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(.rect)
+                        StudyNoteMatches(request: query, opening: pane.visit.openedNote, open: openNote, scroll: scroll,
+                                         passageLabel: allNotesScope ? nil : passageLabel, emptyAction: recovery(for: query))
+                        if query.query.isEmpty, !allNotesScope {
+                            if allowsChapterScope {
+                                StudyPassageTags(bookId: bookId, chapter: chapter, textId: textId,
+                                                 verse: scopedVerse, selectedVerses: scopedSelection)
                             }
-                            .buttonStyle(OptionButtonStyle())
-                            .accessibilityLabel("New Note for \(passageLabel)")
-                            .help("New note for \(passageLabel)")
-                            StudyNoteMatches(request: query, opening: pane.visit.openedNote, open: openNote, scroll: scroll)
-                        }
-                        if allowsChapterScope, !allNotesScope {
-                            StudyPassageTags(bookId: bookId, chapter: chapter, textId: textId, verse: scopedVerse, selectedVerses: scopedSelection)
-                        }
-                        if !allNotesScope, let showNoteCrossReferences {
-                            StudyNoteConnections(source: passage, revision: app.notesRevision) {
-                                showNoteCrossReferences(scopedVerse, scopedSelection)
+                            if let showNoteCrossReferences {
+                                StudyNoteConnections(source: passage, revision: app.notesRevision) {
+                                    showNoteCrossReferences(scopedVerse, scopedSelection)
+                                }
                             }
                         }
                     }
-                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+                    .padding(.bottom, 12)
                 }
+                #if os(iOS)
+                .contentMargins(.bottom, allowsChapterScope ? dockMetrics.clearance : 0, for: .scrollContent)
+                .scrollDismissesKeyboard(.interactively)
+                #endif
                 .id(query)
             }
         }
+        #if os(iOS)
+        // The result list can run underneath the field, including in a medium sheet.
+        // Keep field focus and the keyboard independent of the result's identity.
+        .overlay(alignment: .bottom) {
+            if allowsChapterScope {
+                IOSModalSearchDock(prompt: allNotesScope ? "Search All Notes" : "Search Notes",
+                                   query: queryBinding, metrics: dockMetrics)
+            }
+        }
+        #endif
         .onChange(of: scopeKey) { _, key in
             if pane.visit.chapterScope != key { pane.visit.chapterScope = nil }
         }
@@ -3827,46 +3897,64 @@ struct VerseNotesView: View {
         openNote(id)
     }
 
-    private var chapterToggle: some View {
-        Button {
-            scope.wrappedValue = showingChapter ? .passage : .chapter
-        } label: {
-            Label(showingChapter ? "Show Selected Verse Notes" : "Show Chapter Notes",
-                  systemImage: showingChapter ? "list.number" : "list.bullet")
-                .labelStyle(.iconOnly)
-                .frame(width: panelControlSize, height: panelControlSize)
-                .optionHover(active: showingChapter)
+    private var noteControls: some View {
+        HStack(spacing: 6) {
+            if allowsChapterScope {
+                #if os(macOS)
+                studyNotesSearch
+                #else
+                studyNotesMenu
+                Spacer(minLength: 0)
+                #endif
+            } else {
+                Text(passageLabel).font(.headline).lineLimit(2).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+            }
+            Button(action: createPassageNote) {
+                Label("New Note for \(passageLabel)", systemImage: "square.and.pencil")
+                    .labelStyle(.iconOnly)
+                    #if os(macOS)
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 30, height: 30)
+                    .optionHover()
+                    #else
+                    .font(.body.weight(.medium))
+                    .frame(width: 44, height: 44)
+                    #endif
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.interactivePlain)
+            .clickableCursor()
+            .help("New note for \(passageLabel)")
         }
-        .buttonStyle(.interactivePlain)
-        .help(showingChapter ? "Show selected verse notes" : "Show chapter notes")
+        .padding(.horizontal, 12)
+        #if os(macOS)
+        .padding(.vertical, 6)
+        #endif
     }
 
+    #if os(macOS)
     private var studyNotesSearch: some View {
         HStack(spacing: 4) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField(allNotesScope ? "Search All Notes" : "Search Notes", text: Binding(get: { studyQuery }, set: { studyQuery = $0 }))
+            TextField("Search Notes", text: queryBinding)
                 .textFieldStyle(.plain)
-                #if os(macOS)
                 .onExitCommand { studyQuery = "" }
-                #endif
             if !studyQuery.isEmpty {
                 Button("Clear Search", systemImage: "xmark.circle.fill") { studyQuery = "" }
                     .labelStyle(.iconOnly)
                     .foregroundStyle(.secondary)
-                    .frame(width: panelControlSize, height: panelControlSize)
-                    .optionHover()
                     .buttonStyle(.interactivePlain)
+                    .frame(width: 24, height: 26)
+                    .optionHover()
             }
-            if hasSelection, !allNotesScope { chapterToggle }
             studyNotesMenu
         }
-        .font(.subheadline)
         .padding(.leading, 10).padding(.trailing, 4)
-        .frame(minHeight: 36)
-        .background(.quaternary, in: .rect(cornerRadius: 9))
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
+        .frame(minHeight: 34)
+        .background(.quaternary, in: .rect(cornerRadius: 10))
     }
+    #endif
 
     private var studyNotesMenu: some View {
         Menu {
@@ -3888,15 +3976,31 @@ struct VerseNotesView: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            Label("Notes Options", systemImage: "line.3.horizontal.decrease")
-                .labelStyle(.iconOnly)
-                .frame(width: panelControlSize, height: panelControlSize)
-                .contentShape(.rect)
+            HStack(spacing: 5) {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .accessibilityHidden(true)
+                #if os(macOS)
+                Text(filterName).font(.callout.weight(.medium))
+                #else
+                Text(sectionTitle).font(.subheadline.weight(.semibold))
+                    .lineLimit(2).truncationMode(.middle)
+                #endif
+            }
+            #if os(macOS)
+            .padding(.horizontal, 6)
+            .frame(height: 26)
+            #else
+            .padding(.horizontal, 7)
+            .frame(minHeight: 44)
+            #endif
+            .contentShape(.rect)
         }
         .menuStyle(.borderlessButton)
-        .optionHover(active: allNotesScope || studySort != .verse)
         .menuIndicator(.hidden)
+        #if os(macOS)
         .fixedSize()
+        .optionHover(active: allNotesScope || showingChapter || studySort != .verse)
+        #endif
         .clickableCursor()
         .help("Notes scope and sort")
         .accessibilityLabel("Notes Options")
