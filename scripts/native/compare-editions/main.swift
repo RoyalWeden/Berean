@@ -17,6 +17,31 @@ import BereanReference
         let resolved = CompareColumn.resolved(in: fresh)
         precondition(resolved.count == 1 && resolved[0].record == saved.objectValue)
         precondition(resolved[0].text == "lxx" && resolved[0].isPinned)
+        // An older LXX column can store Baruch 6 and display Letter of
+        // Jeremiah 1. Its viewport keeps the raw key, while selection follows
+        // the displayed address and exactly one column with the original ID.
+        var aliases = fresh
+        let columnID = UUID()
+        var source = JSValue(dictionaryLiteral: ("textId", "lxx"), ("bookId", "BAR"), ("chapter", 6)).objectValue!
+        source[CompareViewports.columnIDField] = .string(JSString(columnID.uuidString))
+        aliases["compareColumns"] = .array([.object(source)])
+        let displayed = CompareColumn.resolved(in: aliases)[0]
+        let selection = displayed.selectionBookmarkColumn!
+        precondition(selection.destination.bookID == "LJE" && selection.destination.chapter == 1)
+        precondition(displayed.bookmarkColumn?.destination.bookID == "BAR" && displayed.bookmarkColumn?.destination.chapter == 6)
+        precondition(CompareColumn.contains(selection, in: aliases))
+        var other = source
+        other[CompareViewports.columnIDField] = .string(JSString(UUID().uuidString))
+        aliases["compareColumns"] = .array([.object(other), .object(source)])
+        precondition(CompareColumn.contains(selection, in: aliases))
+        aliases["compareColumns"] = .array([.object(other)])
+        precondition(!CompareColumn.contains(selection, in: aliases))
+        aliases["compareColumns"] = .array([.object(source), .object(source)])
+        precondition(!CompareColumn.contains(selection, in: aliases))
+        source["chapter"] = .number(2)
+        aliases["compareColumns"] = .array([.object(source)])
+        precondition(!CompareColumn.contains(selection, in: aliases))
+        print("Displayed aliases, stored bookmarks, reordered columns and ambiguous selection owners passed.")
         let bible = BibleService(resolvePath: { text in
             let name = text == "lxx" ? "lxx_brenton" : text
             return URL(fileURLWithPath: "data/\(name).db").path
