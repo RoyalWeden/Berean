@@ -933,11 +933,11 @@ extension Reference {
     /// Keep the volume and chapter together in the narrow floating picker.
     /// Only the presentation changes. Copy and navigation keep the full reference.
     static func phonePassageTitle(_ bookId: String, _ chapter: Int, textId: String) -> String {
-        if textId == "recog_clement", bookId.hasPrefix("RCL"),
-           let book = Int(bookId.dropFirst(3)), (1...10).contains(book) {
-            return "Recognitions\nBook \(book) · Ch. \(displayChapterString(bookId, chapter))"
+        guard let section = workSectionLabel(bookId, chapter: chapter, textId: textId) else {
+            return readerChapterLabel(bookId, chapter, textId: textId)
         }
-        return readerChapterLabel(bookId, chapter, textId: textId)
+        let work = isHermasBook(bookId) ? "Hermas" : "Recognitions"
+        return "\(work)\n\(section)"
     }
     #endif
 

@@ -629,7 +629,7 @@ struct IOSRootView: View {
                     .frame(minWidth: 44, minHeight: 44)
             }
             .padding(.leading, 12)
-            .glassEffectCompat(interactive: true, backingOpacity: ReaderFloatingControls.dockBackingOpacity)
+            .readerControlGlass()
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, alignment: .center)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { archiveNoticeHeight = $0 }
@@ -648,7 +648,7 @@ struct IOSRootView: View {
         .buttonStyle(.interactivePlain)
         .padding(.horizontal, 12)
         .padding(.vertical, ReaderFloatingControls.dockSurfacePadding)
-        .glassEffectCompat(interactive: true, backingOpacity: readerEdition == nil ? 0 : ReaderFloatingControls.dockBackingOpacity)
+        .glassEffectCompat(interactive: true, backingOpacity: readerEdition == nil ? 0 : ReaderFloatingControls.readerBackingOpacity)
         .frame(maxWidth: 260)
         .padding(.horizontal, 14)
         .padding(.vertical, ReaderFloatingControls.dockOuterPadding)

@@ -1014,7 +1014,7 @@ struct ScriptureView: View {
                     .frame(width: 44, height: 44).contentShape(.circle)
             }
             .buttonStyle(.interactivePlain)
-            .glassEffectCompat(interactive: true)
+            .readerControlGlass()
             .accessibilityLabel("Back to note \(back.title)")
             .accessibilityIdentifier("reader-return-note")
             .opacity(app.readerChromeHidden ? 0 : 1)
@@ -1849,7 +1849,7 @@ struct ScriptureView: View {
                 .glassEffectCompat()
                 #else
                 .tint(.primary)
-                .glassEffectCompat(interactive: true, backingOpacity: ReaderFloatingControls.dockBackingOpacity)
+                .readerControlGlass()
                 #endif
                 .padding(.horizontal, 8)
                 .padding(.bottom, ReaderFloatingControls.bottomPadding)
@@ -2680,6 +2680,8 @@ struct ScriptureView: View {
                 .font(.caption2.weight(.medium)).foregroundColor(.secondary)
             Text("\(title)\(edition)")
                 .lineLimit(2)
+                .minimumScaleFactor(0.84)
+                .truncationMode(.middle)
                 .multilineTextAlignment(.center)
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
             .contentShape(.rect)
@@ -3210,6 +3212,16 @@ extension View {
         modifier(ReaderGlassCapsule(interactive: interactive, backingOpacity: backingOpacity))
     }
 
+    /// Shield just the control. Verse text can scroll behind the spaces between
+    /// buttons, including in Compare and when Find is open over a selection.
+    func readerControlGlass() -> some View {
+        #if os(iOS)
+        glassEffectCompat(interactive: true, backingOpacity: ReaderFloatingControls.readerBackingOpacity)
+        #else
+        glassEffectCompat(interactive: true)
+        #endif
+    }
+
     /// macOS: the passage pill and text button already say where the reader is, so the window title is kept for the
     /// Window menu / Mission Control but not drawn in the toolbar (as in the existing app's toolbar).
     @ViewBuilder func navigationSubtitleCompat(_ s: String) -> some View {
@@ -3307,7 +3319,7 @@ extension ScriptureView {
                     .frame(maxWidth: 240)
                     .buttonStyle(.interactivePlain)
                     .padding(.horizontal, 8)
-                    .glassEffectCompat(interactive: true)
+                    .readerControlGlass()
                     // Tucked away while reading downward (fades and lifts; the nav bar keeps its height so text never jumps).
                     .opacity(app.readerChromeHidden ? 0 : 1)
                     .offset(y: app.readerChromeHidden ? -12 : 0)
@@ -3341,7 +3353,7 @@ extension ScriptureView {
                     .contentShape(.rect)
             }
             .buttonStyle(.interactivePlain)
-            .glassEffectCompat(interactive: true)
+            .readerControlGlass()
             .contextMenu { wordLookupMenu(st) }
             .opacity(app.readerChromeHidden ? 0 : 1)
             .offset(y: app.readerChromeHidden ? -12 : 0)
@@ -3365,7 +3377,7 @@ extension ScriptureView {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.interactivePlain)
-                .glassEffectCompat(interactive: true)
+                .readerControlGlass()
                 .opacity(app.readerChromeHidden ? 0 : 1)
                 .offset(y: app.readerChromeHidden ? -12 : 0)
                 .allowsHitTesting(!app.readerChromeHidden)
@@ -3391,7 +3403,7 @@ extension ScriptureView {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.interactivePlain)
-                .glassEffectCompat(interactive: true)
+                .readerControlGlass()
                 .opacity(app.readerChromeHidden ? 0 : 1)
                 .offset(y: app.readerChromeHidden ? -12 : 0)
                 .allowsHitTesting(!app.readerChromeHidden)
@@ -3480,7 +3492,7 @@ extension ScriptureView {
         .padding(.leading, compact ? 8 : 12)
         .padding(.trailing, 5)
         .padding(.vertical, 4)
-        .glassEffectCompat(interactive: true)
+        .readerControlGlass()
         .frame(width: max(0, min(390, availableWidth)))
         .onChange(of: chapterFindFocused) { _, focused in
             if focused, chapterFindAutomatic { chapterFindActivity = UUID() }
@@ -3896,8 +3908,8 @@ enum ReaderFloatingControls {
     static let actionWidth: CGFloat = 44
     static let actionHeight: CGFloat = 44
     static let actionSymbolSize: CGFloat = 18
-    // Match the top controls’ regular glass, with a quiet backing for red-letter readability.
-    static let dockBackingOpacity = 0.52
+    // The same local backing keeps red-letter text out of the title, selection bar and dock.
+    static let readerBackingOpacity = 0.72
     static let dockButtonHeight: CGFloat = 44
     static let dockSurfacePadding: CGFloat = 3
     static let dockOuterPadding: CGFloat = 4

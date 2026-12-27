@@ -979,6 +979,7 @@ struct CompareView: View {
         return options.ids
     }
     @State private var canLinkScrolling = false
+    @State private var explainingMovement: String?
     @State private var compareWidth: CGFloat = 0
     @State private var compareHeight: CGFloat = 0
     @State private var comparisonSafeBottom: CGFloat = 0
@@ -1505,7 +1506,7 @@ struct CompareView: View {
                             .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
                             .tint(.accentColor)
-                            .glassEffectCompat(interactive: true)
+                            .readerControlGlass()
                             .accessibilityAddTraits(.isSelected)
                     }
                 }
@@ -1669,21 +1670,36 @@ struct CompareView: View {
                 .help("Choose another passage to read beside this chapter")
             } else if canShowIndependentPanes(width: compareWidth, count: count) {
                 let linked = canLinkScrolling && syncScrolling
+                let explanation = Binding(get: { explainingMovement == passage && !canLinkScrolling },
+                                          set: { explainingMovement = $0 ? passage : nil })
                 Button {
-                    guard ownsCurrentCompareToolbar(passage), canLinkScrolling else { return }
-                    setSyncScrolling(!syncScrolling)
+                    guard ownsCurrentCompareToolbar(passage) else { return }
+                    if canLinkScrolling { setSyncScrolling(!syncScrolling) }
+                    else { explanation.wrappedValue.toggle() }
                 } label: {
                     movementLabel(linked ? "Linked" : "Independent",
-                                  systemImage: linked ? "link" : "arrow.up.and.down")
+                                  systemImage: !canLinkScrolling ? "info.circle" : linked ? "link" : "arrow.up.and.down")
                 }
                 .buttonStyle(.interactivePlain)
-                .disabled(!canLinkScrolling)
-                .clickableCursor(canLinkScrolling)
+                .clickableCursor()
                 .accessibilityLabel("Compare scrolling")
                 .accessibilityValue(linked ? "Linked" : "Independent")
-                .accessibilityHint(canLinkScrolling ? "Switch between linked and independent scrolling" : "These passages have no matching verses")
-                .help(!canLinkScrolling ? "These passages have no matching verses"
+                .accessibilityHint(canLinkScrolling ? "Switch between linked and independent scrolling" : "Explain why these passages scroll separately")
+                .help(!canLinkScrolling ? "Why these passages scroll separately"
                     : linked ? "Scroll each passage independently" : "Scroll matching verses together")
+                .popover(isPresented: explanation) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Independent scrolling").font(.headline)
+                        Text("These passages have no matching verses. Scroll each column separately, or choose matching passages to link them.")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(16)
+                    .frame(idealWidth: 284, maxWidth: 320)
+                    #if os(iOS)
+                    .presentationCompactAdaptation(.popover)
+                    #endif
+                }
+                .onDisappear { if explainingMovement == passage { explainingMovement = nil } }
             }
         }
     }
@@ -1698,7 +1714,7 @@ struct CompareView: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
             .contentShape(.capsule)
-            .glassEffectCompat(interactive: true)
+            .readerControlGlass()
             #else
             .padding(.horizontal, 8)
             .frame(minHeight: 30)
@@ -3038,6 +3054,9 @@ struct CompareView: View {
     private func columnPassageButton(_ column: CompareColumn) -> some View {
         let chapter = Reference.readerChapterLabel(column.book, column.chapter, textId: column.text)
         let edition = textInfo(column.text)
+        // The adjacent edition identifies the work. Keep the volume and
+        // displayed section visible, including distinct Hermas section maps.
+        let title = Reference.workSectionLabel(column.book, chapter: column.chapter, textId: column.text) ?? chapter
         let selected = selectedPassage?.column == column.id && selectedPassage?.destination == column.historyKey
             && !compareSelection.verses.isEmpty
         let pinned = column.isPinned || !column.follows(state)
@@ -3047,7 +3066,11 @@ struct CompareView: View {
             Text(edition.short).lineLimit(1).truncationMode(.middle)
         }
         .font(.caption.weight(.medium))
+        #if os(iOS)
+        .foregroundStyle(selected ? Color.accentColor : Color.primary.opacity(0.8))
+        #else
         .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+        #endif
         return Button {
             #if os(macOS)
             openColumnPicker(for: column, on: .popover(column.id))
@@ -3057,7 +3080,7 @@ struct CompareView: View {
         } label: {
             #if os(iOS)
             VStack(spacing: 1) {
-                Text(chapter)
+                Text(title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
@@ -3068,7 +3091,7 @@ struct CompareView: View {
             .contentShape(.rect)
             #else
             HStack(spacing: 7) {
-                Text(chapter).fontWeight(.semibold)
+                Text(title).fontWeight(.semibold)
                     .lineLimit(1).truncationMode(.middle)
                 identity.layoutPriority(1)
             }
@@ -3097,13 +3120,14 @@ struct CompareView: View {
             }
             HStack(spacing: 2) {
                 columnPassageButton(column)
+                    .padding(.leading, 7)
                 columnActions(column, columns: columns)
             }
         }
         .frame(maxWidth: 320)
         .buttonStyle(.interactivePlain)
         .padding(.horizontal, 4)
-        .glassEffectCompat(interactive: true)
+        .readerControlGlass()
     }
     #else
     private func macColumnPassageControls(_ column: CompareColumn, columns: [CompareColumn]) -> some View {
@@ -3115,7 +3139,7 @@ struct CompareView: View {
         }
         .buttonStyle(.interactivePlain)
         .padding(.horizontal, 4)
-        .glassEffectCompat(interactive: true)
+        .readerControlGlass()
         .popover(item: columnPickerBinding(for: .popover(column.id)), arrowEdge: .bottom) { opening in
             columnPicker(opening, compact: false)
                 .onDisappear { dismissColumnPicker(opening.id) }
@@ -3664,9 +3688,18 @@ struct CompareView: View {
                 Label(closeColumnTitle(count: configuredColumns.count), systemImage: "xmark")
             }
         } label: {
-            Label("Actions for \(column.label)", systemImage: "ellipsis.circle")
+            #if os(iOS)
+            let icon = "ellipsis"
+            #else
+            let icon = "ellipsis.circle"
+            #endif
+            Label("Actions for \(column.label)", systemImage: icon)
                 .labelStyle(.iconOnly)
+                #if os(iOS)
+                .font(.body.weight(.semibold))
+                #else
                 .foregroundStyle(.secondary)
+                #endif
                 .frame(minWidth: controlSize, minHeight: controlSize)
                 .contentShape(.rect)
         }
@@ -3674,6 +3707,7 @@ struct CompareView: View {
         #if os(macOS)
         .menuIndicator(.hidden)
         #else
+        .tint(.primary)
         .hoverEffect(.highlight)
         #endif
         .help("Column actions")
@@ -3999,7 +4033,7 @@ struct CompareView: View {
         .glassEffectCompat()
         #else
         .tint(.primary)
-        .glassEffectCompat(interactive: true, backingOpacity: ReaderFloatingControls.dockBackingOpacity)
+        .readerControlGlass()
         #endif
         .background {
             GeometryReader { geometry in

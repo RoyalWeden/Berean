@@ -20,6 +20,17 @@ import BereanBible
         #expect(Reference.parse("rec3 2") == nil) // displayed chapters 2–11 do not exist
     }
 
+    @Test func narrowTitlesKeepTheDisplayedVolumeAndEditionSpecificSection() {
+        #expect(Reference.workSectionLabel("RCL10", chapter: 44, textId: "recog_clement") == "Book 10 · Ch. 44")
+        #expect(Reference.workSectionLabel("RCL3", chapter: 2, textId: "recog_clement") == "Book 3 · Ch. 12")
+        #expect(Reference.workSectionLabel("RCL11", chapter: 1, textId: "recog_clement") == nil)
+        #expect(Reference.workSectionLabel("PSA", chapter: 119, textId: "kjva") == nil)
+        #expect(Reference.workSectionLabel("HER_MAN", chapter: 9, textId: "hermas") == "Mandate 5.1")
+        #expect(Reference.workSectionLabel("HER_MAN", chapter: 9, textId: "hermas_taylor") == "Mandate 5.2")
+        #expect(Reference.workSectionLabel("HER_VIS", chapter: 25, textId: "hermas") == "Vision 5")
+        #expect(Reference.workSectionLabel("HER_VIS", chapter: 25, textId: "unknown") == nil)
+    }
+
     @Test func hermasShortSectionsRetainEditionSpecificChapterMaps() {
         for input in ["her vis2 3:1", "hermas vis 2 3:1", "Shepherd of Hermas Vision 2.3:1"] {
             for edition in [HermasText.robertsDonaldson, .taylor] {

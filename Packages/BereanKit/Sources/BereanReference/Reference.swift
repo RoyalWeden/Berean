@@ -215,6 +215,17 @@ public enum Reference {
         return "\(bookName(bookId)) \(num(displayChapter(bookId, chapter)))"
     }
 
+    /// Secondary line for a narrow passage title when the work is already
+    /// identified. This is for display only. Keep storage and copy references intact.
+    public static func workSectionLabel(_ bookId: String, chapter: Int, textId: String) -> String? {
+        if textId == "recog_clement", bookId.hasPrefix("RCL"),
+           let book = Int(bookId.dropFirst(3)), (1...10).contains(book) {
+            return "Book \(book) · Ch. \(num(displayChapter(bookId, Double(chapter))))"
+        }
+        guard isHermasBook(bookId), let edition = HermasText(rawValue: textId) else { return nil }
+        return hermasChapterLabel(bookId, chapter: Double(chapter), hermas: edition)
+    }
+
     /// `formatDottedVerseRef` ("PRO.30.26" → "Proverbs 30:26").
     public static func formatDottedVerseRef(_ ref: String, hermas: HermasText = .robertsDonaldson) -> String {
         let parts = ref.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
