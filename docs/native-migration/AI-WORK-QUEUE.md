@@ -1,5 +1,7 @@
 # Shared Codex and Claude Code work queue
 
+**December 26 · CC74o.** Codex owns crowded-tab cues, memory and the next build. Claude can independently evaluate external-display scroll, real trackpad chapter steps and hardware VoiceOver, Reduce Transparency and Larger Text. Claim files before edits, read HANDOFF first, append evidence and leave the three signed development products ready. Keep PDF deferred and AI out except approved voice work. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74n.** Codex owns Mac toolbar lifetimes and the iPhone Compare motion trace. Claude can independently check physical dark and light glass, larger type, VoiceOver for distinct works, and trackpad momentum. Start from HANDOFF, claim files before editing and record outcomes for the next worker. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74m.** Codex is validating the large-workspace selection path and phone history animation isolation. Claude can check VoiceOver and portrait to landscape transitions in paired studies, plus live phone copy → Back and multi-display Presenter. Coordinate file ownership first. [Evidence](DESIGN-DELIVERY.md).

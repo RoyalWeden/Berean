@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74o.** Give the primary Mac reader toolbar workspace lifetime. Give the document tab lifetime, including Compare columns. Invalidate delayed scroll work and stop a retired view from scheduling checkpoints. Keep secondary panes and layouts containing editors isolated. Compare remains compatible with stored bookmarks. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74n.** Use volume plus displayed section where the edition is already beside the title. Keep full names for accessibility. Explain Independent only on demand. Preserve the scroll relationship explicitly chosen by the reader where linking is supported. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74m.** Observe motion only in the moving view. A memory warning invalidates uncommitted releases. Validate cached addresses against canonical state, never keep another tab payload. Centre rows only if clipped beyond a rounding tolerance. [Evidence](DESIGN-DELIVERY.md).

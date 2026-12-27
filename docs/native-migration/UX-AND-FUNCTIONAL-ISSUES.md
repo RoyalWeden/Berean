@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC74o.** A transient 53-point offset replaced 345 after a rapid Psalm switch. A delayed fixture also caught a retired reader scheduling another save. Protect both the queued restore and the detached clip. Retest real input during restoration. A stable toolbar is only one part of the visible pause. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74n.** Mac dark column titles render correctly in the actual window. Live iPhone simulator control contrast improved. A simulated flick travelled surprisingly far and repeated Mac Scripture tabs still recreate toolbar items. Keep both investigations open. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74m.** Resolved repeated full-screen updates during iPhone history progress and unwanted Mac recentering of visible tabs. Full Mac reader switches can still stall, and a dark iPhone title shows red lettering through the buttons. [Evidence](DESIGN-DELIVERY.md).
