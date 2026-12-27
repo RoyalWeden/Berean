@@ -35,7 +35,7 @@ swiftc -swift-version 6 -module-cache-path "$stage/sidebar-modules" \
 "$stage/sidebar-check"
 ```
 
-For an optional Mac scale check, run `"$mac" --study-73 --pane-scale-74`. Expect a `scale` report with 500 synthetic tabs, 300 validated previews and eight tab switches with unchanged order. Compare the same build configuration, viewport and machine across runs. Whole-process physical footprint and time spent evaluating previews are diagnostic samples. The timings exclude drag event delivery and painting.
+For an optional Mac scale check, run `"$mac" --study-73 --pane-scale-74`. Expect a `scale` report with 500 synthetic tabs, 300 validated previews and eight tab switches with unchanged order. Compare the same build configuration, viewport and machine across runs. Whole-process physical footprint and time spent evaluating previews are diagnostic samples. The timings exclude drag event delivery and painting. The same run then reveals seven near and distant destinations. Each selected row must be fully in view after layout, a visible neighbour must keep its position, and order must remain unchanged. Keep the QA sidebar visible during this check.
 
 ## iPhone Simulator
 

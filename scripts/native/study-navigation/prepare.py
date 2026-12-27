@@ -96,6 +96,13 @@ def prepare(destination, profile, simulator):
         content = replace_once(content, host_call, host_call + probe, canvas.name)
     canvas.write_text(content, encoding="utf-8")
 
+    # The production drag map owns the measured, visible sidebar frames.
+    # A weak reference in the disposable fixture lets us check actual reveal.
+    sidebar = destination / "apple/BereanMac/Sidebar.swift"
+    content = replace_once(sidebar.read_text(encoding="utf-8"), "action: { dragMap.bounds = $0 }",
+                           "action: { StudyPaneCheck.sidebar = dragMap; dragMap.bounds = $0 }", sidebar.name)
+    sidebar.write_text(content, encoding="utf-8")
+
     for relative, anchor in ROOT_ANCHORS.items():
         path = destination / relative
         if path.name == "MacRootView.swift":

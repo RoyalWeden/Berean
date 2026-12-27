@@ -72,6 +72,8 @@ struct StudyPaneProbe: NSViewRepresentable {
 
 @MainActor
 enum StudyPaneCheck {
+    static weak var sidebar: SidebarDragMap?
+
     private typealias Document = StudyPaneDocuments.Document
 
     private static func mounted(_ window: NSWindow, source: Document, target: Document) -> String? {
@@ -183,6 +185,35 @@ enum StudyPaneCheck {
             }
         }
         log("SCALE 500 tabs · 300 previews · 8 switches · footprintKiB=\(footprintKiB())")
+
+        // Test the edges and the middle of the same lazy list. A successful
+        // model selection alone says nothing about the row being visible.
+        for index in [0, 3, 255, 499, 498, 232, 7] {
+            let id = order[index]
+            let priorY = sidebar?.fullyVisible(id) == true ? sidebar?.rows[id]?.minY : nil
+            guard !Task.isCancelled, app.currentSessionId == workspace, app.requestTab(id) else {
+                log("FAIL reveal request \(index)")
+                return
+            }
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(45))
+                if sidebar?.fullyVisible(id) == true { break }
+            }
+            // Let estimated row heights settle before checking the final location.
+            try? await Task.sleep(for: .milliseconds(215))
+            window.contentView?.layoutSubtreeIfNeeded()
+            guard app.currentSessionId == workspace, app.activeTab?.id == id, app.orderedTabs.map(\.id) == order,
+                  let map = sidebar, let rect = map.rows[id], !rect.isEmpty,
+                  map.bounds.insetBy(dx: 0, dy: -0.5).contains(rect) else {
+                log("FAIL clipped or missing row \(index)")
+                return
+            }
+            if let priorY, abs(priorY - rect.minY) > 1 {
+                log("FAIL visible row \(index) moved from \(priorY) to \(rect.minY)")
+                return
+            }
+        }
+        log("REVEAL 7 destinations · visible neighbours stayed in place")
     }
 
     /// Exercise the production hover and release path in a real window. This
