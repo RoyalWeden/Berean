@@ -130,6 +130,85 @@ import BereanStore
         }
     }
 
+    @Test func passageIndexSkipsOffPageAndUnrelatedBodies() throws {
+        try db.exec("""
+            INSERT INTO notes(id, title, content, verse_ref, created_at, updated_at) VALUES
+                ('a', 'First', 'Visible', 'GEN.1.3', 4, 4),
+                ('b', 'Second', 'Offscreen', 'GEN.1.5', 3, 3),
+                ('c', 'Other', 'Other verse', 'GEN.1.7', 2, 2);
+            CREATE TEMP VIEW notes AS
+            SELECT id, title, type, text_id, verse_ref, color, pinned, updated_at, created_at, deleted_at,
+                   idiom_meaning, CASE WHEN id <> 'a' THEN abs(-9223372036854775808) ELSE content END AS content
+            FROM main.notes
+            """)
+        let chapter = StudyNotePassage(book: "GEN", chapter: 1, text: "kjva")
+        let range = StudyNotePassage(book: "GEN", chapter: 1, text: "kjva", selected: [3, 5])
+        for sort in StudyNoteSort.allCases {
+            for source in [range, chapter] {
+                let first = try notes.studyNotePage(passage: source, sort: sort, limit: 1)
+                #expect(first.totalCount == (source == chapter ? 3 : 2))
+                #expect(first.rows.map(\.previewSource) == ["Visible"])
+                #expect(try notes.studyNotePage(passage: source, sort: sort, limit: 0).rows.isEmpty)
+                #expect(throws: SQLiteError.self) {
+                    try notes.studyNotePage(passage: source, sort: sort, limit: 1, returningTo: "b")
+                }
+            }
+        }
+        let onlyFirst = StudyNotePassage(book: "GEN", chapter: 1, text: "kjva", selected: [3])
+        let found = try notes.studyNotePage(passage: onlyFirst, query: "isi")
+        #expect(found.rows.map(\.id) == ["a"])
+        #expect(try notes.coveringVerseCounts("GEN", 1, verses: [3, 5, 7], textId: "kjva") == [3: 1, 5: 1, 7: 1])
+    }
+
+    @Test func scopedSearchReadsPastThePreviewAndReturnsByIdentity() throws {
+        try db.exec("""
+            WITH RECURSIVE numbers(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM numbers WHERE i<541)
+            INSERT INTO notes(id, title, content, verse_ref, created_at, updated_at)
+            SELECT 'n' || i, 'Notebook', CASE WHEN i=15 THEN printf('%4096s', 'a') || 'Ωλόγος!' ELSE 'Body' END,
+                   CASE WHEN i % 2 = 1 THEN 'JHN.3.16-18' ELSE 'GEN.1.1,JHN.3.17,JHN.3.17' END, i, i
+            FROM numbers;
+            INSERT INTO notes(id, title, content, verse_ref, created_at, updated_at, deleted_at)
+            VALUES ('trash', 'Notebook', 'Ωλόγος!', 'JHN.3.17', 600, 600, 600);
+            """)
+        let source = StudyNotePassage(book: "JHN", chapter: 3, text: "kjva", selected: [17, 18])
+        let exact = try notes.studyNotePage(passage: source, query: " ΩΛΌΓΟΣ! ")
+        #expect(exact.totalCount == 1)
+        #expect(exact.rows.first?.id == "n15")
+        #expect(exact.rows.first?.previewSource.count == 2048)
+        for sort in [StudyNoteSort.created, .modified] {
+            let page = try notes.studyNotePage(passage: source, query: "teboo", sort: sort, limit: 32, returningTo: "n15")
+            #expect(page.totalCount == 541)
+            #expect(page.offset == 512 && page.rows.first?.id == "n29" && page.rows.last?.id == "n1")
+            #expect(try notes.studyNotePage(passage: source, sort: sort, limit: 32, offset: 512) == page)
+            #expect(try notes.studyNotePage(passage: source, sort: sort, limit: 32, offset: 500, returningTo: "trash").offset == 0)
+        }
+    }
+
+    @Test func keysMatchFullAttachmentsAcrossAliasesAndEditions() throws {
+        try db.exec("""
+            INSERT INTO notes(id, text_id, verse_ref, created_at, updated_at) VALUES
+              ('bar', 'kjva', 'BAR.6.1', 2, 2), ('letter', 'lxx', 'LJE.1.1-2', 3, 3),
+              ('combo', 'kjva', 'BAR.6.2,LJE.1.1', 1, 1), ('near', 'kjva', 'BAR.5.1', 8, 8),
+              ('title', 'lxx', 'PSA.3.1', 4, 4), ('line', 'kjva', 'PSA.3.1', 5, 5),
+              ('elsewhere', 'other', 'GEN.1.1', 6, 6), ('kjva', 'kjva', 'GEN.1.1', 7, 7)
+            """)
+        // The LXX superscription and first body line share displayed verse 1.
+        // The reader keeps the body row's stored identity (2) for selection.
+        let cases = [
+            ("BAR", 6, "kjva", 1, ["letter", "bar", "combo"]),
+            ("LJE", 1, "lxx", 1, ["letter", "bar", "combo"]),
+            ("PSA", 3, "lxx", 2, ["line", "title"]),
+            ("GEN", 1, "other", 1, ["elsewhere"])
+        ]
+        for (book, chapter, text, verse, expected) in cases {
+            let target = StudyNotePassage(book: book, chapter: chapter, text: text, selected: [verse])
+            let complete = try notes.coveringVerse(book, chapter, verse, textId: text)
+            let page = try notes.studyNotePage(passage: target, sort: .created)
+            #expect(page.rows.map(\.id) == expected)
+            #expect(page.rows == complete.sorted { $0.createdAt > $1.createdAt }.map(StudyNoteRow.init))
+        }
+    }
+
     @Test func failedSearchPropagatesAndPreservesTheOuterTransaction() throws {
         _ = try notes.create(.init(id: "one", title: "Mercy"))
         try db.exec("BEGIN; DROP TABLE notes_fts")

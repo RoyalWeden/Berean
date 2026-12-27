@@ -4,6 +4,36 @@ import BereanSQLite
 import BereanReference
 import BereanBible
 
+// The reader uses the same attachment rules for full notes and for the
+// inspector's page index. The latter must never masquerade as an editable note.
+private protocol AttachmentRecord: Sendable {
+    var id: String { get }
+    var verseRef: String? { get }
+    var textId: String { get }
+    static var attachmentColumns: String { get }
+    static func readAttachment(_ row: SQLiteRow) throws -> Self
+}
+
+extension Note: AttachmentRecord {
+    fileprivate static var attachmentColumns: String { "*" }
+    fileprivate static func readAttachment(_ row: SQLiteRow) -> Note { NotesService.note(row) }
+}
+
+struct StudyNoteKey: AttachmentRecord {
+    let id: String
+    let verseRef: String?
+    let textId: String
+    let createdAt: Int64
+    let updatedAt: Int64
+
+    fileprivate static var attachmentColumns: String { "id, verse_ref, text_id, created_at, updated_at" }
+    fileprivate static func readAttachment(_ row: SQLiteRow) throws -> Self {
+        try Self(id: studyNoteID(row), verseRef: row["verse_ref"]?.string,
+                 textId: row["text_id"]?.string ?? "kjva",
+                 createdAt: NotesService.i64(row["created_at"]) ?? 0, updatedAt: NotesService.i64(row["updated_at"]) ?? 0)
+    }
+}
+
 /// A note as the apps use it — port of `rowToNote` (src/platform/services/notesService.ts).
 public struct Note: Equatable, Sendable, Identifiable {
     public var id, type, title, content: String
@@ -288,49 +318,86 @@ public final class NotesService: @unchecked Sendable {
         return Self.stableSort(own + others) { $0.createdAt < $1.createdAt }
     }
 
-    func chapterNotes(_ bookId: String, _ chapter: Int, tid: String, param: String? = nil) throws -> [Note] {
+    private func chapterNotes<Row: AttachmentRecord>(_ row: Row.Type, _ bookId: String, _ chapter: Int,
+                                                       tid: String, param: String? = nil) throws -> [Row] {
         let ref = "\(bookId).\(chapter)", prefix = "\(ref)."
         var params: [SQLiteValue] = [.text(ref), .text(prefix + "%"), .text(prefix + "%.%")]
         if let param { params.append(.text(param)) }
-        return try db.query("SELECT * FROM notes WHERE (verse_ref = ? OR (verse_ref LIKE ? AND verse_ref NOT LIKE ?)) AND deleted_at IS NULL AND \(tid)", params).map(Self.note)
+        return try db.query("SELECT \(Row.attachmentColumns) FROM notes WHERE (verse_ref = ? OR (verse_ref LIKE ? AND verse_ref NOT LIKE ?)) AND deleted_at IS NULL AND \(tid)", params).map(Row.readAttachment)
     }
 
-    static func stableSort(_ a: [Note], _ less: (Note, Note) -> Bool) -> [Note] {
+    static func stableSort<Row>(_ a: [Row], _ less: (Row, Row) -> Bool) -> [Row] {
         a.enumerated().sorted { less($0.element, $1.element) || (!less($1.element, $0.element) && $0.offset < $1.offset) }.map(\.element)
     }
     /// `localeCompare` on verse refs (uppercase ids, digits and dots: code-unit order with case-insensitive letters).
-    static func refLess(_ a: Note, _ b: Note) -> Bool { (a.verseRef ?? "").uppercased().utf16.lexicographicallyPrecedes((b.verseRef ?? "").uppercased().utf16) }
+    private static func referenceLess<Row: AttachmentRecord>(_ a: Row, _ b: Row) -> Bool {
+        (a.verseRef ?? "").uppercased().utf16.lexicographicallyPrecedes((b.verseRef ?? "").uppercased().utf16)
+    }
+
+    static func refLess(_ a: Note, _ b: Note) -> Bool { referenceLess(a, b) }
 
     public func byChapter(_ bookId: String, _ chapter: Int, textId: String = "kjva") throws -> [Note] {
-        if textId != "kjva" && textId != "lxx" { return Self.stableSort(try chapterNotes(bookId, chapter, tid: "text_id = ?", param: textId), Self.refLess) }
-        let own = try chapterNotes(bookId, chapter, tid: Self.tidClause(textId))
-        let other = textId == "kjva" ? "lxx" : "kjva"
-        var seen = Set(own.map(\.id)), others: [Note] = []
-        for c in ChapterMap.equivalentChapters(bookId, chapter, from: textId, to: other) {
-            for n in try chapterNotes(bookId, c, tid: Self.tidClause(other)) where seen.insert(n.id).inserted { others.append(n) }
+        try chapterRows(Note.self, bookId, chapter, textId: textId)
+    }
+
+    private func chapterRows<Row: AttachmentRecord>(_ row: Row.Type, _ bookId: String, _ chapter: Int,
+                                                    textId: String) throws -> [Row] {
+        if textId != "kjva" && textId != "lxx" {
+            let matches = try chapterNotes(row, bookId, chapter, tid: "text_id = ?", param: textId)
+            return Self.stableSort(matches, Self.referenceLess)
         }
-        return Self.stableSort(own + others, Self.refLess)
+        let own = try chapterNotes(row, bookId, chapter, tid: Self.tidClause(textId))
+        let other = textId == "kjva" ? "lxx" : "kjva"
+        var seen = Set(own.map(\.id)), others: [Row] = []
+        for c in ChapterMap.equivalentChapters(bookId, chapter, from: textId, to: other) {
+            for n in try chapterNotes(row, bookId, c, tid: Self.tidClause(other)) where seen.insert(n.id).inserted { others.append(n) }
+        }
+        return Self.stableSort(own + others, Self.referenceLess)
     }
 
     /// Native inspector lookup for single, range and comma-separated attachments.
     func readerAttachments(_ target: ReaderNoteChapter) throws -> [(note: Note, spans: [ReaderNoteChapter.Span])] {
+        try readerAttachments(target, as: Note.self)
+    }
+
+    func passageNoteKeys(_ source: StudyNotePassage) throws -> [StudyNoteKey] {
+        let chapter = ReaderNoteChapter(source.book, source.chapter, source.text)
+        let entries = try readerAttachments(chapter, as: StudyNoteKey.self)
+        // Preserve the tie order used by attachedNotes and coveringVerses.
+        if source.selected.isEmpty {
+            return Self.stableSort(entries.map(\.note), Self.referenceLess)
+        }
+        return Self.stableSort(entries.filter { Self.covers($0.spans, verses: source.selected) }.map(\.note)) {
+            $0.createdAt < $1.createdAt
+        }
+    }
+
+    private static func covers(_ spans: [ReaderNoteChapter.Span], verses: Set<Int>) -> Bool {
+        spans.contains { span in
+            guard let range = span.range else { return false }
+            return verses.contains(where: range.contains)
+        }
+    }
+
+    private func readerAttachments<Row: AttachmentRecord>(_ target: ReaderNoteChapter, as row: Row.Type)
+        throws -> [(note: Row, spans: [ReaderNoteChapter.Span])] {
         let (bookId, chapter, textId) = (target.book, target.chapter, target.text)
-        var candidates = try byChapter(bookId, chapter, textId: textId)
+        var candidates = try chapterRows(row, bookId, chapter, textId: textId)
         if let boundary = target.boundaryChapter, let edition = target.counterpart {
-            candidates += try chapterNotes(bookId, boundary, tid: Self.tidClause(edition))
+            candidates += try chapterNotes(row, bookId, boundary, tid: Self.tidClause(edition))
         }
         if PassageAliases.isLetterOfJeremiah(bookId, chapter: chapter), ChapterMap.isKjv(textId) || ChapterMap.isLxx(textId) {
             // Read both historical spellings. Never rewrite attachment or sync identities.
-            let aliases = try db.query("SELECT * FROM notes WHERE deleted_at IS NULL AND (verse_ref LIKE '%BAR.6%' OR verse_ref LIKE '%LJE.1%')").map(Self.note)
+            let aliases = try db.query("SELECT \(Row.attachmentColumns) FROM notes WHERE deleted_at IS NULL AND (verse_ref LIKE '%BAR.6%' OR verse_ref LIKE '%LJE.1%')").map(Row.readAttachment)
             var ids = Set(candidates.map(\.id))
             candidates += aliases.filter { ids.insert($0.id).inserted }
         }
-        let multi = try db.query("SELECT * FROM notes WHERE deleted_at IS NULL AND instr(verse_ref, ',') > 0 AND verse_ref LIKE ?",
-                                 [.text("%" + bookId + ".%")]).map(Self.note)
+        let multi = try db.query("SELECT \(Row.attachmentColumns) FROM notes WHERE deleted_at IS NULL AND instr(verse_ref, ',') > 0 AND verse_ref LIKE ?",
+                                 [.text("%" + bookId + ".%")]).map(Row.readAttachment)
         var seen = Set(candidates.map(\.id))
         candidates += multi.filter { seen.insert($0.id).inserted }
         return candidates.compactMap { note in
-            let spans = target.attachments(of: note)
+            let spans = target.attachments(reference: note.verseRef, textId: note.textId)
             return spans.isEmpty ? nil : (note, spans)
         }
     }
@@ -347,12 +414,8 @@ public final class NotesService: @unchecked Sendable {
 
     public func coveringVerses(_ bookId: String, _ chapter: Int, _ verses: Set<Int>, textId: String) throws -> [Note] {
         guard !verses.isEmpty else { return [] }
-        let matches = try readerAttachments(.init(bookId, chapter, textId)).filter { match in
-            match.spans.contains { span in
-                guard let range = span.range else { return false }
-                return verses.contains(where: range.contains)
-            }
-        }.map(\.note)
+        let matches = try readerAttachments(.init(bookId, chapter, textId))
+            .filter { Self.covers($0.spans, verses: verses) }.map(\.note)
         return Self.stableSort(matches) { $0.createdAt < $1.createdAt }
     }
 
@@ -360,7 +423,7 @@ public final class NotesService: @unchecked Sendable {
     public func coveringVerseCounts(_ bookId: String, _ chapter: Int, verses: Set<Int>, textId: String) throws -> [Int: Int] {
         guard !verses.isEmpty else { return [:] }
         var counts: [Int: Int] = [:]
-        for match in try readerAttachments(.init(bookId, chapter, textId)) {
+        for match in try readerAttachments(.init(bookId, chapter, textId), as: StudyNoteKey.self) {
             let ranges = match.spans.compactMap(\.range)
             for verse in verses where ranges.contains(where: { $0.contains(verse) }) {
                 counts[verse, default: 0] += 1

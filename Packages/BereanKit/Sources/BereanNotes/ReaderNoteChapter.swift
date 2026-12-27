@@ -65,10 +65,10 @@ struct ReaderNoteChapter {
         var range: ClosedRange<Int>? { verse.map { $0...max($0, endVerse ?? $0) } }
     }
 
-    func attachments(of note: Note) -> [Span] {
-        (note.verseRef ?? "").split(separator: ",").flatMap { part -> [Span] in
+    func attachments(reference: String?, textId: String) -> [Span] {
+        (reference ?? "").split(separator: ",").flatMap { part -> [Span] in
             guard let ref = Reference.parseNoteAttachment(String(part)) else { return [] }
-            return spans(book: ref.bookId, chapter: ref.chapter, text: note.textId, verse: ref.verse, end: ref.endVerse)
+            return spans(book: ref.bookId, chapter: ref.chapter, text: textId, verse: ref.verse, end: ref.endVerse)
         }
     }
 

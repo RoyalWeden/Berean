@@ -80,7 +80,7 @@ public struct StudyNoteRow: Identifiable, Equatable, Sendable {
 
 private enum StudyNoteReadError: Error { case missingID }
 
-private func studyNoteID(_ row: SQLiteRow) throws -> String {
+func studyNoteID(_ row: SQLiteRow) throws -> String {
     guard let id = row["id"]?.string else { throw StudyNoteReadError.missingID }
     return id
 }
@@ -135,16 +135,73 @@ extension NotesService {
                                    params + [.integer(Int64(limit)), .integer(Int64(offset))]).map(studyNoteID)
             }
 
-            let length = StudyNoteRow.previewLimit + 1
-            let rows = try db.query("""
-                SELECT n.id, n.title, n.text_id, n.verse_ref, n.color, n.pinned, n.updated_at,
-                       substr(n.content, 1, \(length)) AS body,
-                       CASE WHEN n.type = 'idiom' THEN substr(n.idiom_meaning, 1, \(length)) END AS meaning
-                FROM json_each(?) page CROSS JOIN notes n ON n.id = page.value
-                WHERE n.deleted_at IS NULL ORDER BY page.key
-                """, [.text(Self.jsonArray(ids))]).map(StudyNoteRow.init)
-            return StudyNotePage(rows: rows, totalCount: total, offset: offset)
+            return try studyPage(ids: ids, total: total, offset: offset)
         }
+    }
+
+    /// Match the original inspector's literal substrings, including symbols,
+    /// accents, and text beyond the preview. A large attachment never forces
+    /// the other matching documents to remain in memory during the scan.
+    private func matchingPassageIDs(_ keys: [StudyNoteKey], term: String) throws -> Set<String> {
+        var matches: Set<String> = []
+        try db.visitRows("""
+            SELECT n.id, n.title, n.content,
+                   CASE WHEN n.type = 'idiom' THEN n.idiom_meaning END AS meaning
+            FROM json_each(?) item CROSS JOIN notes n ON n.id = item.value
+            WHERE n.deleted_at IS NULL
+            """, [.text(Self.jsonArray(keys.map(\.id)))]) { row in
+                guard !Task.isCancelled, let id = row["id"]?.string else { return false }
+                let title = row["title"]?.string ?? ""
+                if (title.isEmpty ? "Untitled" : title).localizedCaseInsensitiveContains(term) ||
+                    row["content"]?.string?.localizedCaseInsensitiveContains(term) == true ||
+                    row["meaning"]?.string?.localizedCaseInsensitiveContains(term) == true {
+                    matches.insert(id)
+                }
+                return true
+            }
+        try Task.checkCancellation()
+        return matches
+    }
+
+    /// Resolve aliases, disjoint references and ordering from metadata first.
+    /// As with All Notes, read the page and its total in one database snapshot.
+    public func studyNotePage(passage: StudyNotePassage, query: String = "", sort: StudyNoteSort = .verse,
+                              limit: Int = 50, offset: Int = 0, returningTo: String? = nil) throws -> StudyNotePage {
+        try tx {
+            try Task.checkCancellation()
+            var keys = try passageNoteKeys(passage)
+            try Task.checkCancellation()
+            let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !term.isEmpty, !keys.isEmpty {
+                let matches = try matchingPassageIDs(keys, term: term)
+                keys.removeAll { !matches.contains($0.id) }
+            }
+            switch sort {
+            case .modified: keys.sort { $0.updatedAt > $1.updatedAt }
+            case .created: keys.sort { $0.createdAt > $1.createdAt }
+            case .verse:
+                keys = keys.map { ($0, StudyNoteSort.verseKey($0.verseRef)) }
+                    .sorted { $0.1 < $1.1 }.map(\.0)
+            }
+            try Task.checkCancellation()
+            let index = returningTo.flatMap { target in keys.firstIndex { $0.id == target } }
+            let start = StudyNotePage.start(index, limit: limit, fallback: returningTo == nil ? offset : 0)
+            let ids = keys.dropFirst(start).prefix(max(0, limit)).map(\.id)
+            return try studyPage(ids: ids, total: keys.count, offset: start)
+        }
+    }
+
+    private func studyPage(ids: [String], total: Int, offset: Int) throws -> StudyNotePage {
+        guard !ids.isEmpty else { return StudyNotePage(rows: [], totalCount: total, offset: offset) }
+        let length = StudyNoteRow.previewLimit + 1
+        let rows = try db.query("""
+            SELECT n.id, n.title, n.text_id, n.verse_ref, n.color, n.pinned, n.updated_at,
+                   substr(n.content, 1, \(length)) AS body,
+                   CASE WHEN n.type = 'idiom' THEN substr(n.idiom_meaning, 1, \(length)) END AS meaning
+            FROM json_each(?) page CROSS JOIN notes n ON n.id = page.value
+            WHERE n.deleted_at IS NULL ORDER BY page.key
+            """, [.text(Self.jsonArray(ids))]).map(StudyNoteRow.init)
+        return StudyNotePage(rows: rows, totalCount: total, offset: offset)
     }
 }
 
@@ -214,31 +271,8 @@ public actor StudyNoteReader {
             return try service.studyNotePage(query: query, sort: sort, limit: limit, offset: offset, returningTo: returningTo)
         }
 
-        var items = source.selected.isEmpty
-            ? try service.attachedNotes(source.book, source.chapter, textId: source.text)
-            : try service.coveringVerses(source.book, source.chapter, source.selected, textId: source.text)
-        try Task.checkCancellation()
-        // The passage filter supports literal substrings (including symbols)
-        // anywhere in the full note, even beyond the visible preview.
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !term.isEmpty {
-            items = items.filter {
-                $0.displayTitle.localizedCaseInsensitiveContains(term) ||
-                $0.content.localizedCaseInsensitiveContains(term) ||
-                ($0.type == "idiom" && $0.idiomMeaning?.localizedCaseInsensitiveContains(term) == true)
-            }
-        }
-        switch sort {
-        case .modified: items.sort { $0.updatedAt > $1.updatedAt }
-        case .created: items.sort { $0.createdAt > $1.createdAt }
-        case .verse:
-            items = items.map { ($0, StudyNoteSort.verseKey($0.verseRef)) }
-                .sorted { $0.1 < $1.1 }.map(\.0)
-        }
-        let index = returningTo.flatMap { target in items.firstIndex { $0.id == target } }
-        let start = StudyNotePage.start(index, limit: limit, fallback: returningTo == nil ? offset : 0)
-        let rows = items.dropFirst(start).prefix(max(0, limit)).map(StudyNoteRow.init)
-        return StudyNotePage(rows: rows, totalCount: items.count, offset: start)
+        return try service.studyNotePage(passage: source, query: query, sort: sort, limit: limit,
+                                         offset: offset, returningTo: returningTo)
     }
 
     public func hasConnections(in source: StudyNotePassage) throws -> Bool {
