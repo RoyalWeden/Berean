@@ -1,5 +1,7 @@
 # Native migration documentation map
 
+Start at [HANDOFF](HANDOFF.md). The [dated implementation log](HANDOFF-HISTORY-2026-12-26.md) preserves the long historical section moved out of the current handoff. Check [live test steps](../../scripts/native/study-navigation/README.md) and the [delivery record](DESIGN-DELIVERY.md) for the latest native work.
+
 **December 26 · CC73.** The owner approved all four recommended design groups without exclusions. See [delivery log](DESIGN-DELIVERY.md). This supersedes the CC72 design hold. Approval is for development, not merging or production rollout.
 
 December 22 · [Completion checklist](COMPLETION-CHECKLIST.md) governs release coverage. Voice-only owner scope supersedes historical AI plans. [CC71](READER-STRESS-2026-12-22.md).

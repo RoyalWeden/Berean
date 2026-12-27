@@ -4,6 +4,16 @@ From the repository root, run `python3 scripts/native/study-navigation/prepare.p
 
 For iPhone checks, first verify the UDID in `xcrun simctl list devices` belongs to the dedicated synthetic QA simulator. Pass that exact UDID as `--simulator-udid "$qa_udid"` when preparing. The copied iOS app requires the same host UDID and an explicit launch argument before opening its library. Use that exact UDID for the build, install, launch, and report lookup. The staged targets reject Release and physical device builds. A checkout prepared without a UDID also rejects iOS Simulator builds.
 
+## One-tab search and return checks
+
+Use disposable notes and one synthetic reader tab. Keep the regular library closed to the test runner. For the automated route checks wait for both the listed books and explicit legacy KJV. A fixed delay alone can produce false scope failures on a busy simulator.
+
+1. Start with John 1:3 selected. Seed an exact title, a short note with the same words, a note with its only rich match beyond 40,000 characters, and a sticky note. Run the lookup and rendering checks in the two sibling directories before UI work.
+2. Type an exact title. Try immediate Return and a delayed tap. Check the editor, tab count, Back destination and Forward destination. Repeat with a different query before the previous results arrive.
+3. On Mac choose Search Notes with the arrows, press Tab and move through all three hits. A distant match appears above the opening text. Nearby matches use a single preview. Escape restores the query and row. Command-Return opens full Notes search. Check both light and dark with the real window compositor since cached display bitmaps can omit glass.
+4. With the Mac study pane open, resize it, open a note, go Back and repeat. Record the window and both column widths before and after. Include a narrow window. The inspector must stay inside the window and the divider must remain draggable.
+5. In the iPhone simulator, open a note from the selected-verse search button. Swipe back and forward, search for a sticky from that note, and try both a cancelled drag and two full swipes back. Expect the same tab and the verse selection. Leave keyboard capture off.
+
 ## Mac
 
 Set `stage` to the printed checkout path. Build and run the copied executable directly.

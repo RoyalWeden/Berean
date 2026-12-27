@@ -1,5 +1,7 @@
 # Berean Native Migration — Append-only Engineering Log
 
+**December 26 · CC74r.** Go and floating search now load note excerpts in the background. Search in a long note can show text around the match. Opening and returning from Mac study notes preserves the window size. The device command retries more effectively under load. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74q.** Back remembers the expanded verse and linked note. Search can show the formatted sentence deep in a note. The editor title renders emphasis again when editing ends. Phone detection reserves enough time for a slow second scan. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74p.** Repeated passage tabs show where reading stopped. Verse and chapter notes open with less memory in a large library. Headings and emphasis render in note titles across search and tab previews. [Evidence](DESIGN-DELIVERY.md).

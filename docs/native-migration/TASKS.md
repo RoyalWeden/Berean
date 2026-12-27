@@ -1,5 +1,7 @@
 # Berean Native Migration — Living Task Backlog
 
+**December 26 · CC74r.** Keep testing rapid Go and palette selection and retry in large mixed-script libraries. Recheck the resizable note pane under Full Screen and narrow splits. On a connected phone try discovery late during a build, preserving the target device through all retries. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74q.** Profile the Go To and floating search note lookups. Check whether study pane visibility changes the Mac window width. Repeat the navigation host after the latest title assertions. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74p.** Return to the expanded group in My Notes after a note or verse visit. Retest scrolling across long chapter lists and large note attachments. Check why each search result matched, especially when the match is far from the opening. [Evidence](DESIGN-DELIVERY.md).

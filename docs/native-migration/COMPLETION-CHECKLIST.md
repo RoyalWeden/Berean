@@ -1,5 +1,7 @@
 # Berean native completion checklist
 
+**December 26 · CC74r.** Tested slow phone discovery against timed arrivals, repeated Mac window returns, exact note titles and the one-tab sticky round trip. Keep physical-device detection, low-memory and long-session checks open. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74q.** Cross-reference return and formatted title checks passed on synthetic data. Keep physical phone discovery, large-library response, external keyboards and the signed update open. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74p.** Run the reader lifetime route with the visit and history routes whenever changing reader reuse. Check all five weak-reference counters after leaving Scripture. Simulator pressure and desktop probes do not close the device memory item. [Evidence](DESIGN-DELIVERY.md).

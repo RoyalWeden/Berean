@@ -1,5 +1,7 @@
 # Berean Native Migration — Durable Architecture & Owner Decisions
 
+**December 26 · CC74r.** Choose note destinations by the same ranking for typed Return and delayed results. Keep a synchronous metadata-only fallback. Render bounded excerpts from individual rows off the editor path. Test matches after rendering so hidden URLs do not win. Preserve the document width budget with a content split and account for divider thickness. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74q.** Store section identities and a return anchor per visit. Keep note bodies out of history. Render a document title only when the field is inactive. Keep the saved title, folder punctuation and literal search syntax intact. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74p.** Show the saved place only when it adds information to a selected passage. Preserve the title and tab identity. For Notes, sort attachment metadata and page by ID. Avoid retaining full documents as list rows. Keep title links passive so each row has one activation target. [Evidence](DESIGN-DELIVERY.md).

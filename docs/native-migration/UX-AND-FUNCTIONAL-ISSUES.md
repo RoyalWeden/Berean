@@ -1,5 +1,7 @@
 # UX and functional issue register (native apps)
 
+**December 26 · CC74r.** Repeated Back from Notes could grow the window by a pane width and a long note’s search hit was missing from the Mac preview. Keystrokes could reload entire matching documents. Physical trackpad resizing and mixed-script search latency on the phone remain to verify. [Evidence](DESIGN-DELIVERY.md).
+
 **December 26 · CC74q.** Fixed cross-verse source reuse and a lost return row in the passage pane. Open questions include the resizing Mac study window, deep literal search latency and full bodies held by Go To. [Evidence](DESIGN-DELIVERY.md).
 
 **December 26 · CC74p.** Reproduced and fixed raw title markup and indistinguishable copies of a reading position. Inspect search matches beyond the start of a long note and large Dynamic Type on device. New simulator reproduction in Related Passages. Opening a source note and swiping back collapses the expanded group. [Evidence](DESIGN-DELIVERY.md).
