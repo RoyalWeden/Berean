@@ -88,27 +88,32 @@ struct NotesFolderScrollContext: Hashable {
 
 func noteSearchPreview(_ note: Note, query: String, mode: NotesWordMode = .all) -> AttributedString {
     let terms = NotePreviewWindow.terms(query, phrase: mode == .phrase)
-    if !terms.isEmpty {
-        var sources = NotePresentationDocument(note: note).sections
-        if note.type == "idiom" { sources += (note.idiomAliases ?? []) + [note.idiomTerm ?? ""] }
-        // A term can live in an idiom's explanation or alternate spelling,
-        // even when the ordinary browse row displays only the meaning.
-        var best: AttributedString?
-        var bestScore = 0
-        for source in sources where !source.isEmpty {
-            let window = NotePreviewWindow.source(source, terms: terms)
-            let rich = notePreviewExcerpt(window, singleLine: true)
-            let plain = String(rich.characters)
-            let score = terms.filter { plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.count
-            guard score > bestScore else { continue }
-            best = rich
-            bestScore = score
-            if bestScore == terms.count { break }
-        }
-        if let best, let match = noteMatchedText(best, query: query, mode: mode, excerpt: true) { return match }
+    let preview = QuickNotePreview(note, terms: terms)
+    return noteSearchPreview(preview, title: note.title, query: query, mode: mode, terms: terms)
+}
+
+func noteSearchPreview(_ hit: QuickNoteHit, query: String) -> AttributedString {
+    guard let preview = hit.preview else { return AttributedString() }
+    return noteSearchPreview(preview, title: hit.title, query: query, mode: .all, terms: NotePreviewWindow.terms(query))
+}
+
+private func noteSearchPreview(_ preview: QuickNotePreview, title: String, query: String,
+                               mode: NotesWordMode, terms: [String]) -> AttributedString {
+    // Compare after rendering so a hidden Markdown destination cannot
+    // displace the meaning or alternate spelling the reader searched for.
+    var best: AttributedString?
+    var bestScore = 0
+    for window in preview.candidates {
+        let rich = notePreviewExcerpt(window, singleLine: true)
+        let plain = String(rich.characters)
+        let score = terms.filter { plain.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.count
+        guard score > bestScore else { continue }
+        best = rich
+        bestScore = score
+        if bestScore == terms.count { break }
     }
-    let lead = NotePreviewWindow.source(NoteBrowsePreview.source(for: note), terms: [])
-    return notePreviewExcerpt(lead, limit: 240, singleLine: true, skippingFirstLineMatching: note.title)
+    if let best, let match = noteMatchedText(best, query: query, mode: mode, excerpt: true) { return match }
+    return notePreviewExcerpt(preview.lead, limit: 240, singleLine: true, skippingFirstLineMatching: title)
 }
 
 /// Notes home (the existing iPhone NotesHomePage, after Apple Notes; also the Mac Notes home):

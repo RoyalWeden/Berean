@@ -18,6 +18,10 @@ struct GoSheet: View {
     @State private var creatingSticky = false
     @State private var samples: ScriptureDiscovery.Samples?
     @State private var noteLookup: NoteLookupResult?
+    @State private var noteRetry = 0
+    private var noteRequest: NoteLookupRequest {
+        NoteLookupRequest(query: trimmed, revision: app.notesRevision, retry: noteRetry)
+    }
     @State private var videoHits: (query: String, hits: [TranscriptService.SearchHit]) = ("", [])
     @State private var strongsPreview: (id: String, text: String)?
     @State private var passagePreview: (passage: ResolvedPassage, text: String)?
@@ -66,10 +70,12 @@ struct GoSheet: View {
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             if text.isEmpty { focused = true }
         }
-        .onChange(of: trimmed, initial: true) { _, query in
-            refreshNotes(query)
+        .task(id: noteRequest) {
+            let request = noteRequest
+            guard let response = await request.load(using: app.studyNoteReader),
+                  !Task.isCancelled, request == noteRequest else { return }
+            noteLookup = response
         }
-        .onChange(of: app.notesRevision) { refreshNotes(trimmed) }
         .task(id: sampleRequest) {
             guard let request = sampleRequest else { samples = nil; return }
             guard let result = try? await ScriptureDiscovery.Samples.load(request, app: app),
@@ -335,7 +341,7 @@ struct GoSheet: View {
         if !sticky { scriptureResults }
         Section(sticky ? "Sticky Notes" : "Notes") {
             if lookup?.unavailable == true {
-                NoteLookupRetryNotice { refreshNotes(trimmed) }
+                NoteLookupRetryNotice { noteRetry &+= 1 }
             }
             noteRows(Array(others.prefix(sticky ? 6 : 3)))
             Button {
@@ -391,7 +397,7 @@ struct GoSheet: View {
         }
     }
 
-    private func noteRows(_ notes: [Note]) -> some View {
+    private func noteRows(_ notes: [QuickNoteHit]) -> some View {
         ForEach(notes) { note in
             Button { finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) } } label: {
                 Label {
@@ -425,15 +431,11 @@ struct GoSheet: View {
         .buttonStyle(.interactivePlain)
     }
 
-    private func refreshNotes(_ query: String) {
-        guard query == trimmed else { return }
-        noteLookup = NoteLookupResult(query: query, service: app.notes, revision: app.notesRevision)
-    }
-
-    /// Submission may arrive before the field's onChange; never activate stale-query notes.
-    private func noteMatches(_ query: String) -> [Note] {
-        if noteLookup?.query != query || noteLookup?.revision != app.notesRevision { refreshNotes(query) }
-        return noteLookup?.notes ?? []
+    private func noteMatches(_ query: String) -> [QuickNoteHit] {
+        if let noteLookup, noteLookup.query == query, noteLookup.revision == app.notesRevision {
+            return noteLookup.notes
+        }
+        return NoteLookupResult(query: query, service: app.notes, revision: app.notesRevision).notes
     }
 
     private func go() {

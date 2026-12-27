@@ -938,7 +938,11 @@ struct CommandPalette: View {
     @State private var resultSelection: (query: String, id: Item.ID)?
     @State private var strongsPreview: (id: String, text: String)?
     @State private var passagePreview: (passage: ResolvedPassage, text: String)?
-    @State private var noteResults: (query: String, hits: [Note], excerpts: [String: AttributedString], unavailable: Bool, revision: Int)?
+    @State private var noteRetry = 0
+    @State private var noteResults: (query: String, hits: [QuickNoteHit], excerpts: [String: AttributedString], unavailable: Bool, revision: Int)?
+    private var rootNoteRequest: NoteLookupRequest {
+        NoteLookupRequest(query: trimmed, revision: app.notesRevision, retry: noteRetry)
+    }
     @State private var videoHits: (query: String, hits: [TranscriptService.SearchHit]) = ("", [])
     @State private var actionsShown = false
     @State private var focused = true
@@ -976,7 +980,7 @@ struct CommandPalette: View {
 
     private struct BrowseResponse {
         let request: BrowseRequest
-        var notes: [Note] = []
+        var notes: [QuickNoteHit] = []
         var verses: [ScriptureDiscovery.Verse] = []
         var excerpts: [String: AttributedString] = [:]
         var hasMore = false
@@ -1003,7 +1007,7 @@ struct CommandPalette: View {
         var richExcerpt: AttributedString? = nil
         var offersOpenMenu = false
         var browseKind: BrowseKind? = nil
-        var notePreview: Note? = nil
+        var notePreview: QuickNoteHit? = nil
         var hasNoteTitle = false
         var opensNewTab = false
         var actionLabel: String? = nil
@@ -1070,15 +1074,15 @@ struct CommandPalette: View {
 
     private func loadBrowseResults(_ request: BrowseRequest) async {
         guard request.keyword.utf16.count >= 2 else { return }
-        // Use the same main-actor Notes connection as Notes Home. Coalesce typing
-        // before any database work and discard completions from older browse sessions.
+        // Coalesce typing and discard completions from older browse sessions.
         do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
         guard !Task.isCancelled, request == browseRequest else { return }
         var response = BrowseResponse(request: request)
         switch request.kind {
         case .notes:
-            if let notes = app.notes,
-               let matches = try? notes.searchNative(request.keyword, limit: Self.browseLimit + 1) {
+            if let reader = app.studyNoteReader,
+               let matches = try? await reader.quickNotes(request.keyword, limit: Self.browseLimit + 1, detail: .browse) {
+                guard !Task.isCancelled, request == browseRequest else { return }
                 response.notes = Array(matches.prefix(Self.browseLimit))
                 response.hasMore = matches.count > Self.browseLimit
                 for note in response.notes {
@@ -1099,16 +1103,6 @@ struct CommandPalette: View {
         browseResponse = response
     }
 
-    private static func boundedNoteSections(_ note: Note) -> [String] {
-        var remaining = 40_000
-        return NotePresentationDocument(note: note).sections.compactMap { section in
-            guard remaining > 0 else { return nil }
-            let bounded = String(section.prefix(remaining))
-            remaining -= bounded.count
-            return bounded.isEmpty ? nil : bounded
-        }
-    }
-
     private func sourceTabIsCurrent(_ mode: BrowseMode) -> Bool {
         mode.currentTab && mode.sourceTabID != nil && app.activeTab?.id == mode.sourceTabID
             && app.currentSessionId == mode.workspaceID
@@ -1121,12 +1115,12 @@ struct CommandPalette: View {
         if mode.kind == .notes {
             return response.notes.filter { $0.id != unavailableNoteID }.map { note in
                 if note.pinned {
-                    return Item(id: "browse-note-\(note.id)", group: "", title: NotesHomeView.rowTitle(note),
+                    return Item(id: "browse-note-\(note.id)", group: "", title: note.rowTitle,
                                 detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "pin.fill",
                                 richExcerpt: response.excerpts[note.id], notePreview: note,
                                 actionLabel: "Open Sticky Note") { _ in openWindow.sticky(app, noteID: note.id) }
                 }
-                return Item(id: "browse-note-\(note.id)", group: "", title: NotesHomeView.rowTitle(note),
+                return Item(id: "browse-note-\(note.id)", group: "", title: note.rowTitle,
                      detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
                      richExcerpt: response.excerpts[note.id], offersOpenMenu: true, notePreview: note,
                      opensNewTab: needsNew, actionLabel: needsNew ? "Open in New Tab" : current ? "Change Current Tab" : "Open Note") { inNewTab in
@@ -1191,7 +1185,7 @@ struct CommandPalette: View {
         return verses + words
     }
 
-    private func items(for trimmed: String, noteHits: [Note]) -> [Item] {
+    private func items(for trimmed: String, noteHits: [QuickNoteHit]) -> [Item] {
         var out: [Item] = []
         let preferActiveTab = prefersActiveTab
         if trimmed.isEmpty {
@@ -1218,15 +1212,15 @@ struct CommandPalette: View {
             out.append(Item(id: "strongs", group: "Lexicon", title: "Verses with \(id)", detail: "Search all tagged texts", symbol: "number", offersOpenMenu: true, browseKind: .scripture) { inNewTab in app.openSearch(id, reuseTab: !inNewTab, preferActiveTab: preferActiveTab) })
         }
         let excerpts = noteResults.flatMap { $0.query == trimmed ? $0.excerpts : nil } ?? [:]
-        func noteItem(_ note: Note, group: String) -> Item {
+        func noteItem(_ note: QuickNoteHit, group: String) -> Item {
             if note.pinned {
-                return Item(id: "note-\(note.id)", group: "Sticky Notes", title: NotesHomeView.rowTitle(note),
+                return Item(id: "note-\(note.id)", group: "Sticky Notes", title: note.rowTitle,
                             detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "pin.fill",
                             richExcerpt: excerpts[note.id], notePreview: note, actionLabel: "Open Sticky Note") { _ in
                     openWindow.sticky(app, noteID: note.id)
                 }
             }
-            return Item(id: "note-\(note.id)", group: group, title: NotesHomeView.rowTitle(note),
+            return Item(id: "note-\(note.id)", group: group, title: note.rowTitle,
                  detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
                  richExcerpt: excerpts[note.id], offersOpenMenu: true, hasNoteTitle: true) { inNewTab in
                 app.openNote(note.id, newTab: inNewTab, preferActiveTab: preferActiveTab)
@@ -1381,17 +1375,23 @@ struct CommandPalette: View {
         return list.indices.first
     }
 
-    private func noteHits(for query: String) -> [Note] {
+    private func noteHits(for query: String) -> [QuickNoteHit] {
         guard let noteResults, noteResults.query == query, noteResults.revision == app.notesRevision else { return [] }
         return noteResults.hits
     }
 
     private func selectedRootItem() -> Item? {
         let query = trimmed
-        if noteResults?.query != query || noteResults?.revision != app.notesRevision { refreshRootNotes(query) }
-        if noteResults?.unavailable == true, let selection = resultSelection,
-           selection.query == query, selection.id.hasPrefix("note-") { return nil }
-        let hits = noteHits(for: query)
+        let hits: [QuickNoteHit]
+        if noteResults?.query == query, noteResults?.revision == app.notesRevision {
+            hits = noteHits(for: query)
+        } else {
+            hits = NoteLookupResult(query: query, service: app.notes, revision: app.notesRevision).notes
+        }
+        // A selected note may have disappeared while results were in flight.
+        // Never redirect that Return to the new first result.
+        if let selection = resultSelection, selection.query == query, selection.id.hasPrefix("note-"),
+           !hits.contains(where: { "note-\($0.id)" == selection.id }) { return nil }
         let current = items(for: query, noteHits: hits)
         return selectedIndex(in: current, query: query).map { current[$0] }
     }
@@ -1551,18 +1551,16 @@ struct CommandPalette: View {
             let hits = await searcher.search(q)
             if !Task.isCancelled { videoHits = (q, hits) }
         }
-        .onChange(of: rootQuery, initial: true) { _, query in refreshRootNotes(query) }
-        .onChange(of: app.notesRevision) { refreshRootNotes(rootQuery) }
-    }
-
-    private func refreshRootNotes(_ query: String) {
-        guard query == trimmed else { return }
-        let lookup = NoteLookupResult(query: query, service: app.notes, revision: app.notesRevision)
-        let hits = lookup.notes
-        let excerpts = hits.reduce(into: [String: AttributedString]()) { excerpts, note in
-            excerpts[note.id] = noteSearchPreview(note, query: StickyQuery.filter(query) ?? query)
+        .task(id: rootNoteRequest) {
+            let request = rootNoteRequest
+            guard let lookup = await request.load(using: app.studyNoteReader),
+                  !Task.isCancelled, request == rootNoteRequest else { return }
+            let term = StickyQuery.filter(request.query) ?? request.query
+            let excerpts = lookup.notes.reduce(into: [String: AttributedString]()) { excerpts, note in
+                excerpts[note.id] = noteSearchPreview(note, query: term)
+            }
+            noteResults = (request.query, lookup.notes, excerpts, lookup.unavailable, lookup.revision)
         }
-        noteResults = (query, hits, excerpts, lookup.unavailable, lookup.revision)
     }
 
     private struct BrowseStatus {
@@ -1600,7 +1598,7 @@ struct CommandPalette: View {
                     .padding(.horizontal, 10).padding(.vertical, 5)
                 }
                 if notesUnavailable {
-                    NoteLookupRetryNotice { refreshRootNotes(query) }
+                    NoteLookupRetryNotice { noteRetry &+= 1 }
                         .padding(.horizontal, 10).padding(.vertical, 6)
                 }
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
@@ -1658,14 +1656,14 @@ struct CommandPalette: View {
         .contextMenu { resultActions(item) }
     }
 
-    @ViewBuilder private func notePreview(_ note: Note?) -> some View {
+    @ViewBuilder private func notePreview(_ note: QuickNoteHit?) -> some View {
         if let note {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(notePreviewTitle(NotesHomeView.rowTitle(note))).font(.title3.weight(.semibold))
+                    Text(notePreviewTitle(note.rowTitle)).font(.title3.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Text(NotesHomeView.dateLabel(note.updatedAt)).font(.caption).foregroundStyle(.secondary)
-                    ForEach(Array(Self.boundedNoteSections(note).enumerated()), id: \.offset) { index, source in
+                    ForEach(Array((note.preview?.sections ?? []).enumerated()), id: \.offset) { index, source in
                         RichNotePreview(source: source, textId: note.textId, identity: "\(note.id)-\(index)", maxBlocks: 32, interactive: false)
                             .environment(\.openURL, OpenURLAction { _ in .discarded })
                     }
