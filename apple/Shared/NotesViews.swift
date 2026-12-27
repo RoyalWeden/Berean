@@ -3722,6 +3722,24 @@ struct VerseNotesView: View {
     private var dockMetrics = IOSBrowserSearchDockMetrics()
     #endif
 
+    // Keep private layout metrics out of the view's initializer on Xcode 26.
+    init(bookId: String, chapter: Int, verse: Int?, textId: String,
+         selectedVerses: Set<Int> = [], allowsChapterScope: Bool = false,
+         embeddedInInspector: Bool = false, studyState: StudyPaneState? = nil,
+         editInSheet: ((String) -> Void)? = nil,
+         showNoteCrossReferences: ((Int?, Set<Int>) -> Void)? = nil) {
+        self.bookId = bookId
+        self.chapter = chapter
+        self.verse = verse
+        self.textId = textId
+        self.selectedVerses = selectedVerses
+        self.allowsChapterScope = allowsChapterScope
+        self.embeddedInInspector = embeddedInInspector
+        self.studyState = studyState
+        self.editInSheet = editInSheet
+        self.showNoteCrossReferences = showNoteCrossReferences
+    }
+
     private var pane: StudyPaneState { studyState ?? transient }
     private var allNotesScope: Bool { pane.visit.allNotes }
     private var studyQuery: String {
