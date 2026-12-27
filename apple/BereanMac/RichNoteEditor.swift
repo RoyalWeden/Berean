@@ -171,7 +171,7 @@ struct RichNoteEditor: NSViewRepresentable {
         let contentChanged = !c.editing && !tv.string.utf8.elementsEqual(text.utf8)
         if contentChanged {
             let selection = NoteEditorPosition.equivalentSelection(tv.selectedRange(), from: tv.string, to: text)
-            c.pendingPosition = nil
+            c.cancelInitialScroll()
             tv.string = text
             if let selection { tv.setSelectedRange(selection) }
             else if writing?.editor === tv { writing?.hasInsertionPoint = false }
@@ -186,6 +186,14 @@ struct RichNoteEditor: NSViewRepresentable {
         weak var textView: NoteTextView?
         let positionAnchor: NoteEditorPositions.Anchor?
         var pendingPosition: NoteEditorPosition?
+        private var pendingMatch: NSRange?
+        var needsInitialScroll: Bool { pendingPosition != nil || pendingMatch != nil }
+
+        func cancelInitialScroll() {
+            pendingPosition = nil
+            pendingMatch = nil
+            (textView?.layoutManager as? NoteTableLayout)?.clearSearchMatch()
+        }
         var scrollObserver: NSObjectProtocol?
         private var scrollReportScheduled = false
 
@@ -200,7 +208,13 @@ struct RichNoteEditor: NSViewRepresentable {
         }
 
         func restoreSelection() {
-            guard let tv = textView, let position = positionAnchor?.attach(self, text: tv.string) else { return }
+            guard let tv = textView, let anchor = positionAnchor else { return }
+            let position = anchor.attach(self, text: tv.string)
+            if let match = anchor.takeSearchMatch(in: tv.string, hidden: hidden) {
+                pendingMatch = match
+                return
+            }
+            guard let position else { return }
             tv.setSelectedRange(position.selection)
             parent.writing?.hasInsertionPoint = true
             pendingPosition = position
@@ -210,12 +224,23 @@ struct RichNoteEditor: NSViewRepresentable {
         /// wrapping, without making an inactive pane the first responder.
         func restoreScrollIfReady(in scroll: NSScrollView) {
             let clip = scroll.contentView
-            guard let position = pendingPosition, let tv = textView, let container = tv.textContainer,
+            guard needsInitialScroll, let tv = textView, let container = tv.textContainer,
                   scroll.window != nil, clip.bounds.width > 0, clip.bounds.height > 0, container.size.width > 0 else { return }
+            let match = pendingMatch, position = pendingPosition
+            pendingMatch = nil
             pendingPosition = nil
-            guard !tv.hasMarkedText(), tv.selectedRange() == position.selection else { return }
-            if position.offsetY > 0 { tv.layoutManager?.ensureLayout(for: container) }
-            let y = position.offset(contentHeight: tv.frame.height, viewportHeight: clip.bounds.height)
+            guard !tv.hasMarkedText() else { return }
+            let y: CGFloat
+            if let match, let layout = tv.layoutManager as? NoteTableLayout,
+               let midY = layout.showSearchMatch(match) {
+                // The next keystroke must never replace the search hit.
+                tv.setSelectedRange(NSRange(location: NSMaxRange(match), length: 0))
+                y = NoteEditorPosition.searchOffset(midY: tv.textContainerOrigin.y + midY,
+                                                    contentHeight: tv.frame.height, viewportHeight: clip.bounds.height)
+            } else if let position, tv.selectedRange() == position.selection {
+                if position.offsetY > 0 { tv.layoutManager?.ensureLayout(for: container) }
+                y = position.offset(contentHeight: tv.frame.height, viewportHeight: clip.bounds.height)
+            } else { return }
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: tv.frame.minY + y))
             scroll.reflectScrolledClipView(clip)
             scheduleScrollReport()
@@ -428,7 +453,7 @@ struct RichNoteEditor: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
-            pendingPosition = nil
+            cancelInitialScroll()
             if parent.writing?.editor === tv { parent.writing?.hasInsertionPoint = true }
             editing = true
             parent.text = tv.string
@@ -598,7 +623,7 @@ final class NoteTextView: ReferenceCursorTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         referenceHover.observeWindow(window)
-        if window != nil, coordinator?.pendingPosition != nil { enclosingScrollView?.needsLayout = true }
+        if window != nil, coordinator?.needsInitialScroll == true { enclosingScrollView?.needsLayout = true }
     }
     override func keyDown(with event: NSEvent) { referenceHover.cancel(); super.keyDown(with: event) }
 

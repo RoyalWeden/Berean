@@ -398,12 +398,18 @@ struct GoSheet: View {
     }
 
     private func noteRows(_ notes: [QuickNoteHit]) -> some View {
-        ForEach(notes) { note in
-            Button { finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) } } label: {
+        let query = StickyQuery.filter(trimmed) ?? trimmed
+        return ForEach(notes) { note in
+            Button {
+                finish {
+                    app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab,
+                                 intent: openingIntent, matching: query)
+                }
+            } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(notePreviewTitle(note.displayTitle))
-                        let excerpt = noteSearchPreview(note, query: StickyQuery.filter(trimmed) ?? trimmed)
+                        let excerpt = noteSearchPreview(note, query: query)
                         if !excerpt.characters.isEmpty {
                             Text(excerpt)
                                 .font(.caption)
@@ -442,8 +448,9 @@ struct GoSheet: View {
         let query = trimmed
         guard !query.isEmpty else { return }
         if offersSticky { focused = false; creatingSticky = true; return }
-        if StickyQuery.filter(query) != nil, let note = noteMatches(query).first {
-            finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab, intent: openingIntent) }
+        if let keyword = StickyQuery.filter(query), let note = noteMatches(query).first {
+            finish { app.openNote(note.id, newTab: newTab, preferActiveTab: preferActiveTab,
+                                  intent: openingIntent, matching: keyword) }
             return
         }
         if let passage = app.resolvePassage(query, preferring: preferredText) {

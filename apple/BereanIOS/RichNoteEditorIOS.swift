@@ -114,7 +114,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         let contentChanged = !coordinator.editing && !tv.textStorage.string.utf8.elementsEqual(text.utf8)
         if contentChanged {
             let selection = NoteEditorPosition.equivalentSelection(tv.selectedRange, from: tv.textStorage.string, to: text)
-            coordinator.pendingPosition = nil
+            coordinator.cancelInitialScroll()
             tv.text = text
             if let selection { tv.selectedRange = selection }
         }
@@ -139,6 +139,14 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         weak var textView: NoteUITextView?
         let positionAnchor: NoteEditorPositions.Anchor?
         var pendingPosition: NoteEditorPosition?
+        private var pendingMatch: NSRange?
+        var needsInitialScroll: Bool { pendingPosition != nil || pendingMatch != nil }
+
+        func cancelInitialScroll() {
+            pendingPosition = nil
+            pendingMatch = nil
+            (textView?.layoutManager as? NoteTableLayout)?.clearSearchMatch()
+        }
         var editing = false
         var needsStyleRefresh = false
 
@@ -149,7 +157,13 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         }
 
         func restoreSelection() {
-            guard let tv = textView, let position = positionAnchor?.attach(self, text: tv.textStorage.string) else { return }
+            guard let tv = textView, let anchor = positionAnchor else { return }
+            let position = anchor.attach(self, text: tv.textStorage.string)
+            if let match = anchor.takeSearchMatch(in: tv.textStorage.string, hidden: hidden) {
+                pendingMatch = match
+                return
+            }
+            guard let position else { return }
             tv.selectedRange = position.selection
             pendingPosition = position
         }
@@ -157,14 +171,23 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         /// Wait for the real width, keyboard insets and content size. Do not
         /// summon the keyboard or try to scroll a second time after a user edit.
         func restoreScrollIfReady() {
-            guard let position = pendingPosition, let tv = textView, tv.window != nil,
+            guard needsInitialScroll, let tv = textView, tv.window != nil,
                   tv.bounds.width > 0, tv.bounds.height > 0, tv.contentSize.height > 0 else { return }
+            let match = pendingMatch, position = pendingPosition
+            pendingMatch = nil
             pendingPosition = nil
-            guard tv.markedTextRange == nil, tv.selectedRange == position.selection,
-                  !tv.isTracking, !tv.isDragging, !tv.isDecelerating else { return }
+            guard tv.markedTextRange == nil, !tv.isTracking, !tv.isDragging, !tv.isDecelerating else { return }
             let inset = tv.adjustedContentInset
-            let y = position.offset(contentHeight: tv.contentSize.height, viewportHeight: tv.bounds.height,
+            let y: CGFloat
+            if let match, let layout = tv.layoutManager as? NoteTableLayout,
+               let midY = layout.showSearchMatch(match) {
+                tv.selectedRange = NSRange(location: NSMaxRange(match), length: 0)
+                y = NoteEditorPosition.searchOffset(midY: tv.textContainerInset.top + midY, contentHeight: tv.contentSize.height,
+                                                    viewportHeight: tv.bounds.height, top: inset.top, bottom: inset.bottom)
+            } else if let position, tv.selectedRange == position.selection {
+                y = position.offset(contentHeight: tv.contentSize.height, viewportHeight: tv.bounds.height,
                                     top: inset.top, bottom: inset.bottom)
+            } else { return }
             tv.setContentOffset(CGPoint(x: tv.contentOffset.x, y: y), animated: false)
         }
 
@@ -643,7 +666,7 @@ struct RichNoteEditorIOS: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
-            pendingPosition = nil
+            cancelInitialScroll()
             editing = true
             parent.text = textView.text
             if textView.markedTextRange == nil { restyle() }
@@ -763,7 +786,7 @@ final class NoteUITextView: UITextView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, coordinator?.pendingPosition != nil { setNeedsLayout() }
+        if window != nil, coordinator?.needsInitialScroll == true { setNeedsLayout() }
     }
 
     /// Images reserve height for the width they were sized at; re-fit them after rotation or resizing.

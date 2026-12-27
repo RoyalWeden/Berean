@@ -125,3 +125,57 @@ let empty = tab("empty")
 bounded.pruneVacant()
 precondition(tab("empty") !== empty)
 print("Active panes and resumable note positions survive pressure, vacant anchors are pruned")
+
+// A search destination is a one-shot signal between navigation and a particular
+// TextKit instance. It is never a selection, document edit or synchronized value.
+let visits = NoteEditorPositions(capacity: 2)
+@MainActor func visit(_ id: String) -> NoteEditorPositions.Anchor {
+    visits.anchor(workspaceID: "w", tabID: id, noteID: "note")!
+}
+@MainActor func request(_ words: [String], in id: String = "active") {
+    visits.requestSearch(workspaceID: "w", tabID: id, noteID: "note", terms: words)
+}
+let rich = "[first](https://example.test/garden)\n**Garden** and water."
+let hiddenURL = (rich as NSString).range(of: "https://example.test/garden")
+let excluded = IndexSet(integersIn: hiddenURL.location..<NSMaxRange(hiddenURL))
+let visibleGarden = (rich as NSString).range(of: "Garden")
+request(["water", "garden"])
+let active = visit("active")
+precondition(!visits.sameBookmark(workspaceID: "w", noteID: "note", firstTab: "active", secondTab: "other"))
+precondition(visit("other").takeSearchMatch(in: rich, hidden: excluded) == nil)
+visits.pruneVacant()
+for n in 0..<100 { _ = visit("pressure-\(n)") }
+precondition(visit("active") === active)
+precondition(active.takeSearchMatch(in: rich, hidden: excluded) == visibleGarden)
+precondition(active.takeSearchMatch(in: rich, hidden: excluded) == nil)
+request(["example"])
+precondition(active.takeSearchMatch(in: rich, hidden: excluded) == nil)
+request(["water"])
+visits.cancelSearch()
+precondition(active.takeSearchMatch(in: rich, hidden: []) == nil)
+request(["water"])
+request(["garden"], in: "different")
+precondition(active.takeSearchMatch(in: rich, hidden: []) == nil)
+precondition(visit("different").takeSearchMatch(in: rich, hidden: excluded) == visibleGarden)
+let alreadyMounted = Editor()
+_ = active.attach(alreadyMounted, text: rich)
+request(["garden"])
+precondition(active.takeSearchMatch(in: rich, hidden: excluded) == nil)
+active.detach(alreadyMounted)
+
+let languages = "😀 ⻌ Cafe\u{301} ושָׁלוֹם 👩‍👩‍👦"
+request(["cafe"])
+precondition(active.takeSearchMatch(in: languages, hidden: []) == (languages as NSString).range(of: "Cafe\u{301}"))
+request(["שָׁלוֹם"])
+precondition(active.takeSearchMatch(in: languages, hidden: []) == (languages as NSString).range(of: "שָׁלוֹם"))
+request(["👩"])
+precondition(active.takeSearchMatch(in: languages, hidden: []) == nil)
+let image = String(repeating: "garden", count: 200_000)
+request(["garden"])
+precondition(active.takeSearchMatch(in: image + "garden", hidden: IndexSet(integersIn: 0..<image.utf16.count))
+             == NSRange(location: image.utf16.count, length: 6))
+precondition(NoteEditorPosition.searchOffset(midY: 20, contentHeight: 1000, viewportHeight: 500, top: 20) == -20)
+precondition(NoteEditorPosition.searchOffset(midY: 600, contentHeight: 1000, viewportHeight: 500) == 425)
+precondition(NoteEditorPosition.searchOffset(midY: 992, contentHeight: 1000, viewportHeight: 500, top: 20, bottom: 48) == 548)
+precondition(NoteEditorPosition.searchOffset(midY: 300, contentHeight: 350, viewportHeight: 600) == 0)
+print("Note search scrolls once, respects active editors and discards hidden and partial matches")

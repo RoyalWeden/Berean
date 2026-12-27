@@ -3751,7 +3751,7 @@ struct VerseNotesView: View {
     var allowsChapterScope = false
     var embeddedInInspector = false
     var studyState: StudyPaneState?
-    var editInSheet: ((String) -> Void)?
+    var editInSheet: ((String, String) -> Void)?
     var showNoteCrossReferences: ((Int?, Set<Int>) -> Void)?
     @State private var transient = StudyPaneState()
     @AppStorage("studyNotesSort") private var preferredSort = StudyNoteSort.verse
@@ -3763,7 +3763,7 @@ struct VerseNotesView: View {
     init(bookId: String, chapter: Int, verse: Int?, textId: String,
          selectedVerses: Set<Int> = [], allowsChapterScope: Bool = false,
          embeddedInInspector: Bool = false, studyState: StudyPaneState? = nil,
-         editInSheet: ((String) -> Void)? = nil,
+         editInSheet: ((String, String) -> Void)? = nil,
          showNoteCrossReferences: ((Int?, Set<Int>) -> Void)? = nil) {
         self.bookId = bookId
         self.chapter = chapter
@@ -3939,9 +3939,9 @@ struct VerseNotesView: View {
     private func openNote(_ id: String) {
         pane.visit.openedNote = id
         if allowsChapterScope { pane.visit.sort = studySort }
-        if let editInSheet { editInSheet(id); return }
+        if let editInSheet { editInSheet(id, request.query); return }
         let source = app.activeTab?.id
-        app.openNote(id, fromList: source)
+        app.openNote(id, fromList: source, matching: request.query)
         #if os(iOS)
         dismiss()
         #endif

@@ -414,7 +414,9 @@ struct StudyInspector: View {
                            textId: source.text, selectedVerses: Set(source.selected),
                            allowsChapterScope: true, embeddedInInspector: true, studyState: app.studyPaneState(for: tabId),
                            editInSheet: performStudyDestination.map { route in
-                               { noteID in route { app.openNote(noteID, fromList: tabId, intent: .currentTab) } }
+                               { noteID, query in
+                                   route { app.openNote(noteID, fromList: tabId, intent: .currentTab, matching: query) }
+                               }
                            },
                            showNoteCrossReferences: { verse, selected in
                                showReferences(for: source, verse: verse, selected: selected.sorted())
@@ -615,8 +617,8 @@ struct PassageStudySheet: ViewModifier {
             if detail.tool == .notes {
                 VerseNotesView(bookId: source.book, chapter: source.chapter, verse: detail.verse, textId: source.text,
                                selectedVerses: Set(detail.selected), allowsChapterScope: true,
-                               editInSheet: { id in
-                                   finish(detail) { app.openNote(id, fromList: tabID, intent: .currentTab) }
+                               editInSheet: { id, query in
+                                   finish(detail) { app.openNote(id, fromList: tabID, intent: .currentTab, matching: query) }
                                })
             } else if detail.tool == .lexicon {
                 if let word = detail.word {
@@ -1125,7 +1127,8 @@ struct CommandPalette: View {
                      detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
                      richExcerpt: response.snippets[note.id]?.row, offersOpenMenu: true, notePreview: note,
                      opensNewTab: needsNew, actionLabel: needsNew ? "Open in New Tab" : current ? "Change Current Tab" : "Open Note") { inNewTab in
-                    app.openNote(note.id, newTab: needsNew || inNewTab, preferActiveTab: sourceTabIsCurrent(mode))
+                    app.openNote(note.id, newTab: needsNew || inNewTab, preferActiveTab: sourceTabIsCurrent(mode),
+                                 matching: response.request.keyword)
                 }
             }
         }
@@ -1224,7 +1227,7 @@ struct CommandPalette: View {
             return Item(id: "note-\(note.id)", group: group, title: note.rowTitle,
                  detail: NotesHomeView.dateLabel(note.updatedAt), symbol: "note.text",
                  richExcerpt: excerpts[note.id], offersOpenMenu: true, hasNoteTitle: true) { inNewTab in
-                app.openNote(note.id, newTab: inNewTab, preferActiveTab: preferActiveTab)
+                app.openNote(note.id, newTab: inNewTab, preferActiveTab: preferActiveTab, matching: trimmed)
             }
         }
         // A note whose title is exactly what was typed comes before the word search, so Return opens it.

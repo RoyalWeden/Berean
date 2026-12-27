@@ -53,6 +53,62 @@ enum DraftDepartureCheck {
         #endif
     }
 
+    private static func matchLocation(_ editor: Editor, range: NSRange) -> (visible: Bool, cue: NSRange?, y: CGFloat)? {
+        #if os(macOS)
+        guard let layout = editor.layoutManager as? NoteTableLayout, let container = editor.textContainer,
+              let clip = editor.enclosingScrollView?.contentView, editor.selectedRange().length == 0 else { return nil }
+        let height = clip.bounds.height, offset = clip.bounds.minY - editor.frame.minY
+        let top = editor.textContainerOrigin.y
+        #else
+        guard let layout = editor.layoutManager as? NoteTableLayout, editor.selectedRange.length == 0,
+              !editor.isFirstResponder else { return nil }
+        let container = editor.textContainer, height = editor.bounds.height
+        let offset = editor.contentOffset.y, top = editor.textContainerInset.top
+        #endif
+        let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let mid = layout.boundingRect(forGlyphRange: glyphs, in: container).midY + top - offset
+        return (offset > 30 && mid > 0 && mid < height, layout.searchMatch, offset)
+    }
+
+    private static func searchReturn(_ app: AppModel, service: NotesService, log: (String) -> Void) async throws {
+        let token = UUID().uuidString
+        let document = token + " [read](https://example.test/garden)\n\n"
+            + String(repeating: "Previous paragraph.\n", count: 180)
+            + "**Garden** and the river.\n" + String(repeating: "Next paragraph.\n", count: 35)
+        let record = try service.create(.init(type: "general", title: "Check a search result", content: document))
+        guard !record.existed else { log("FAIL unexpected existing search note"); return }
+        let id = record.note.id, range = (document as NSString).range(of: "Garden")
+        defer { try? service.delete(id) }
+        let tab = app.activeTab?.id, count = app.session.allTabs.count
+        app.openNote(id, intent: .currentTab, matching: "garden")
+        var originalOffset: CGFloat?
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(50))
+            guard let editor = visibleEditor(token), let reading = matchLocation(editor, range: range),
+                  reading.visible && reading.cue == range else { continue }
+            originalOffset = reading.y
+            break
+        }
+        guard let originalOffset, app.activeTab?.id == tab else { log("FAIL distant visible search match"); return }
+        app.goBack()
+        for _ in 0..<80 where visibleEditor(token) != nil { try await Task.sleep(for: .milliseconds(50)) }
+        guard visibleEditor(token) == nil else { log("FAIL search departure"); return }
+        app.goForward()
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(50))
+            guard let editor = visibleEditor(token), let reading = matchLocation(editor, range: range),
+                  reading.visible, reading.cue == nil, abs(reading.y - originalOffset) < 3 else { continue }
+            guard try service.one(id)?.content.utf8.elementsEqual(document.utf8) == true,
+                  source(editor).utf8.elementsEqual(document.utf8), app.activeTab?.id == tab,
+                  app.session.allTabs.count == count else { log("FAIL search modified source or tabs"); return }
+            app.goBack()
+            for _ in 0..<80 where visibleEditor(token) != nil { try await Task.sleep(for: .milliseconds(50)) }
+            log("SEARCH visible body match, same tab, preserved source and exact return without replaying highlight")
+            return
+        }
+        log("FAIL search return to reading position")
+    }
+
     static func run(_ app: AppModel, log: (String) -> Void) async {
         let process = ProcessInfo.processInfo
         guard process.arguments.contains("--study-73") && process.arguments.contains("--draft-74") else { return }
@@ -142,6 +198,7 @@ enum DraftDepartureCheck {
                 log("FAIL retry after unblocking"); return
             }
             log("DRAFT mounted canonical replacement, rejected departure, exact draft and successful retry")
+            try await searchReturn(app, service: service, log: log)
         } catch {
             log("FAIL editor check \(error)")
         }

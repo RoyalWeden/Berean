@@ -2429,7 +2429,7 @@ struct ScriptureView: View {
                     switch page {
                     case .notes:
                         VerseNotesView(bookId: item.row.bookId, chapter: item.row.chapter, verse: item.row.verseNum,
-                                       textId: st.translation, editInSheet: { verseSheetPath.append(.noteEditor($0)) })
+                                       textId: st.translation, editInSheet: { id, _ in verseSheetPath.append(.noteEditor(id)) })
                             .navigationTitle("Verse Notes")
                             .navigationBarTitleDisplayMode(.inline)
                     case .crossReferences:

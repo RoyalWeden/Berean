@@ -24,6 +24,14 @@ struct NoteEditorPosition: Equatable {
         min(offsetY, max(0, contentHeight + top + bottom - viewportHeight)) - top
     }
 
+    /// Align a search destination above center with room to read what follows.
+    /// Near either end, keep the usual scroll limits and safe area.
+    static func searchOffset(midY: CGFloat, contentHeight: CGFloat, viewportHeight: CGFloat,
+                             top: CGFloat = 0, bottom: CGFloat = 0) -> CGFloat {
+        let visible = max(0, viewportHeight - top - bottom)
+        return min(max(0, midY - visible * 0.35), max(0, contentHeight - visible)) - top
+    }
+
     /// A clean editor can receive an equivalent spelling with different
     /// UTF-16 offsets from another window. Keep only grapheme boundaries.
     /// Ordinary document changes still invalidate the stored position.
@@ -73,6 +81,40 @@ struct NoteEditorPosition: Equatable {
     @MainActor final class Anchor {
         fileprivate weak var owner: (any NoteEditorPositionSource)?
         fileprivate var position: NoteEditorPosition?
+        fileprivate var searchTerms = [String]()
+
+        /// Work in the editor's actual UTF-16 storage after styling. Reject hidden
+        /// Markdown syntax, attachment data and partial composed characters.
+        func takeSearchMatch(in text: String, hidden: IndexSet) -> NSRange? {
+            guard !searchTerms.isEmpty else { return nil }
+            defer { searchTerms.removeAll() }
+            let source = text as NSString
+            var best: NSRange?
+            for term in searchTerms {
+                var start = 0
+                while start < (best?.location ?? source.length) {
+                    let found = source.range(of: term, options: [.caseInsensitive, .diacriticInsensitive],
+                                             range: NSRange(location: start, length: source.length - start))
+                    guard found.location != NSNotFound, found.length > 0,
+                          found.location < (best?.location ?? source.length) else { break }
+                    let composed = source.rangeOfComposedCharacterSequences(for: found)
+                    let end = NSMaxRange(composed)
+                    if hidden.intersects(integersIn: composed.location..<end) {
+                        // An image can contain hundreds of thousands of matching bytes.
+                        start = max(end, hidden.rangeView.first { $0.upperBound > composed.location }?.upperBound ?? end)
+                    } else if found != composed, source.compare(term, options: [.caseInsensitive, .diacriticInsensitive],
+                                                                range: composed) != .orderedSame {
+                        // CF may exclude a trailing combining accent or return a single
+                        // person inside a family emoji. Expand only equivalent sequences.
+                        start = end
+                    } else {
+                        best = composed
+                        break
+                    }
+                }
+            }
+            return best
+        }
 
         func attach(_ editor: any NoteEditorPositionSource, text: String) -> NoteEditorPosition? {
             // SwiftUI can mount the returning view before dismantling the old one.
@@ -87,6 +129,24 @@ struct NoteEditorPosition: Equatable {
             position = editor.currentNotePosition()
             owner = nil
         }
+    }
+
+    private weak var searchDestination: Anchor?
+
+    /// One explicit navigation may request a match on the newly mounted editor.
+    /// Never reposition an already open editor or persist this intent in history.
+    func requestSearch(workspaceID: String, tabID: String, noteID: String, terms: [String]) {
+        cancelSearch()
+        let words = terms.prefix(16).filter { !$0.isEmpty && $0.utf16.count <= 256 }
+        guard !words.isEmpty, let target = anchor(workspaceID: workspaceID, tabID: tabID, noteID: noteID),
+              target.owner == nil else { return }
+        target.searchTerms = words
+        searchDestination = target
+    }
+
+    func cancelSearch() {
+        searchDestination?.searchTerms.removeAll()
+        searchDestination = nil
     }
 
     private let capacity: Int
@@ -106,7 +166,7 @@ struct NoteEditorPosition: Equatable {
         // current one. A simultaneous mount may temporarily exceed capacity
         // by the number of live panes, none of which we retain strongly.
         while order.count > capacity,
-              let index = order.firstIndex(where: { $0 != key && anchors[$0]?.owner == nil }) {
+              let index = order.firstIndex(where: { $0 != key && anchors[$0]?.owner == nil && anchors[$0] !== searchDestination }) {
             anchors.removeValue(forKey: order.remove(at: index))
         }
         return anchor
@@ -114,13 +174,14 @@ struct NoteEditorPosition: Equatable {
 
     func pruneVacant() {
         order.removeAll { key in
-            guard anchors[key]?.owner == nil, anchors[key]?.position == nil else { return false }
+            guard anchors[key]?.owner == nil, anchors[key]?.position == nil, anchors[key]?.searchTerms.isEmpty == true else { return false }
             anchors.removeValue(forKey: key)
             return true
         }
     }
 
     func clear() {
+        cancelSearch()
         anchors.removeAll()
         order.removeAll()
     }
@@ -131,6 +192,8 @@ struct NoteEditorPosition: Equatable {
     func sameBookmark(workspaceID: String, noteID: String, firstTab: String, secondTab: String) -> Bool {
         let first = anchors[Key(workspaceID: workspaceID, tabID: firstTab, noteID: noteID)]
         let second = anchors[Key(workspaceID: workspaceID, tabID: secondTab, noteID: noteID)]
-        return first?.owner == nil && second?.owner == nil && first?.position == second?.position
+        return first?.owner == nil && second?.owner == nil
+            && first?.searchTerms.isEmpty != false && second?.searchTerms.isEmpty != false
+            && first?.position == second?.position
     }
 }

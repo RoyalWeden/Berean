@@ -132,7 +132,10 @@ final class AppModel {
     /// Process-only visit generation for input leases. Passive viewport saves
     /// never advance it; no schema, sync payload or history format is changed.
     private(set) var navigationGestureGeneration: UInt64 = 0
-    private func advanceNavigationGestureGeneration() { navigationGestureGeneration &+= 1 }
+    private func advanceNavigationGestureGeneration() {
+        navigationGestureGeneration &+= 1
+        noteEditorPositions.cancelSearch()
+    }
 
     var currentSessionId = "" {
         didSet { if oldValue != currentSessionId { advanceNavigationGestureGeneration() } }
@@ -3277,7 +3280,7 @@ final class AppModel {
     }
 
     func openNote(_ id: String?, newTab: Bool = false, fromList source: String? = nil, preferActiveTab: Bool = false,
-                    intent: TabOpeningIntent = .automatic) {
+                  intent: TabOpeningIntent = .automatic, matching query: String? = nil, phrase: Bool = false) {
         guard mayChangePane() else { return }
         let note = id.flatMap { try? notes?.one($0) }
         if let note {
@@ -3286,6 +3289,13 @@ final class AppModel {
         }
         var o = JSObject(); o["noteId"] = id.map { .string(JSString($0)) } ?? .null; o["isNew"] = .bool(false)
         let title = note?.displayTitle ?? "Notes"
+        func prepareSearchDestination(_ tabID: String) {
+            noteEditorPositions.cancelSearch()
+            guard let query, !query.isEmpty, let note, note.deletedAt == nil, !note.content.isEmpty,
+                  note.displayTitle.caseInsensitiveCompare(query) != .orderedSame else { return }
+            noteEditorPositions.requestSearch(workspaceID: currentSessionId, tabID: tabID, noteID: note.id,
+                                              terms: NotePreviewWindow.terms(query, phrase: phrase))
+        }
         let disposition = intent.disposition(legacyNewTab: newTab, legacyPrefersCurrent: preferActiveTab && activeTab != nil)
         if disposition == .currentTab {
             var state = o
@@ -3298,11 +3308,15 @@ final class AppModel {
                 }
             }
             if replaceCurrentTab(.note, in: .notes, title: destinationTitle, state: state) {
-                if let tab = activeTab { noteListReturnTabs.removeValue(forKey: tab.id) }
+                if let tab = activeTab {
+                    noteListReturnTabs.removeValue(forKey: tab.id)
+                    prepareSearchDestination(tab.id)
+                }
                 return
             }
         }
-        openTab(.note, in: .notes, title: title, state: o)
+        let openedID = openTab(.note, in: .notes, title: title, state: o)
+        prepareSearchDestination(openedID)
         if let source, let editor = activeTab, editor.id != source {
             noteListReturnTabs[editor.id] = source
         }

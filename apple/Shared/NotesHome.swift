@@ -2048,7 +2048,9 @@ struct NotesHomeView: View {
         if note.pinned && !newTab { openStickyWindow.sticky(app, noteID: note.id); return }
         #endif
         guard app.mayChangePane() else { return }
-        app.openNote(note.id, newTab: newTab, fromList: tabId, intent: newTab ? .newTab : .currentTab)
+        let search = searchPosition.map { searchRequest(for: $0.options) }
+        app.openNote(note.id, newTab: newTab, fromList: tabId, intent: newTab ? .newTab : .currentTab,
+                     matching: search?.text, phrase: search?.mode == .phrase)
     }
 
     @ViewBuilder func noteMenu(_ n: Note, searchPosition: SearchPosition?) -> some View {

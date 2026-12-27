@@ -40,6 +40,36 @@ final class NoteTableLayout: NSLayoutManager {
 
     private var rows: [Row] = []
     private var referenceBlockRanges: [NSRange] = []
+    private(set) var searchMatch: NSRange?
+    private var clearMatchWork: DispatchWorkItem?
+
+    /// Draw a temporary find cue without editing attributes, changing the undo
+    /// stack or selecting text that the next keystroke would replace.
+    func showSearchMatch(_ match: NSRange) -> CGFloat? {
+        clearSearchMatch()
+        guard let storage = textStorage, match.length > 0, NSMaxRange(match) <= storage.length else { return nil }
+        ensureLayout(forCharacterRange: match)
+        let glyphs = glyphRange(forCharacterRange: match, actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return nil }
+        let line = lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        guard !line.isEmpty else { return nil }
+        searchMatch = match
+        invalidateDisplay(forCharacterRange: match)
+        let work = DispatchWorkItem { [weak self] in self?.clearSearchMatch() }
+        clearMatchWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+        return line.midY
+    }
+
+    func clearSearchMatch() {
+        clearMatchWork?.cancel()
+        clearMatchWork = nil
+        guard let previous = searchMatch else { return }
+        searchMatch = nil
+        if let storage = textStorage, NSMaxRange(previous) <= storage.length {
+            invalidateDisplay(forCharacterRange: previous)
+        }
+    }
 
     #if os(macOS)
     typealias PlatformImage = NSImage
@@ -542,6 +572,31 @@ final class NoteTableLayout: NSLayoutManager {
         }
         if !imageSlots.isEmpty {
             drawImages(in: characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil), origin: origin)
+        }
+        if let context, let hit = searchMatch, let container = textContainers.first,
+           let storage = textStorage, NSMaxRange(hit) <= storage.length {
+            let characters = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+            let visible = NSIntersectionRange(hit, characters)
+            if visible.length > 0 {
+                let glyphs = glyphRange(forCharacterRange: visible, actualCharacterRange: nil)
+                context.saveGState()
+                context.translateBy(x: origin.x, y: origin.y)
+                #if os(macOS)
+                let tint = NSColor.controlAccentColor
+                #else
+                let tint = UIColor.systemBlue
+                #endif
+                context.setFillColor(tint.withAlphaComponent(0.24).cgColor)
+                enumerateEnclosingRects(forGlyphRange: glyphs,
+                                        withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                                        in: container) { rect, _ in
+                    guard !rect.isEmpty else { return }
+                    context.addPath(CGPath(roundedRect: rect.insetBy(dx: -1, dy: 0),
+                                           cornerWidth: 4, cornerHeight: 4, transform: nil))
+                    context.fillPath()
+                }
+                context.restoreGState()
+            }
         }
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
     }
