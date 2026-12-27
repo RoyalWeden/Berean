@@ -744,8 +744,9 @@ struct NotesHomeView: View {
             do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
             guard !Task.isCancelled, canReadNotesHome, work == searchWork else { return }
         }
-        // Keep the store connection on the main actor.
-        let ids = try? app.notes?.matchingNoteIDs(request.text, mode: request.mode, includeIdiomFields: true, useUnicodeWords: true)
+        let ids = try? await app.studyNoteReader?.matchingNoteIDs(request.text, mode: request.mode)
+        // A second query, a revision or a tab change may have won the race.
+        guard !Task.isCancelled, canReadNotesHome, work == searchWork else { return }
         searchResult = SearchResult(request: request, ids: ids)
     }
 

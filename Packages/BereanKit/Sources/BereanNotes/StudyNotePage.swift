@@ -304,6 +304,15 @@ public actor StudyNoteReader {
                                          offset: offset, returningTo: returningTo)
     }
 
+    /// The browser already has its own shelf. Resolve only IDs here, within
+    /// one read snapshot across all words and supplementary idiom matches.
+    public func matchingNoteIDs(_ query: String, mode: NotesWordMode = .all) throws -> Set<String> {
+        let service = try notes()
+        return try service.tx {
+            try service.matchingNoteIDs(query, mode: mode, includeIdiomFields: true, useUnicodeWords: true)
+        }
+    }
+
     public func quickNotes(_ query: String, sticky: Bool = false, limit: Int = 6,
                            detail: QuickNoteDetail = .excerpt) throws -> [QuickNoteHit] {
         try notes().quickNotes(query, sticky: sticky, limit: limit, detail: detail)

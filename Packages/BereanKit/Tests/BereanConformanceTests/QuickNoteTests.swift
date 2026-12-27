@@ -14,6 +14,50 @@ import BereanStore
         service = NotesService(db: db, now: { 42 })
     }
 
+    @Test func browserSearchKeepsEveryIDAndReadsCommittedRevisions() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("library.sqlite").path
+        let writer = try SQLiteConnection(readWritePath: path, create: true)
+        try Migrator.migrate(writer)
+        let library = NotesService(db: writer, now: { 42 })
+        try writer.exec("""
+            WITH RECURSIVE numbers(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM numbers WHERE i < 1200)
+            INSERT INTO notes(id, title, content, created_at, updated_at)
+            SELECT 'n' || i, 'Study ' || i, CASE WHEN i % 2 = 0 THEN 'living water'
+                ELSE 'living and flowing water' END, 10, 10 FROM numbers;
+            INSERT INTO notes(id, title, content, created_at, updated_at)
+            VALUES ('blank', '', 'hope', 11, 11);
+            """)
+        _ = try library.create(.init(id: "idiom", type: "idiom", title: "Expression",
+                                     idiomTerm: "λόγος", idiomMeaning: "שָׁלוֹם"))
+        let reader = StudyNoteReader(databasePath: path)
+        let cases: [(String, NotesWordMode, Int)] = [
+            ("living water", .phrase, 600), ("living water", .all, 1200),
+            ("water living λόγος", .any, 1201), ("שָׁלוֹם", .all, 1),
+            ("untitled", .all, 1), ("  ", .all, 0)
+        ]
+        for (term, mode, count) in cases {
+            let ids = try await reader.matchingNoteIDs(term, mode: mode)
+            #expect(ids.count == count, "\(term) \(mode)")
+            #expect(try ids == library.matchingNoteIDs(term, mode: mode, includeIdiomFields: true,
+                                                      useUnicodeWords: true))
+        }
+        try writer.exec("UPDATE notes SET deleted_at = 12 WHERE id = 'n1'")
+        let next = try await reader.matchingNoteIDs("water")
+        #expect(next.count == 1199 && !next.contains("n1"))
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await reader.matchingNoteIDs("water")
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        let retried = try await reader.matchingNoteIDs("water")
+        #expect(retried == next)
+        try writer.exec("DROP TABLE notes_fts")
+        await #expect(throws: SQLiteError.self) { try await reader.matchingNoteIDs("water") }
+    }
+
     @Test func sameSearchOrderAndIdentityAtAllThreeDetailLevels() throws {
         _ = try service.create(.init(id: "a", title: "Light", content: "Hope, שָׁלוֹם"))
         _ = try service.create(.init(id: "c", title: "Hope", content: "Light and life"))

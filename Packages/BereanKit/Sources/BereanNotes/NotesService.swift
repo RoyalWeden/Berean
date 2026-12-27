@@ -282,15 +282,23 @@ public final class NotesService: @unchecked Sendable {
             WHERE notes_fts MATCH ? AND n.deleted_at IS NULL
             """
         var ids = Set<String>()
-        for expression in expressions {
-            let rows = try db.query(sql, [.text(expression)])
-            ids.formUnion(rows.compactMap { $0["id"]?.string })
+        func collect(_ statement: String, _ parameters: [SQLiteValue] = []) throws {
+            try Task.checkCancellation()
+            try db.visitRows(statement, parameters) { row in
+                guard !Task.isCancelled else { return false }
+                if let id = row["id"]?.string { ids.insert(id) }
+                return true
+            }
+            try Task.checkCancellation()
         }
-        if includeIdiomFields { ids.formUnion(try idiomMatches(query, mode: mode, useUnicodeWords: useUnicodeWords).map(\.id)) }
+        for expression in expressions { try collect(sql, [.text(expression)]) }
+        if includeIdiomFields {
+            ids.formUnion(try idiomMatches(query, mode: mode, useUnicodeWords: useUnicodeWords).lazy.map(\.id))
+        }
         if words.contains(where: { $0.lowercased() == "untitled" }) {
-            let untitled = try db.query("SELECT id FROM notes WHERE (title = '' OR title IS NULL) AND deleted_at IS NULL")
-            ids.formUnion(untitled.compactMap { $0["id"]?.string })
+            try collect("SELECT id FROM notes WHERE (title = '' OR title IS NULL) AND deleted_at IS NULL")
         }
+        try Task.checkCancellation()
         return ids
     }
 
